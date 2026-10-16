@@ -8,7 +8,7 @@ import { one } from '../src/db.js';
 import { authenticate, login, refresh } from '../src/auth.js';
 import { decrypt, encrypt, hash } from '../src/crypto.js';
 import { HTTPProviders, circleJobs, normalizeStatus, type ProviderClient } from '../src/providers.js';
-import { acceptsObservation, livePayload, pollProject, saveObservations } from '../src/monitor.js';
+import { acceptsObservation, dispatchPushes, livePayload, pollProject, saveObservations } from '../src/monitor.js';
 import { deliverPush } from '../src/apns.js';
 import { ProviderError, type Connection, type Project, type ProviderBuild } from '../src/types.js';
 
@@ -143,6 +143,11 @@ describe('monitoring and push delivery', () => {
         await saveObservations(db, project, connection, [{ ...build(project.id, 'success', 'old'), startedAt: '2020-01-01T00:00:00Z', finishedAt: '2020-01-01T01:00:00Z' }]);
         expect((await db.query('SELECT id FROM events')).rows).toHaveLength(1);
         expect((await db.query('SELECT id FROM outbox')).rows).toHaveLength(1);
+        const enqueue = vi.fn(async () => {});
+        expect(await dispatchPushes(db, enqueue)).toBe(1);
+        expect(enqueue.mock.calls).toHaveLength(1);
+        const schedule = await db.query<{ aligned: boolean }>("SELECT next_poll_at=date_trunc('minute',last_polled_at)+interval '1 minute' AS aligned FROM projects WHERE id=$1", [project.id]);
+        expect(schedule.rows[0].aligned).toBe(true);
     });
     it('rejects terminal state regression and respects preference filters', async () => {
         const incoming = build(randomUUID(), 'running');

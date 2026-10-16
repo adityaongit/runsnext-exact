@@ -66,7 +66,7 @@ export async function saveObservations(db: Database, project: Project, connectio
                 ((kind='cancel' AND $2='canceled') OR (kind='approve' AND request->>'approvalRequestId'=ANY($3::text[])))`,
                 [build.id, build.status, build.jobs.filter(job => job.status === 'success' && job.approvalRequestId).map(job => job.approvalRequestId)]);
         }
-        await tx.query("UPDATE projects SET baseline_at=COALESCE(baseline_at,now()),last_polled_at=now(),next_poll_at=now()+interval '1 minute',failure_count=0,last_error=NULL,lease_until=NULL,lease_id=NULL WHERE id=$1", [project.id]);
+        await tx.query("UPDATE projects SET baseline_at=COALESCE(baseline_at,now()),last_polled_at=now(),next_poll_at=date_trunc('minute',now())+interval '1 minute',failure_count=0,last_error=NULL,lease_until=NULL,lease_id=NULL WHERE id=$1", [project.id]);
     });
 }
 export async function pollProject(db: Database, providers: ProviderClient, projectId: string) {
@@ -92,13 +92,19 @@ export async function pollProject(db: Database, providers: ProviderClient, proje
         // Cron will schedule the next attempt according to persisted backoff.
     }
 }
-export async function dispatch(db: Database, enqueue: (kind: 'poll' | 'push', id: string, key: string) => Promise<void>) {
+type Enqueue = (kind: 'poll' | 'push', id: string, key: string) => Promise<void>;
+export async function dispatchPushes(db: Database, enqueue: Enqueue) {
+    const minute = Math.floor(Date.now() / 60000);
+    const pushes = await db.query<{ id: string }>('SELECT id FROM outbox WHERE delivered_at IS NULL AND attempts<10 AND next_attempt_at<=now() AND (lease_until IS NULL OR lease_until<now()) ORDER BY next_attempt_at LIMIT 500');
+    for (const push of pushes.rows) await enqueue('push', push.id, `push:${push.id}:${minute}`);
+    return pushes.rows.length;
+}
+export async function dispatch(db: Database, enqueue: Enqueue) {
     const minute = Math.floor(Date.now() / 60000);
     const projects = await db.query<{ id: string }>(`SELECT p.id FROM projects p JOIN connections c ON c.id=p.connection_id
         WHERE p.watched AND NOT c.needs_reconnect AND p.next_poll_at<=now() AND (p.lease_until IS NULL OR p.lease_until<now()) ORDER BY p.next_poll_at LIMIT 200`);
     for (const project of projects.rows) await enqueue('poll', project.id, `poll:${project.id}:${minute}`);
-    const pushes = await db.query<{ id: string }>('SELECT id FROM outbox WHERE delivered_at IS NULL AND attempts<10 AND next_attempt_at<=now() AND (lease_until IS NULL OR lease_until<now()) ORDER BY next_attempt_at LIMIT 500');
-    for (const push of pushes.rows) await enqueue('push', push.id, `push:${push.id}:${minute}`);
+    const notifications = await dispatchPushes(db, enqueue);
     await db.query("UPDATE actions SET status='uncertain',error='Worker interrupted; verify the provider outcome before retrying.' WHERE status='pending' AND created_at<now()-interval '5 minutes'");
     await db.query("DELETE FROM actions WHERE created_at<now()-interval '30 days'");
     await db.query("DELETE FROM builds WHERE status IN ('success','failed','canceled') AND observed_at<now()-interval '30 days'");
@@ -109,5 +115,5 @@ export async function dispatch(db: Database, enqueue: (kind: 'poll' | 'push', id
     await db.query('DELETE FROM consumed_apple_tokens WHERE expires_at<now()');
     await db.query('DELETE FROM sessions WHERE expires_at<now()');
     await db.query('DELETE FROM widget_tokens WHERE expires_at<now()');
-    return { projects: projects.rows.length, notifications: pushes.rows.length };
+    return { projects: projects.rows.length, notifications };
 }
