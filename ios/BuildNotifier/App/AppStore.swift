@@ -49,6 +49,15 @@ final class AppStore {
             activity = DemoData.activity
             projects = DemoData.projects
             updatedAt = .now
+            let arguments = ProcessInfo.processInfo.arguments
+            if let index = arguments.firstIndex(of: "--screenshot-screen"),
+               arguments.indices.contains(index + 1) {
+                switch arguments[index + 1] {
+                case "activity": selectedTab = 1
+                case "build-detail": dashboardPath = ["circleci:demo-approval"]
+                default: break
+                }
+            }
             return
         }
         #endif

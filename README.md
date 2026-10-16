@@ -1,26 +1,119 @@
-# Build Notifier for iPhone
+<div align="center">
+  <img src="ios/BuildNotifier/Assets.xcassets/AppIcon.appiconset/AppIcon.png" width="112" height="112" alt="Build Notifier app icon">
 
-A native iOS 26+ app for CircleCI builds and Vercel deployments, with Liquid Glass navigation, build actions, notifications, Home Screen widgets, and Live Activities.
+  <h1>Build Notifier for iPhone</h1>
 
-The app signs in with Apple and connects to a Vercel-hosted API. The server monitors watched projects and sends APNs updates while the app is closed. CircleCI uses personal API tokens; Vercel supports integration OAuth and token setup.
+  <p><strong>Keep your builds within reach.</strong></p>
+  <p>CircleCI builds and Vercel deployments, together on your iPhone.<br>See what is running, find what failed, and keep a release moving.</p>
 
-## Get started
+  <p>
+    <img src="https://img.shields.io/badge/iOS-26%2B-111111?style=flat-square&logo=apple&logoColor=white" alt="Requires iOS 26 or later">
+    <img src="https://img.shields.io/badge/Built_with-SwiftUI-147EFB?style=flat-square&logo=swift&logoColor=white" alt="Built with SwiftUI">
+    <img src="https://img.shields.io/badge/Status-Developer_preview-F59E0B?style=flat-square" alt="Developer preview">
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-22C55E?style=flat-square" alt="MIT license"></a>
+  </p>
 
-- [iOS app and Xcode configuration](ios/README.md)
-- [Backend, database, and provider setup](backend/README.md)
-- [TestFlight and release validation](docs/ios-release.md)
+  <p>
+    <a href="#try-the-preview"><strong>Try the preview</strong></a> ·
+    <a href="docs/iphone-install.md">Install on iPhone</a> ·
+    <a href="backend/README.md">Backend setup</a> ·
+    <a href="docs/ios-release.md">Release checklist</a>
+  </p>
+</div>
 
-The app starts with setup guidance until an API origin is configured. Real accounts, Apple signing, and backend credentials are required for the live service; local tests use isolated fixtures.
+## From pipeline to pocket
 
-## Repository
+```mermaid
+flowchart LR
+    C["CircleCI<br/>Builds & workflows"] --> S["Build Notifier service<br/>Watch · Detect · Notify"]
+    V["Vercel<br/>Deployments"] --> S
+    S --> I["iPhone<br/>Builds · Details · Activity"]
+    S --> N["APNs<br/>Alerts & Live Activities"]
+    S --> W["Widgets<br/>A glance at your projects"]
+    classDef provider fill:#eff6ff,stroke:#3b82f6,color:#172554
+    classDef service fill:#172554,stroke:#60a5fa,color:#ffffff
+    classDef surface fill:#ecfdf5,stroke:#10b981,color:#064e3b
+    class C,V provider
+    class S service
+    class I,N,W surface
+```
+
+See every watched repository, open the workflow that needs attention, and follow recent changes in Activity. Light and dark appearances use native SwiftUI surfaces.
+
+Run the [local demo](#try-the-preview) to explore these screens. The [screenshot guide](docs/screenshots.md) captures Builds, workflow details, Activity, and dark mode directly from the running app; the gallery will be published after those native captures are verified.
+
+## Less checking. More context.
+
+| | What you can do |
+| --- | --- |
+| **One place to check** | See CircleCI builds and Vercel deployments grouped by repository. Search by repository or branch, then filter for running builds, failures, or approvals. |
+| **A path from alert to action** | Inspect workflow jobs, commits, authors, and durations. Approve, retry, cancel, or trigger a CircleCI branch deployment with a confirmation before each action. |
+| **Updates beyond the app** | Choose alerts for failures, successes, and approvals, with optional build-start alerts. Notification taps take you to the relevant build. |
+| **A glance from Home or Lock Screen** | Home Screen widgets show watched-project summaries. Start a Live Activity from a running build to follow its progress on the Lock Screen. |
+| **Context when offline** | Read saved summaries and build details with an explicit last-updated time. Refresh your connection before taking an action. |
+| **Native from the first tap** | SwiftUI navigation, Liquid Glass controls, system light and dark appearances, and familiar iPhone tabs and sheets. |
+
+Push notifications, widgets, and Live Activities have implementation support; live delivery still needs service configuration and signed-device validation. Monitoring runs approximately once a minute when configured. iOS controls widget refresh and notification delivery.
+
+## Connect the tools you already use
+
+| Provider | Connect with | Available in the app |
+| --- | --- | --- |
+| **CircleCI** | Personal API token | Monitor workflows and jobs; approve, retry, cancel, and deploy a branch with an optional `env` parameter. |
+| **Vercel** | Browser integration authorization or personal token | Monitor deployments and open the provider dashboard for further actions. |
+
+CircleCI project discovery currently supports followed projects through the legacy GitHub/Bitbucket API, matching the Mac app. See the [backend guide](backend/README.md#account-and-credentials) for connection details and limits.
+
+Once the service is configured:
+
+1. **Sign in with Apple** and connect your providers.
+2. **Choose the projects to watch** and the alerts you want. The beta defaults to ten watched projects per account.
+3. **Follow your releases** from Builds, Activity, widgets, or a running build's Live Activity.
+
+The backend monitors projects while the app is closed and sends updates through APNs. Provider credentials are encrypted on the server; account sessions live in the iPhone Keychain, and widgets use a separate, read-only credential.
+
+## Try the preview
+
+**This is a developer preview.** A hosted backend and public TestFlight build are not available yet. You can run the native interface locally with demo data, or configure your own backend to test the connected experience.
+
+With **Xcode 26+**, an **iOS 26+ Simulator**, and **XcodeGen** installed:
+
+```sh
+git clone https://github.com/fntune/build-notifier-ios.git
+cd build-notifier-ios
+./scripts/generate-ios-project.sh
+open ios/BuildNotifier.xcodeproj
+```
+
+In Xcode, choose the **BuildNotifier** scheme and an iPhone simulator. Under **Product → Scheme → Edit Scheme → Run → Arguments**, add `--demo` to the launch arguments, then run. Demo mode uses illustrative fixtures, requires no account or backend, and cannot perform provider actions. It is available only in Debug builds.
+
+To run on your own device, follow [Install on iPhone](docs/iphone-install.md). For a connected app, follow [iOS configuration](ios/README.md#open-and-configure) and [backend provisioning](backend/README.md#provisioning-and-release). Apple sign-in, APNs, and distribution require your Apple Developer registrations and service credentials. The [release checklist](docs/ios-release.md) covers the physical-device checks before TestFlight.
+
+## Built to be worked on
+
+The repository contains the iPhone app, its widget extension, and the service that powers monitoring. Shared Swift models and grouping logic come from Build Notifier for macOS.
+
+<details>
+<summary><strong>Architecture and repository map</strong></summary>
 
 | Path | Purpose |
 | --- | --- |
-| `ios/` | SwiftUI iPhone app, widgets, Live Activities, XcodeGen project, and tests |
-| `backend/` | Hono API, PostgreSQL migrations, polling workers, APNs, and tests |
+| `ios/` | SwiftUI iPhone app, WidgetKit extension, ActivityKit integration, and client tests |
+| `backend/` | TypeScript/Hono API, Neon PostgreSQL migrations, Vercel Queues, scheduled polling, and APNs |
 | `Packages/BuildNotifierCore/` | Portable Swift provider models, statuses, and repository grouping |
-| `contracts/examples/` | Shared JSON examples decoded by the clients |
-| `docs/ios-release.md` | Configuration and signed-device validation |
+| `contracts/examples/` | JSON fixtures shared by backend and client tests |
+| `docs/ios-release.md` | Signing, service setup, and device-validation checklist |
+
+`ios/project.yml` and the checked-in configuration files are the Xcode project's source of truth. Generate the project with `./scripts/generate-ios-project.sh`; the generated project is ignored.
+
+The app reads a versioned `/v1` API. Scheduled workers poll watched projects, persist status changes, and queue push delivery. Provider actions run on the backend with account checks and idempotency keys. See the [API contract](backend/openapi.yaml) and [backend guide](backend/README.md) for operational details.
+
+</details>
+
+<details>
+<summary><strong>Run local checks</strong></summary>
+
+Use a Mac with Xcode 26+, XcodeGen, and Node.js 22.19+.
 
 ```sh
 swift test --package-path Packages/BuildNotifierCore
@@ -29,17 +122,30 @@ npm --prefix backend ci
 npm --prefix backend run check
 npm --prefix backend test
 ./scripts/generate-ios-project.sh
-open ios/BuildNotifier.xcodeproj
+xcodebuild build-for-testing \
+  -project ios/BuildNotifier.xcodeproj \
+  -scheme BuildNotifier \
+  -destination 'generic/platform=iOS Simulator' \
+  -derivedDataPath build/ios \
+  CODE_SIGNING_ALLOWED=NO
 ```
 
-Xcode 26+ and XcodeGen are required for the iOS project. Node.js 22+ is required for the backend. The generated Xcode project is ignored; `ios/project.yml` and the checked-in configuration files are its source of truth.
+Backend tests use embedded PostgreSQL and stub external service boundaries. Local tests and compilation do not establish that Apple sign-in, provider permissions, queues, or APNs work against live services. See the [iOS guide](ios/README.md#build-and-test) for Simulator tests and the [release checklist](docs/ios-release.md) for device validation.
 
-## Beta scope
+</details>
 
-The free beta supports ten watched projects per account by default. CircleCI actions include approval, retry, cancellation, and branch deployment. Widgets show saved summaries and freshness; Live Activities can follow running builds. Public release requires the signed-device and service validation described in the release guide.
+<details>
+<summary><strong>Current boundaries</strong></summary>
 
-Automatic approvals, billing, native log streaming, dedicated iPad layouts, and Mac account synchronization are deferred.
+- Monitoring covers recent activity rather than importing a full build history; polling windows and rate limits are documented in the [backend guide](backend/README.md#monitoring-and-actions).
+- Vercel deployments are read-only in the app. Build actions are available for CircleCI.
+- Automatic approvals, native log streaming, dedicated iPad layouts, billing, and Mac account synchronization are deferred.
+- Activity history is retained for 30 days by default. Apple controls notification delivery and widget scheduling.
 
-## Origin
+</details>
 
-The shared Swift models, grouping behavior, and app artwork derive from [Build Notifier for macOS](https://github.com/anuj-delta/build-notifier-mac), commit `1310489`. This is a separate iOS repository; the macOS application continues in its original repository. The original MIT notice is retained in [LICENSE](LICENSE).
+## Origin and license
+
+Built by [fntune](https://github.com/fntune). Shared Swift models, grouping behavior, and app artwork derive from [Build Notifier for macOS](https://github.com/anuj-delta/build-notifier-mac), commit `1310489`. The iOS app is developed in this separate repository.
+
+Released under the [MIT License](LICENSE), with the original MIT notice retained.
