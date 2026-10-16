@@ -147,7 +147,7 @@ describe('monitoring and push delivery', () => {
         expect(await dispatchPushes(db, enqueue)).toBe(1);
         expect(enqueue.mock.calls).toHaveLength(1);
         const schedule = await db.query<{ aligned: boolean }>("SELECT next_poll_at=date_trunc('minute',last_polled_at)+interval '1 minute' AS aligned FROM projects WHERE id=$1", [project.id]);
-        expect(schedule.rows[0].aligned).toBe(true);
+        expect(schedule.rows[0]?.aligned).toBe(true);
     });
     it('rejects terminal state regression and respects preference filters', async () => {
         const incoming = build(randomUUID(), 'running');
