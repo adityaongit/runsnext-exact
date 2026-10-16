@@ -33,7 +33,7 @@ targets:
     info:
       path: BuildNotifier/Info.plist
       properties:
-        CFBundleDisplayName: Build Notifier
+        CFBundleDisplayName: runsnext
         CFBundleURLTypes:
           - CFBundleURLName: com.buildnotifier.ios
             CFBundleURLSchemes: [buildnotifier]
@@ -72,7 +72,7 @@ targets:
     info:
       path: BuildNotifierWidgets/Info.plist
       properties:
-        CFBundleDisplayName: Build Notifier
+        CFBundleDisplayName: runsnext
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
         BNAppGroup: '$(BN_APP_GROUP)'

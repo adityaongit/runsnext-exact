@@ -10,7 +10,7 @@
     "dev": "tsx --env-file=.env.local src/dev.ts",
     "check": "tsc --noEmit",
     "test": "vitest run",
-    "migrate": "tsx --env-file=.env.local scripts/migrate.ts"
+    "migrate": "tsx --env-file-if-exists=.env.local scripts/migrate.ts"
   },
   "dependencies": {
     "@hono/node-server": "^1.19.0",

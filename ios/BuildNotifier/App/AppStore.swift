@@ -258,7 +258,7 @@ final class AppStore {
         do {
             let granted = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound])
             if granted { UIApplication.shared.registerForRemoteNotifications() }
-            else { notice = "Enable notifications for Build Notifier in iPhone Settings." }
+            else { notice = "Enable notifications for runsnext in iPhone Settings." }
         } catch { report(error) }
     }
 

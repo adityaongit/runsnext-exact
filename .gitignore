@@ -22,3 +22,4 @@ backend/dist/
 *.pem
 *.p12
 *.key
+*.p8

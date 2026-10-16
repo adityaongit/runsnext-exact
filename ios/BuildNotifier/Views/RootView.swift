@@ -8,7 +8,7 @@ struct RootView: View {
         @Bindable var store = store
         Group {
             if store.isStarting {
-                ProgressView("Opening Build Notifier…")
+                ProgressView("Opening runsnext…")
             } else if !store.isSignedIn {
                 WelcomeView()
             } else {
@@ -35,7 +35,7 @@ struct RootView: View {
         .alert("Unable to complete request", isPresented: Binding(get: { store.errorMessage != nil }, set: { if !$0 { store.errorMessage = nil } })) {
             Button("OK") { store.errorMessage = nil }
         } message: { Text(store.errorMessage ?? "") }
-        .alert("Build Notifier", isPresented: Binding(get: { store.notice != nil }, set: { if !$0 { store.notice = nil } })) {
+        .alert("runsnext", isPresented: Binding(get: { store.notice != nil }, set: { if !$0 { store.notice = nil } })) {
             Button("OK") { store.notice = nil }
         } message: { Text(store.notice ?? "") }
     }

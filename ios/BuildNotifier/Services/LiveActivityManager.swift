@@ -15,7 +15,7 @@ final class LiveActivityManager {
     func start(_ build: BuildSummary) throws {
         guard build.isActive else { return }
         guard ActivityAuthorizationInfo().areActivitiesEnabled else {
-            throw APIError(code: "live_activity_disabled", message: "Enable Live Activities for Build Notifier in iPhone Settings.", status: 0)
+            throw APIError(code: "live_activity_disabled", message: "Enable Live Activities for runsnext in iPhone Settings.", status: 0)
         }
         guard !Activity<BuildActivityAttributes>.activities.contains(where: { $0.attributes.buildId == build.id }) else { return }
         let activity = try Activity.request(attributes: BuildActivityAttributes(buildId: build.id),

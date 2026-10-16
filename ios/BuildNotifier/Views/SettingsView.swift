@@ -12,7 +12,7 @@ struct SettingsView: View {
     var body: some View {
         List {
             Section {
-                Label("Build Notifier", systemImage: "square.stack.3d.up.fill").font(.title3.weight(.semibold))
+                Label("runsnext", systemImage: "square.stack.3d.up.fill").font(.title3.weight(.semibold))
                 Text("Your release companion").foregroundStyle(.secondary)
                 if store.configuration.isDemo { Text("Preview mode · actions require a connected account").font(.caption).foregroundStyle(.orange) }
             }
@@ -71,7 +71,7 @@ struct SettingsView: View {
                 Button("Disconnect \(connection.label)", role: .destructive) { disconnecting = nil; Task { await store.disconnect(connection) } }
             }
         } message: { Text("Monitoring stops for this connection and its saved credential is removed.") }
-        .confirmationDialog("Delete your Build Notifier account?", isPresented: $deletingAccount, titleVisibility: .visible) {
+        .confirmationDialog("Delete your runsnext account?", isPresented: $deletingAccount, titleVisibility: .visible) {
             Button("Delete account and data", role: .destructive) { Task { await store.deleteAccount() } }
         } message: { Text("This removes provider connections, watched projects, activity, and notification registrations. Your CircleCI and Vercel accounts remain yours.") }
         .confirmationDialog("Sign out?", isPresented: $signingOut, titleVisibility: .visible) {
@@ -123,7 +123,7 @@ private struct ConnectionView: View {
                 }
                 if let error { Section { Text(error).foregroundStyle(.red) } }
                 Section {
-                    Text("Your token is encrypted on the Build Notifier server. It is never included in widgets or notification content.")
+                    Text("Your token is encrypted on the runsnext server. It is never included in widgets or notification content.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }

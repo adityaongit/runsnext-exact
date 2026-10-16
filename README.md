@@ -1,7 +1,7 @@
 <div align="center">
-  <img src="ios/BuildNotifier/Assets.xcassets/AppIcon.appiconset/AppIcon.png" width="112" height="112" alt="Build Notifier app icon">
+  <img src="ios/BuildNotifier/Assets.xcassets/AppIcon.appiconset/AppIcon.png" width="112" height="112" alt="runsnext app icon">
 
-  <h1>Build Notifier for iPhone</h1>
+  <h1>runsnext</h1>
 
   <p><strong>Keep your builds within reach.</strong></p>
   <p>CircleCI builds and Vercel deployments, together on your iPhone.<br>See what is running, find what failed, and keep a release moving.</p>
@@ -38,7 +38,7 @@
 
 ```mermaid
 flowchart LR
-    C["CircleCI<br/>Builds & workflows"] --> S["Build Notifier service<br/>Watch · Detect · Notify"]
+    C["CircleCI<br/>Builds & workflows"] --> S["runsnext service<br/>Watch · Detect · Notify"]
     V["Vercel<br/>Deployments"] --> S
     S --> I["iPhone<br/>Builds · Details · Activity"]
     S --> N["APNs<br/>Alerts & Live Activities"]

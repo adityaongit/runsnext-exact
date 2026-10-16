@@ -39,7 +39,7 @@ struct BuildEntry: TimelineEntry {
 
 struct BuildTimelineProvider: AppIntentTimelineProvider {
     func placeholder(in context: Context) -> BuildEntry {
-        .init(date: .now, snapshot: .init(updatedAt: .now, builds: [.init(id: "preview", repositoryID: "preview", projectName: "Build Notifier", branch: "main", status: "running")]), repositoryID: nil)
+        .init(date: .now, snapshot: .init(updatedAt: .now, builds: [.init(id: "preview", repositoryID: "preview", projectName: "runsnext", branch: "main", status: "running")]), repositoryID: nil)
     }
     func snapshot(for configuration: RepositoryIntent, in context: Context) async -> BuildEntry {
         .init(date: .now, snapshot: SharedSnapshots.readForCurrentAccount(), repositoryID: configuration.repository?.id)
@@ -105,7 +105,7 @@ struct BuildWidgetView: View {
                 Spacer()
             }
             if entry.builds.isEmpty {
-                Text("Choose projects in Build Notifier").font(.callout).foregroundStyle(.secondary)
+                Text("Choose projects in runsnext").font(.callout).foregroundStyle(.secondary)
             } else {
                 ForEach(Array(entry.builds.prefix(family == .systemSmall ? 1 : 3))) { build in
                     HStack(alignment: .center, spacing: 8) {
