@@ -1,8 +1,8 @@
 # Capture the iPhone app
 
-README screenshots must come from the running native app. The screenshot workflow uses Debug demo mode with illustrative builds, so it needs no backend, provider token, Apple account, or signing setup. It does not substitute mockups for app screenshots.
+README screenshots must come from the running native app. Both capture workflows use Debug demo mode with illustrative builds, so they need no backend or provider token. Simulator capture needs no signing setup; physical iPhone capture requires an installed, signed Debug build. Neither workflow substitutes mockups for app screenshots.
 
-## Requirements
+## Simulator requirements
 
 - A Mac with Xcode 26+ selected through `xcode-select`.
 - An installed **iOS 26+ Simulator runtime**. Install one from **Xcode → Settings → Components** if needed; downloading Xcode alone does not install a Simulator runtime.
@@ -17,7 +17,7 @@ xcrun simctl list runtimes
 xcrun simctl list devicetypes
 ```
 
-## Capture all four screens
+## Capture all four screens on Simulator
 
 From the repository root:
 
@@ -48,6 +48,62 @@ To choose an installed runtime and device explicitly, take their identifiers fro
 
 The identifiers above are examples; they must exist in your installed Xcode. `--output /absolute/path` changes the output folder. `--settle-seconds 8` allows extra time for slower simulators after each launch. Use `--help` for all options.
 
+## Capture on a physical iPhone
+
+The README gallery was captured on **iPhone 17 Pro Max running iOS 26.6.2**. These are native screenshots of the Debug app using demo fixtures.
+
+Install a signed Debug build using the [iPhone installation guide](iphone-install.md). Keep the iPhone unlocked, paired with the Mac, and available to Xcode, with Developer Mode enabled. This capture method uses the screenshot and appearance commands provided by **Xcode 27's `devicectl`**; check your selected Xcode before starting:
+
+```sh
+xcrun devicectl list devices
+xcrun devicectl device capture screenshot --help
+xcrun devicectl device settings appearance --help
+```
+
+From the repository root, set the identifier shown for your own device and the installed app's bundle identifier. The bundle identifier below is the project default; use your `BN_BUNDLE_ID` if you changed it.
+
+```sh
+task_device_id='YOUR_DEVICE_IDENTIFIER'
+task_bundle_id='com.fntune.buildnotifier.ios'
+task_capture_dir="$PWD/docs/images"
+mkdir -p "$task_capture_dir"
+xcrun devicectl device info appearance --device "$task_device_id"
+```
+
+Note the current light/dark appearance before changing it, and check whether **Automatic** appearance is enabled in **Settings → Display & Brightness**. The CLI accepts `light` or `dark`; it does not expose an Automatic scheduling option. Restore the original appearance and verify the Automatic setting after capture. Do not change the device's text size or accessibility preferences just for screenshots.
+
+Define this helper in the same shell. It relaunches only Build Notifier, selects the requested demo screen, and saves a native PNG:
+
+```sh
+capture_phone() {
+  xcrun devicectl device process launch \
+    --device "$task_device_id" --terminate-existing \
+    "$task_bundle_id" -- --demo --screenshot-screen "$1" &&
+  sleep 4 &&
+  xcrun devicectl device capture screenshot \
+    --device "$task_device_id" \
+    --destination "$task_capture_dir/$2"
+}
+
+xcrun devicectl device settings appearance --device "$task_device_id" --mode light
+capture_phone dashboard dashboard.png
+capture_phone build-detail build-detail.png
+capture_phone activity activity.png
+
+xcrun devicectl device settings appearance --device "$task_device_id" --mode dark
+capture_phone dashboard dark-dashboard.png
+```
+
+Inspect each image while the phone is available. If the screen is still transitioning, wait for the expected screen and repeat that capture. Save `dark-dashboard.png` only after confirming that the app is visibly in dark mode.
+
+Immediately restore the original appearance, replacing `ORIGINAL_MODE` with the `light` or `dark` value noted earlier, and verify the Automatic setting on the iPhone:
+
+```sh
+xcrun devicectl device settings appearance --device "$task_device_id" --mode ORIGINAL_MODE
+```
+
+Record the device model, iOS version, Xcode version, source commit, capture date, and demo launch arguments in `docs/images/capture-info.txt`. Do not commit device identifiers, device names, or account details. Physical screenshots retain the iPhone's actual status bar; the Simulator-only status bar override does not apply here.
+
 ## Debug launch contract
 
 Screenshot navigation requires both `--demo` and `--screenshot-screen`, followed by one of:
@@ -58,7 +114,7 @@ Screenshot navigation requires both `--demo` and `--screenshot-screen`, followed
 
 These arguments are for Debug previews and must not enable demo data or navigation overrides in Release builds. Normal demo mode continues to work with `--demo` alone. Screenshot fixtures are illustrative; they do not prove live monitoring or notification delivery.
 
-The capture process uses English, the standard Large text size, portrait orientation, a 9:41 status bar, and full battery. A fresh simulator avoids earlier navigation state or account data appearing in a capture.
+The Simulator script uses English, the standard Large text size, portrait orientation, a 9:41 status bar, and full battery. Its fresh simulator avoids earlier navigation state or account data appearing in a capture. Physical captures use the phone's current language, status bar, and text settings.
 
 ## Review before publishing
 
@@ -69,6 +125,6 @@ Open all four PNGs and check the following:
 - The detail screen shows the expected branch, workflow jobs, and approval control.
 - No personal accounts, provider secrets, or private project data appear.
 
-Keep a caption beside the README gallery: **“Native app screenshots using illustrative demo data.”** Commit the PNGs and their provenance file with the README that references them.
+Keep a caption beside the README gallery identifying the capture device, OS version, and **illustrative demo data**. Commit the PNGs and their provenance file with the README that references them.
 
-If a runtime is unavailable or captures have not passed visual review, omit the image gallery from the published README and link to this guide from the preview section. Do not publish broken image links or replacement images that imply the native app was captured. Add the gallery only when all referenced files exist.
+If neither a suitable Simulator runtime nor a connected iPhone is available, or captures have not passed visual review, omit the image gallery from the published README and link to this guide from the preview section. Do not publish broken image links or replacement images that imply the native app was captured. Add the gallery only when all referenced files exist.

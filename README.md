@@ -21,6 +21,19 @@
   </p>
 </div>
 
+## A clear view of every release
+
+<table>
+  <tr>
+    <td align="center" width="25%"><a href="docs/images/dashboard.png"><img src="docs/images/dashboard.png" width="220" alt="Builds dashboard showing running builds, failures, approvals, and repository activity"></a><br><strong>Your builds, together</strong></td>
+    <td align="center" width="25%"><a href="docs/images/build-detail.png"><img src="docs/images/build-detail.png" width="220" alt="CircleCI build detail showing branch, status, commit, duration, and workflow jobs awaiting approval"></a><br><strong>The details that matter</strong></td>
+    <td align="center" width="25%"><a href="docs/images/activity.png"><img src="docs/images/activity.png" width="220" alt="Activity feed showing recent status changes across watched projects"></a><br><strong>Know what changed</strong></td>
+    <td align="center" width="25%"><a href="docs/images/dark-dashboard.png"><img src="docs/images/dark-dashboard.png" width="220" alt="Builds dashboard in dark mode"></a><br><strong>At home on iPhone</strong></td>
+  </tr>
+</table>
+
+<p align="center"><sub>Native app screenshots captured on iPhone 17 Pro Max running iOS 26.6.2, using illustrative demo fixtures. Live monitoring requires a configured backend and connected provider accounts.</sub></p>
+
 ## From pipeline to pocket
 
 ```mermaid
@@ -40,7 +53,7 @@ flowchart LR
 
 See every watched repository, open the workflow that needs attention, and follow recent changes in Activity. Light and dark appearances use native SwiftUI surfaces.
 
-Run the [local demo](#try-the-preview) to explore these screens. The [screenshot guide](docs/screenshots.md) captures Builds, workflow details, Activity, and dark mode directly from the running app; the gallery will be published after those native captures are verified.
+Run the [local demo](#try-the-preview) to explore these screens, or follow the [screenshot guide](docs/screenshots.md) to capture the app on a simulator or your iPhone.
 
 ## Less checking. More context.
 

@@ -1,0 +1,19 @@
+Native Build Notifier screenshots with illustrative demo data.
+Device: iPhone 17 Pro Max (physical device)
+OS: iOS 26.6.2 (23G90)
+App: Build Notifier 0.1.0 (1), signed Debug build
+App source commit: 76ebb70c59257b3adecccb1205bd30ba50aa3066
+Capture date: 2026-10-16 (Asia/Kolkata)
+Method: Xcode devicectl device capture screenshot
+Launch arguments: --demo --screenshot-screen <dashboard|build-detail|activity>
+Appearance: dashboard, build-detail, activity in light; dark-dashboard in dark.
+Device text settings and status bar retained. No image retouching.
+Visually checked: expected screens, readable content, no account data or notifications.
+Xcode 27.0
+Build version 27A266a
+
+Image SHA-256 checksums:
+2c47756c6e3ae4b11f709ea393ea028cd8529f7f85ad61c5c199f1f7a6ff1175  dashboard.png (1320x2868)
+1e2bacbc5380e8f0da9ec45d007068b8a8f6dbbd48a2fb724bfd083018beb7cc  build-detail.png (1320x2868)
+352331f3de05b76430d0dfdbf9223b620fe1c863a2d56d22560d120f80f7aefe  activity.png (1320x2868)
+d67da59818b307ec42bc10ba3e4ee9aa4f638015a9c24e133cb4f83a1042ae9a  dark-dashboard.png (1320x2868)
