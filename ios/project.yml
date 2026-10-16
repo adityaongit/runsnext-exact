@@ -1,0 +1,116 @@
+name: BuildNotifier
+options:
+  bundleIdPrefix: com.buildnotifier
+  deploymentTarget:
+    iOS: '26.0'
+  createIntermediateGroups: true
+  xcodeVersion: '26.0'
+configs:
+  Debug: debug
+  Release: release
+configFiles:
+  Debug: Config/Debug.xcconfig
+  Release: Config/Release.xcconfig
+packages:
+  BuildNotifierCore:
+    path: ../Packages/BuildNotifierCore
+settings:
+  base:
+    SWIFT_VERSION: '5.9'
+    TARGETED_DEVICE_FAMILY: '1'
+    CODE_SIGN_STYLE: Automatic
+    CURRENT_PROJECT_VERSION: '1'
+    MARKETING_VERSION: '0.1.0'
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    GENERATE_INFOPLIST_FILE: NO
+    ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+    DEVELOPMENT_TEAM: '$(BN_DEVELOPMENT_TEAM)'
+targets:
+  BuildNotifier:
+    type: application
+    platform: iOS
+    sources: [BuildNotifier, Shared]
+    info:
+      path: BuildNotifier/Info.plist
+      properties:
+        CFBundleDisplayName: Build Notifier
+        CFBundleURLTypes:
+          - CFBundleURLName: com.buildnotifier.ios
+            CFBundleURLSchemes: [buildnotifier]
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UIBackgroundModes: [remote-notification]
+        NSSupportsLiveActivities: true
+        BNAPIBaseURL: '$(BN_API_BASE_URL)'
+        BNPrivateKeychainGroup: '$(AppIdentifierPrefix)$(BN_BUNDLE_ID)'
+        BNAppGroup: '$(BN_APP_GROUP)'
+        BNWidgetKeychainGroup: '$(AppIdentifierPrefix)$(BN_BUNDLE_ID).widget-reader'
+        BNPushEnvironment: '$(BN_PUSH_ENVIRONMENT)'
+        BNPrivacyURL: '$(BN_PRIVACY_URL)'
+        BNSupportURL: '$(BN_SUPPORT_URL)'
+        ITSAppUsesNonExemptEncryption: false
+    entitlements:
+      path: BuildNotifier/BuildNotifier.entitlements
+      properties:
+        aps-environment: '$(BN_PUSH_ENVIRONMENT)'
+        com.apple.developer.applesignin: [Default]
+        com.apple.security.application-groups: ['$(BN_APP_GROUP)']
+        keychain-access-groups: ['$(AppIdentifierPrefix)$(BN_BUNDLE_ID)', '$(AppIdentifierPrefix)$(BN_BUNDLE_ID).widget-reader']
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: '$(BN_BUNDLE_ID)'
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    dependencies:
+      - target: BuildNotifierWidgets
+      - package: BuildNotifierCore
+  BuildNotifierWidgets:
+    type: app-extension
+    platform: iOS
+    sources: [BuildNotifierWidgets, Shared]
+    info:
+      path: BuildNotifierWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: Build Notifier
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+        BNAppGroup: '$(BN_APP_GROUP)'
+        BNWidgetKeychainGroup: '$(AppIdentifierPrefix)$(BN_BUNDLE_ID).widget-reader'
+        NSSupportsLiveActivities: true
+    entitlements:
+      path: BuildNotifierWidgets/BuildNotifierWidgets.entitlements
+      properties:
+        com.apple.security.application-groups: ['$(BN_APP_GROUP)']
+        keychain-access-groups: ['$(AppIdentifierPrefix)$(BN_BUNDLE_ID).widget-reader']
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: '$(BN_BUNDLE_ID).widgets'
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+  BuildNotifierTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - BuildNotifierTests
+      - path: ../contracts/examples
+        type: folder
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: '$(BN_BUNDLE_ID).tests'
+        GENERATE_INFOPLIST_FILE: YES
+    dependencies:
+      - target: BuildNotifier
+schemes:
+  BuildNotifier:
+    build:
+      targets:
+        BuildNotifier: all
+        BuildNotifierWidgets: all
+    test:
+      targets: [BuildNotifierTests]
+    run:
+      config: Debug
+    archive:
+      config: Release

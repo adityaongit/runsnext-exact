@@ -1,0 +1,12 @@
+{
+  "aps": {
+    "timestamp": 1792137720,
+    "event": "update",
+    "content-state": {
+      "status": "running",
+      "branch": "feature/checkout",
+      "projectName": "example/mobile-api",
+      "updatedAt": 1792137720
+    }
+  }
+}

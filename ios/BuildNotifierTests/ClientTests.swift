@@ -1,0 +1,182 @@
+import XCTest
+#if canImport(BuildNotifier)
+@testable import BuildNotifier
+#else
+@testable import BuildNotifierClient
+#endif
+
+final class ContractTests: XCTestCase {
+    private func fixture(_ name: String) throws -> Data {
+        #if canImport(BuildNotifier)
+        let bundle = Bundle(for: Self.self)
+        let url = try XCTUnwrap(bundle.url(forResource: name, withExtension: "json", subdirectory: "examples"))
+        #else
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("contracts/examples/\(name).json")
+        #endif
+        return try Data(contentsOf: url)
+    }
+
+    func testRepositoryContractDecodesFractionalAndWholeSecondsWithMissingOptionalFields() throws {
+        let response = try APIJSON.decoder().decode(RepositoriesResponse.self, from: fixture("repositories"))
+        XCTAssertEqual(response.items.count, 1)
+        let builds = try XCTUnwrap(response.items.first?.builds)
+        XCTAssertEqual(builds.count, 2)
+        XCTAssertTrue(builds[0].normalizedStatus.isPending)
+        XCTAssertNil(builds[1].author)
+        XCTAssertEqual(builds[1].provider, .vercel)
+        XCTAssertTrue(builds[1].normalizedStatus.isSuccess)
+    }
+
+    func testBuildContractIncludesActionScopedApprovalIdentifier() throws {
+        let detail = try APIJSON.decoder().decode(BuildDetail.self, from: fixture("build-detail"))
+        XCTAssertEqual(detail.jobs[1].approvalRequestId, "approval-42")
+        XCTAssertEqual(detail.environment, "devnet")
+        XCTAssertNil(detail.finishedAt)
+        XCTAssertEqual(detail.summary.id, detail.id)
+    }
+
+    func testLiveActivityWireStateUsesEpochSeconds() throws {
+        let root = try XCTUnwrap(JSONSerialization.jsonObject(with: fixture("live-activity")) as? [String: Any])
+        let aps = try XCTUnwrap(root["aps"] as? [String: Any])
+        let state = try XCTUnwrap(aps["content-state"] as? [String: Any])
+        XCTAssertEqual(state["updatedAt"] as? Double, 1_792_137_720)
+        #if canImport(BuildNotifier)
+        let data = try JSONSerialization.data(withJSONObject: state)
+        let decoded = try JSONDecoder().decode(BuildActivityAttributes.ContentState.self, from: data)
+        XCTAssertEqual(decoded.status, "running")
+        XCTAssertEqual(decoded.updatedAt, 1_792_137_720)
+        #endif
+    }
+
+    func testBuildDeepLinkRoundTripsProviderQualifiedIdentifiers() {
+        let identifier = "circleci:gh/fntune/api:run?x=1&y=2"
+        XCTAssertEqual(SafeLink.buildID(SafeLink.build(identifier)), identifier)
+        XCTAssertNil(SafeLink.buildID(URL(string: "https://example.com/build?id=123")!))
+        XCTAssertNil(SafeLink.web("javascript:alert(1)"))
+        XCTAssertNil(SafeLink.web("file:///tmp/private"))
+        XCTAssertNotNil(SafeLink.web("https://app.circleci.com/pipelines"))
+    }
+
+    func testUnknownStatusIsNotActionable() throws {
+        let response = try APIJSON.decoder().decode(RepositoriesResponse.self, from: fixture("repositories"))
+        let data = try APIJSON.encoder().encode(response).utf8String.replacingOccurrences(of: "approval", with: "future_status")
+        let decoded = try APIJSON.decoder().decode(RepositoriesResponse.self, from: Data(data.utf8))
+        XCTAssertFalse(decoded.items[0].builds[0].isActive)
+    }
+}
+
+private extension Data { var utf8String: String { String(decoding: self, as: UTF8.self) } }
+
+final class InMemorySessionVault: SessionStorage, @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: SessionTokens?
+    init(_ value: SessionTokens?) { self.value = value }
+    func read() throws -> SessionTokens? { lock.lock(); defer { lock.unlock() }; return value }
+    func save(_ tokens: SessionTokens) throws { lock.lock(); defer { lock.unlock() }; value = tokens }
+    func clear() throws { lock.lock(); defer { lock.unlock() }; value = nil }
+}
+
+final class MockURLProtocol: URLProtocol {
+    static let lock = NSLock()
+    static var handler: ((URLRequest) throws -> (Int, Data))?
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        do {
+            Self.lock.lock()
+            let handler = Self.handler
+            Self.lock.unlock()
+            let (status, data) = try XCTUnwrap(handler)(request)
+            let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: data)
+            client?.urlProtocolDidFinishLoading(self)
+        } catch { client?.urlProtocol(self, didFailWithError: error) }
+    }
+    override func stopLoading() {}
+}
+
+final class APIClientTests: XCTestCase {
+    private func makeClient(handler: @escaping (URLRequest) throws -> (Int, Data)) -> (APIClient, InMemorySessionVault) {
+        MockURLProtocol.lock.lock()
+        MockURLProtocol.handler = handler
+        MockURLProtocol.lock.unlock()
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockURLProtocol.self]
+        let vault = InMemorySessionVault(.init(accessToken: "old-access", refreshToken: "old-refresh"))
+        return (APIClient(baseURL: URL(string: "https://api.example.com"), session: URLSession(configuration: config), vault: vault), vault)
+    }
+
+    func testConcurrentUnauthorizedRequestsRotateSessionOnceAndRetry() async throws {
+        let counter = LockedCounter()
+        let (client, vault) = makeClient { request in
+            if request.url?.path == "/v1/auth/refresh" {
+                counter.increment()
+                return (200, Data(#"{"accessToken":"new-access","refreshToken":"new-refresh"}"#.utf8))
+            }
+            if request.value(forHTTPHeaderField: "Authorization") == "Bearer old-access" {
+                return (401, Data(#"{"error":{"code":"expired","message":"expired"}}"#.utf8))
+            }
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer new-access")
+            return (200, Data(#"{"items":[]}"#.utf8))
+        }
+        _ = try await client.restore()
+        async let first: ItemList<Connection> = client.get("/v1/connections")
+        async let second: ItemList<Connection> = client.get("/v1/connections")
+        _ = try await (first, second)
+        XCTAssertEqual(counter.value, 1)
+        XCTAssertEqual(try vault.read()?.refreshToken, "new-refresh")
+    }
+
+    func testRejectedRefreshClearsSessionAndDoesNotLoop() async throws {
+        let counter = LockedCounter()
+        let (client, vault) = makeClient { request in
+            if request.url?.path == "/v1/auth/refresh" { counter.increment() }
+            return (401, Data(#"{"error":{"code":"expired","message":"Sign in again"}}"#.utf8))
+        }
+        _ = try await client.restore()
+        do {
+            let _: ItemList<Connection> = try await client.get("/v1/connections")
+            XCTFail("Expected unauthorized")
+        } catch { XCTAssertTrue((error as? APIError)?.requiresSignIn == true) }
+        XCTAssertEqual(counter.value, 1)
+        XCTAssertNil(try vault.read())
+    }
+
+    func testMutationPreservesIdempotencyKeyWhenRefreshing() async throws {
+        let counter = LockedCounter()
+        let (client, _) = makeClient { request in
+            if request.url?.path == "/v1/auth/refresh" {
+                return (200, Data(#"{"accessToken":"new-access","refreshToken":"new-refresh"}"#.utf8))
+            }
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Idempotency-Key"), "request-123")
+            counter.increment()
+            if request.value(forHTTPHeaderField: "Authorization") == "Bearer old-access" {
+                return (401, Data(#"{"error":{"code":"expired","message":"expired"}}"#.utf8))
+            }
+            return (202, Data(#"{"id":"action-1","status":"uncertain"}"#.utf8))
+        }
+        _ = try await client.restore()
+        let result: ActionResponse = try await client.mutate("/v1/builds/1/actions", body: ["action": "retry"], idempotencyKey: "request-123")
+        XCTAssertEqual(result.status, "uncertain")
+        XCTAssertEqual(counter.value, 2)
+    }
+
+    func testNetworkFailureDoesNotAutomaticallyRetryAction() async throws {
+        let counter = LockedCounter()
+        let (client, _) = makeClient { _ in counter.increment(); throw URLError(.networkConnectionLost) }
+        _ = try await client.restore()
+        do {
+            let _: ActionResponse = try await client.mutate("/v1/projects/1/deploy", body: ["branch": "main"], idempotencyKey: "deploy-1")
+            XCTFail("Expected connection loss")
+        } catch { XCTAssertTrue(error is URLError) }
+        XCTAssertEqual(counter.value, 1)
+    }
+}
+
+private final class LockedCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    var value: Int { lock.lock(); defer { lock.unlock() }; return count }
+    func increment() { lock.lock(); defer { lock.unlock() }; count += 1 }
+}

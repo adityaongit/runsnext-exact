@@ -1,128 +1,45 @@
-# Build Notifier
+# Build Notifier for iPhone
 
-Build Notifier is a native macOS menu bar app for tracking CircleCI builds and Vercel deployments without keeping dashboards open.
+A native iOS 26+ app for CircleCI builds and Vercel deployments, with Liquid Glass navigation, build actions, notifications, Home Screen widgets, and Live Activities.
 
-## What It Does
+The app signs in with Apple and connects to a Vercel-hosted API. The server monitors watched projects and sends APNs updates while the app is closed. CircleCI uses personal API tokens; Vercel supports integration OAuth and token setup.
 
-- Watches CircleCI projects for passing, failing, running, and approval-required workflows
-- Watches Vercel projects for deployment ready and deployment error states
-- Triggers ad-hoc branch deployments on CircleCI straight from the menu bar
-- Sends native macOS notifications with optional sound
-- Supports launch at login and per-project watch preferences
-- Stores CircleCI and Vercel tokens locally for repeat use
+## Get started
 
-## Deploy a Branch
+- [iOS app and Xcode configuration](ios/README.md)
+- [Backend, database, and provider setup](backend/README.md)
+- [TestFlight and release validation](docs/ios-release.md)
 
-Any watched CircleCI repo can trigger a pipeline for an ad-hoc branch without opening the CircleCI web UI.
+The app starts with setup guidance until an API origin is configured. Real accounts, Apple signing, and backend credentials are required for the live service; local tests use isolated fixtures.
 
-1. Hover a repo in the menu bar and click `Deploy` (or right-click the repo and choose `Deploy a Branch`).
-2. Enter the branch name.
-3. Set the environment (defaults to `devnet`), then click `Deploy`.
+## Repository
 
-This calls the CircleCI v2 trigger API (`POST /project/{slug}/pipeline`) with the branch and an `env` pipeline parameter, using your stored token. Clearing the environment field sends only the branch, with no parameters.
+| Path | Purpose |
+| --- | --- |
+| `ios/` | SwiftUI iPhone app, widgets, Live Activities, XcodeGen project, and tests |
+| `backend/` | Hono API, PostgreSQL migrations, polling workers, APNs, and tests |
+| `Packages/BuildNotifierCore/` | Portable Swift provider models, statuses, and repository grouping |
+| `contracts/examples/` | Shared JSON examples decoded by the clients |
+| `docs/ios-release.md` | Configuration and signed-device validation |
 
-The repo's CircleCI config decides what a triggered pipeline does. For the "deploy any branch to an environment" flow to work, the config needs a pipeline `env` parameter and a workflow that runs when that parameter is set (for example, widening branch filters for a manual devnet deploy). After a successful trigger the list refreshes a few times so the new build appears within a few seconds.
-
-## Screenshots
-
-### Menu Bar Overview
-
-<img src="assets/menu-bar-overview.png" alt="Menu bar overview" width="50%" />
-
-## Requirements
-
-- macOS 14+
-- Swift 5.9+ or Xcode 15+ to build locally
-- CircleCI personal API token and/or Vercel access token
-
-## Generate Tokens
-
-### CircleCI Personal API Token
-
-1. Sign in to CircleCI.
-2. Open the personal token page: [app.circleci.com/settings/user/tokens](https://app.circleci.com/settings/user/tokens)
-3. Click `Create New Token`, give it a label, and copy the token when CircleCI shows it.
-4. Paste the token into Build Notifier during onboarding or from Settings.
-
-Reference: [CircleCI personal API token guide](https://circleci.com/docs/guides/permissions-authentication/personal-api-tokens/)
-
-### Vercel Access Token
-
-1. Sign in to Vercel.
-2. Open the token page: [vercel.com/account/settings/tokens](https://vercel.com/account/settings/tokens)
-3. Create a new token for the account or team that owns the projects you want to watch.
-4. Copy the token and paste it into Build Notifier during onboarding or from Settings.
-
-Reference: [Vercel access token guide](https://vercel.com/guides/how-do-i-use-a-vercel-api-access-token)
-
-## Install
-
-### DMG
-
-1. Download or open the `.dmg`
-2. Drag `Build Notifier.app` to `Applications`
-3. Launch the app
-
-This repository currently builds an ad-hoc signed, non-notarized app. On some Macs, first launch may be blocked until the user does one of the following:
-
-1. Control-click `Build Notifier.app`, choose `Open`, then confirm `Open`
-2. Or try to launch it once, then go to `System Settings > Privacy & Security` and click `Open Anyway`
-
-### Sharing a DMG Built on This Machine
-
-Yes, other people can install a DMG generated from this Mac.
-
-What matters is how the app is signed:
-
-- `./build-app.sh` signs the app ad hoc by default
-- `./build-dmg.sh` packages that app into a DMG
-- Ad-hoc signing is enough for sharing internally, but it is not the same as Developer ID signing and notarization
-
-To share it:
-
-1. Build the DMG with `./build-dmg.sh`
-2. Send the generated `Build-Notifier-1.0.2.dmg` file to the other person
-3. They open the DMG and drag `Build Notifier.app` to `Applications`
-4. If macOS blocks first launch, they use `Open` from the context menu or `System Settings > Privacy & Security > Open Anyway`
-
-If you want a smoother install experience for anyone outside your team, sign the app with a Developer ID certificate and notarize it before distribution.
-
-### Build Locally
-
-```bash
-git clone <repo-url>
-cd build-notifier
-./build-app.sh
-open "Build Notifier.app"
+```sh
+swift test --package-path Packages/BuildNotifierCore
+swift test --package-path ios
+npm --prefix backend ci
+npm --prefix backend run check
+npm --prefix backend test
+./scripts/generate-ios-project.sh
+open ios/BuildNotifier.xcodeproj
 ```
 
-To build with a local signing identity already installed in Keychain:
+Xcode 26+ and XcodeGen are required for the iOS project. Node.js 22+ is required for the backend. The generated Xcode project is ignored; `ios/project.yml` and the checked-in configuration files are its source of truth.
 
-```bash
-security find-identity -v -p codesigning
-SIGN_IDENTITY="Apple Development: Your Name (TEAMID)" ./build-app.sh
-```
+## Beta scope
 
-This helps when each teammate builds on their own Mac. It does not replace Developer ID signing or notarization for shared distribution.
+The free beta supports ten watched projects per account by default. CircleCI actions include approval, retry, cancellation, and branch deployment. Widgets show saved summaries and freshness; Live Activities can follow running builds. Public release requires the signed-device and service validation described in the release guide.
 
-## Development
+Automatic approvals, billing, native log streaming, dedicated iPad layouts, and Mac account synchronization are deferred.
 
-```bash
-swift build
-swift run
-./build-app.sh
-./build-dmg.sh
-```
+## Origin
 
-Important paths:
-
-- `BuildNotifier/Views/` for SwiftUI screens
-- `BuildNotifier/Services/` for CircleCI, Vercel, notifications, and polling
-- `BuildNotifier/State/AppState.swift` for app-wide state
-- `build-app.sh` and `build-dmg.sh` for packaging
-
-## Notes
-
-- CircleCI only returns projects the user follows.
-- Vercel support is project-based and tracks deployments from watched projects.
-- The app icon is bundled during `./build-app.sh` from `BuildNotifier/Assets/AppIcon.icns`.
+The shared Swift models, grouping behavior, and app artwork derive from [Build Notifier for macOS](https://github.com/anuj-delta/build-notifier-mac), commit `1310489`. This is a separate iOS repository; the macOS application continues in its original repository. The original MIT notice is retained in [LICENSE](LICENSE).

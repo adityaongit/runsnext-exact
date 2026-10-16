@@ -1,0 +1,35 @@
+{
+  "items": [
+    {
+      "id": "github.com/example/mobile-api",
+      "name": "example/mobile-api",
+      "repository": "https://github.com/example/mobile-api",
+      "builds": [
+        {
+          "id": "00000000-0000-4000-8000-000000000003",
+          "projectId": "00000000-0000-4000-8000-000000000002",
+          "provider": "circleci",
+          "projectName": "example/mobile-api",
+          "branch": "feature/checkout",
+          "status": "approval",
+          "commit": "a1b2c3d4",
+          "author": "Example Developer",
+          "startedAt": "2026-10-16T08:00:00.000Z",
+          "updatedAt": "2026-10-16T08:02:00.000Z"
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000005",
+          "projectId": "00000000-0000-4000-8000-000000000004",
+          "provider": "vercel",
+          "projectName": "mobile-api-preview",
+          "branch": "feature/checkout",
+          "status": "success",
+          "updatedAt": "2026-10-16T08:02:01Z",
+          "url": "https://example.vercel.app",
+          "environment": "preview"
+        }
+      ]
+    }
+  ],
+  "updatedAt": "2026-10-16T08:02:01.000Z"
+}
