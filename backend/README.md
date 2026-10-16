@@ -1,6 +1,6 @@
-# Build Notifier backend
+# runsnext backend
 
-TypeScript/Hono API for the iPhone app, with Neon PostgreSQL, Vercel Queues, Apple authentication, provider polling, and APNs delivery. No services, credentials, database, domain, or Apple registrations are provisioned by this repository.
+TypeScript/Hono API for the iPhone app, with Neon PostgreSQL, Vercel Queues, Apple authentication, provider polling, and APNs delivery. The fntune deployment uses Vercel and a dedicated Neon database. Credentials live in Vercel environment variables; Apple keys and local environment files are excluded from Git.
 
 ## Local development
 
@@ -48,8 +48,8 @@ Widgets get a separate 90-day read-only bearer credential from `POST /v1/widgets
 
 ## Provisioning and release
 
-1. Create a Vercel project with root directory `backend`, Node.js 22, and a plan supporting every-minute cron. Keep staging and production separate.
-2. Connect a Neon database in the same region (`iad1` by default), set environment values, and run `npm run migrate` for each environment. Do not run migrations automatically during every deployment build.
+1. Create a Vercel project with root directory `backend`, Node.js 24, and a plan supporting every-minute cron. Keep staging and production separate.
+2. Connect a Neon database in the same region (`iad1` by default), set environment values, and run `npm run migrate` for each environment. Production builds apply forward-only migrations under a database lock before deployment. Preview builds never apply migrations; provision a separate database before testing schema changes in preview.
 3. Configure Sign in with Apple for the iOS bundle identifier; supply its signing key, key ID, and team ID. Configure the app's Push Notifications capability and an APNs signing key. Use the matching sandbox/production registration environment.
 4. Register the Vercel integration and callback. Set the iOS backend URL, bundle ID, team, App Group and shared Keychain identifiers consistently.
 5. Link the Vercel project locally and pull its environment before testing queue publishing (`vercel link`, `vercel env pull .env.local`). `vercel.json` registers both queue consumers and the cron. Do not invoke queue handlers directly with user-controlled payloads; the SDK validates platform delivery.

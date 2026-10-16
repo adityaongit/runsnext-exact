@@ -87,7 +87,7 @@ The backend monitors projects while the app is closed and sends updates through 
 
 ## Try the preview
 
-**This is a developer preview.** A hosted backend and public TestFlight build are not available yet. You can run the native interface locally with demo data, or configure your own backend to test the connected experience.
+**This is a developer preview.** The fntune backend is deployed, with Apple sign-in and Sandbox APNs configured. Device sign-in, provider connections, and notification delivery still need end-to-end verification. A public TestFlight build is not available yet. You can run the native interface locally with demo data or configure your own backend.
 
 With **Xcode 26+**, an **iOS 26+ Simulator**, and **XcodeGen** installed:
 
