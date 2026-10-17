@@ -43,6 +43,9 @@ actor APIClient {
         try vault.clear()
     }
 
+    // This identifier is only for local UI preferences; authorization stays on the server.
+    func currentAccountID() -> String? { tokens?.accountIDForLocalPreferences }
+
     func get<T: Decodable>(_ path: String) async throws -> T {
         try await send(path)
     }

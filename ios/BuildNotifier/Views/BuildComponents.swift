@@ -2,17 +2,20 @@ import SwiftUI
 import BuildNotifierCore
 
 struct StatusLabel: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let status: String
     var compact = false
     private var normalized: BuildStatus { BuildStatus(from: status == "approval" ? "on_hold" : status) }
     private var statusColor: Color {
-        switch normalized.color { case "green": .green; case "red": .red; case "orange": .orange; case "yellow": .orange; case "blue": .blue; default: .secondary }
+        switch normalized.color { case "green": .green; case "red": .red; case "orange": .orange; case "yellow": .orange; case "blue": RunTheme.accent; default: .secondary }
     }
     var body: some View {
         Label(status == "approval" ? "Needs approval" : normalized.displayName, systemImage: normalized.iconName)
             .font(compact ? .caption : .subheadline)
             .fontWeight(.medium)
             .foregroundStyle(statusColor)
+            .contentTransition(.opacity)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: status)
             .accessibilityLabel("Status: \(status == "approval" ? "Needs approval" : normalized.displayName)")
     }
 }
@@ -32,7 +35,7 @@ struct BuildRow: View {
                 if let commit = build.commit { Text(String(commit.prefix(7))).font(.caption.monospaced()) }
                 if let author = build.author { Text(author).font(.caption).lineLimit(1) }
                 Spacer()
-                Text(build.updatedAt, style: .relative).font(.caption)
+                BuildDurationView(build: build).font(.caption.monospacedDigit())
             }
             .foregroundStyle(.secondary)
         }

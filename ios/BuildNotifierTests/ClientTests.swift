@@ -180,3 +180,103 @@ private final class LockedCounter: @unchecked Sendable {
     var value: Int { lock.lock(); defer { lock.unlock() }; return count }
     func increment() { lock.lock(); defer { lock.unlock() }; count += 1 }
 }
+
+final class ProjectPresentationTests: XCTestCase {
+    private func project(id: String = "project-1", provider: Provider = .circleci,
+                         name: String = "API", watched: Bool = true) -> ProjectSummary {
+        .init(id: id, connectionId: "connection-1", provider: provider, name: name,
+              repository: "fntune/api", isWatched: watched)
+    }
+
+    private func build(_ id: String, projectId: String = "project-1", provider: Provider = .circleci,
+                       branch: String = "main", status: String = "success", started: Double? = 100,
+                       updated: Double = 200) -> BuildSummary {
+        .init(id: id, projectId: projectId, provider: provider, projectName: "API", branch: branch,
+              status: status, commit: nil, author: nil, startedAt: started.map(Date.init(timeIntervalSince1970:)),
+              finishedAt: nil, updatedAt: Date(timeIntervalSince1970: updated), url: nil, environment: nil)
+    }
+
+    func testLatestRunUsesStartTimeInsteadOfOlderRunsRecentStatusUpdate() {
+        let model = ProjectCardModel(project: project(), builds: [
+            build("older-running", status: "running", started: 100, updated: 500),
+            build("latest-success", started: 200, updated: 210)
+        ])
+        XCTAssertEqual(model.branches.count, 1)
+        XCTAssertEqual(model.branches[0].latestBuild.id, "latest-success")
+        XCTAssertEqual(model.branches[0].builds.map(\.id), ["latest-success", "older-running"])
+        XCTAssertEqual(model.aggregateStatus.rawValue, "success")
+    }
+
+    func testMissingStartUsesUpdateTimeAndEqualTimestampsHaveStableOrder() {
+        let builds = [build("z", started: 100), build("b", started: nil, updated: 200),
+                      build("a", started: 200)]
+        let first = ProjectCardModel(project: project(), builds: builds)
+        let reversed = ProjectCardModel(project: project(), builds: builds.reversed())
+        XCTAssertEqual(first.builds.map(\.id), ["a", "b", "z"])
+        XCTAssertEqual(first.branches[0].latestBuild.id, reversed.branches[0].latestBuild.id)
+    }
+
+    func testProjectAndProviderIdentityBothScopeBranches() {
+        let builds = [build("matching"), build("other-project", projectId: "project-2", branch: "develop"),
+                      build("other-provider", provider: .vercel, branch: "preview")]
+        let circle = ProjectCardModel(project: project(), builds: builds)
+        let vercel = ProjectCardModel(project: project(provider: .vercel), builds: builds)
+        XCTAssertEqual(circle.builds.map(\.id), ["matching"])
+        XCTAssertEqual(vercel.builds.map(\.id), ["other-provider"])
+        XCTAssertNotEqual(circle.id, vercel.id)
+    }
+
+    func testVisibleBranchesPrioritizeApprovalsThenActiveThenRecentRuns() {
+        let model = ProjectCardModel(project: project(), builds: [
+            build("recent", branch: "main", started: 500),
+            build("failed", branch: "fix", status: "failed", started: 400),
+            build("running", branch: "develop", status: "running", started: 300),
+            build("queued", branch: "release", status: "queued", started: 200),
+            build("approval", branch: "production", status: "approval", started: 100)
+        ])
+        XCTAssertEqual(model.branches.map(\.name), ["production", "develop", "release", "main", "fix"])
+        XCTAssertEqual(model.visibleBranches.map(\.name), ["production", "develop", "release"])
+        XCTAssertEqual(model.aggregateStatus.rawValue, "on_hold")
+    }
+
+    func testAggregateStatusUsesAttentionPrecedenceAcrossLatestBranchRuns() {
+        let candidates = [build("success", branch: "main"),
+                          build("failed", branch: "fix", status: "infrastructure_fail"),
+                          build("active", branch: "develop", status: "queued"),
+                          build("approval", branch: "release", status: "approval")]
+        let expected = ["success", "failed", "running", "on_hold"]
+        for count in 1...candidates.count {
+            let model = ProjectCardModel(project: project(), builds: Array(candidates.prefix(count)))
+            XCTAssertEqual(model.aggregateStatus.rawValue, expected[count - 1])
+        }
+    }
+
+    func testWatchedProjectsRetainEmptyProjectsAndExcludeUnwatchedProjects() {
+        let projects = [project(name: "Zulu"), project(id: "empty", name: "Alpha"),
+                        project(id: "hidden", name: "Hidden", watched: false)]
+        let models = ProjectCardModel.watchedProjects(projects, builds: [build("run")])
+        XCTAssertEqual(models.map { $0.project.name }, ["Alpha", "Zulu"])
+        XCTAssertTrue(models[0].branches.isEmpty)
+        XCTAssertTrue(models[0].visibleBranches.isEmpty)
+        XCTAssertEqual(models[0].aggregateStatus.rawValue, "unknown")
+    }
+
+    func testCanceledLatestRunsKeepTheirKnownAggregateStatus() {
+        let model = ProjectCardModel(project: project(), builds: [
+            build("canceled-main", branch: "main", status: "canceled"),
+            build("canceled-develop", branch: "develop", status: "canceled")
+        ])
+        XCTAssertEqual(model.aggregateStatus.rawValue, "canceled")
+    }
+
+    func testSearchFindsProjectRepositoryProviderAndBranchesIncludingBeyondFirstThree() {
+        let model = ProjectCardModel(project: project(), builds: [
+            build("a", branch: "main", started: 400), build("b", branch: "develop", started: 300),
+            build("c", branch: "staging", started: 200), build("d", branch: "feature/checkout", started: 100)
+        ])
+        for query in ["api", "FNTUNE", "CircleCI", "CHECKOUT", "  develop\n", " \n"] {
+            XCTAssertTrue(model.matches(search: query), "Expected a match for \(query)")
+        }
+        XCTAssertFalse(model.matches(search: "missing-project"))
+    }
+}

@@ -6,6 +6,7 @@ struct AppConfiguration {
     let supportURL: URL?
     let pushEnvironment: String
     let isDemo: Bool
+    var vercelOAuthEnabled: Bool = false
 
     static var current: AppConfiguration {
         #if DEBUG
@@ -19,7 +20,8 @@ struct AppConfiguration {
             privacyURL: SafeLink.web(bundle.object(forInfoDictionaryKey: "BNPrivacyURL") as? String),
             supportURL: SafeLink.web(bundle.object(forInfoDictionaryKey: "BNSupportURL") as? String),
             pushEnvironment: bundle.object(forInfoDictionaryKey: "BNPushEnvironment") as? String == "production" ? "production" : "sandbox",
-            isDemo: demo
+            isDemo: demo,
+            vercelOAuthEnabled: bundle.object(forInfoDictionaryKey: "BNVercelOAuthEnabled") as? Bool ?? false
         )
     }
 }

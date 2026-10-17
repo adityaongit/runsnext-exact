@@ -23,7 +23,19 @@ final class AppStore {
     var errorMessage: String?
     var notice: String?
     var selectedTab = 0
-    var dashboardPath: [String] = []
+    var dashboardPath: [AppRoute] = []
+    var activityPath: [AppRoute] = []
+    var settingsPath: [AppRoute] = []
+    var isSettingUp = false
+    var isLoadingSettings = false
+    var didLoadSettings = false
+    var settingsError: String?
+    var notificationPermission: NotificationPermission = .unknown
+    var notificationRegistration: NotificationRegistrationState = .idle
+    private var didResolveSetup = false
+    private var setupAccountID: String?
+    private let setupProgress = SetupProgressStore()
+    private var isRegisteringDevice = false
     var pendingBuildID: String?
     var nextActivityCursor: String?
     private let cache = CacheStore()
@@ -48,13 +60,20 @@ final class AppStore {
             repositories = DemoData.repositories
             activity = DemoData.activity
             projects = DemoData.projects
+            connections = DemoData.connections
             updatedAt = .now
+            didLoadSettings = true
+            notificationPermission = .authorized
+            notificationRegistration = .registered
             let arguments = ProcessInfo.processInfo.arguments
             if let index = arguments.firstIndex(of: "--screenshot-screen"),
                arguments.indices.contains(index + 1) {
                 switch arguments[index + 1] {
                 case "activity": selectedTab = 1
-                case "build-detail": dashboardPath = ["circleci:demo-approval"]
+                case "settings": selectedTab = 2
+                case "onboarding": isSettingUp = true
+                case "project-detail": dashboardPath = [.project("circleci:api")]
+                case "build-detail": dashboardPath = [.build("circleci:demo-approval")]
                 default: break
                 }
             }
@@ -70,7 +89,13 @@ final class AppStore {
                     activity = saved.activity
                     isOffline = true
                 }
+                if let workspace = cache.read(CachedWorkspace.self, key: "workspace") {
+                    projects = workspace.projects
+                    connections = workspace.connections
+                }
                 await refresh()
+                await loadSettings()
+                await refreshNotificationStatus()
                 await registerDeviceIfAvailable()
                 await registerWidget()
                 liveActivities.resume()
@@ -96,8 +121,12 @@ final class AppStore {
             try await api.signIn(identityToken: identity, nonce: nonce.raw, authorizationCode: code)
             cache.clear()
             SharedSnapshots.clear()
+            isStarting = true
+            defer { isStarting = false }
             isSignedIn = true
             await refresh()
+            await loadSettings()
+            await refreshNotificationStatus()
             await registerDeviceIfAvailable()
             await registerWidget()
             liveActivities.resume()
@@ -151,7 +180,10 @@ final class AppStore {
     }
 
     func loadSettings() async {
-        guard !configuration.isDemo, isSignedIn else { return }
+        guard !configuration.isDemo, isSignedIn, !isLoadingSettings else { return }
+        isLoadingSettings = true
+        settingsError = nil
+        defer { isLoadingSettings = false }
         let epoch = accountEpoch
         do {
             let response: ItemList<Connection> = try await api.get("/v1/connections")
@@ -167,12 +199,41 @@ final class AppStore {
             }
             guard isSignedIn, epoch == accountEpoch else { return }
             projects = discovered
-        } catch { if epoch == accountEpoch { report(error) } }
+            cache.save(CachedWorkspace(projects: projects, connections: connections), key: "workspace")
+            didLoadSettings = true
+            if !didResolveSetup {
+                setupAccountID = await api.currentAccountID()
+                guard isSignedIn, epoch == accountEpoch else { return }
+                let progress = setupProgress.resolve(
+                    accountID: setupAccountID,
+                    hasConnections: !connections.isEmpty,
+                    hasWatchedProjects: projects.contains(where: \.isWatched)
+                )
+                isSettingUp = progress == .inProgress
+                didResolveSetup = true
+            }
+        } catch {
+            if epoch == accountEpoch {
+                settingsError = error.localizedDescription
+                if (error as? APIError)?.requiresSignIn == true { report(error) }
+            }
+        }
     }
 
     func connect(provider: Provider, token: String) async throws {
         try requireLiveAccount()
         let _: Connection = try await api.mutate("/v1/connections", body: ["provider": provider.rawValue, "token": token.trimmingCharacters(in: .whitespacesAndNewlines)])
+        await loadSettings()
+    }
+
+    func replaceCredential(for connection: Connection, token: String) async throws {
+        try requireLiveAccount()
+        let replacement: Connection = try await api.mutate(
+            "/v1/connections/\(APIClient.component(connection.id))",
+            method: "PUT",
+            body: ["token": token.trimmingCharacters(in: .whitespacesAndNewlines)]
+        )
+        if let index = connections.firstIndex(where: { $0.id == replacement.id }) { connections[index] = replacement }
         await loadSettings()
     }
 
@@ -199,6 +260,7 @@ final class AppStore {
             try requireLiveAccount()
             let _: EmptyResponse = try await api.mutate("/v1/projects/\(APIClient.component(project.id))/watch", method: "PUT", body: ["isWatched": watched])
             if let index = projects.firstIndex(where: { $0.id == project.id }) { projects[index].isWatched = watched }
+            cache.save(CachedWorkspace(projects: projects, connections: connections), key: "workspace")
             await refresh()
         } catch { report(error) }
     }
@@ -254,20 +316,62 @@ final class AppStore {
         return response
     }
 
+    func completeSetup() {
+        isSettingUp = false
+        if !configuration.isDemo { setupProgress.complete(accountID: setupAccountID) }
+    }
+
+    func refreshNotificationStatus() async {
+        guard !configuration.isDemo else { return }
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        switch settings.authorizationStatus {
+        case .notDetermined: notificationPermission = .notDetermined
+        case .denied: notificationPermission = .denied
+        case .authorized: notificationPermission = .authorized
+        case .provisional: notificationPermission = .provisional
+        case .ephemeral: notificationPermission = .ephemeral
+        @unknown default: notificationPermission = .unknown
+        }
+    }
+
     func requestNotifications() async {
+        guard !configuration.isDemo else { return }
         do {
             let granted = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound])
-            if granted { UIApplication.shared.registerForRemoteNotifications() }
-            else { notice = "Enable notifications for runsnext in iPhone Settings." }
-        } catch { report(error) }
+            await refreshNotificationStatus()
+            if granted { await retryNotificationRegistration() }
+        } catch { notificationRegistration = .failed(error.localizedDescription) }
+    }
+
+    func retryNotificationRegistration() async {
+        guard !configuration.isDemo else { return }
+        notificationRegistration = .registering
+        UIApplication.shared.registerForRemoteNotifications()
+        if UserDefaults.standard.string(forKey: "apnsToken") != nil {
+            await registerDeviceIfAvailable()
+        }
+    }
+
+    func notificationRegistrationFailed(_ error: Error) {
+        notificationRegistration = .failed(error.localizedDescription)
     }
 
     func registerDeviceIfAvailable() async {
-        guard isSignedIn, !configuration.isDemo,
-              let token = UserDefaults.standard.string(forKey: "apnsToken") else { return }
+        guard isSignedIn, !configuration.isDemo, !isRegisteringDevice else { return }
+        guard let token = UserDefaults.standard.string(forKey: "apnsToken") else { return }
+        let epoch = accountEpoch
+        isRegisteringDevice = true
+        if notificationRegistration != .registered { notificationRegistration = .registering }
+        defer { isRegisteringDevice = false }
         do {
             let _: EmptyResponse = try await api.mutate("/v1/devices", method: "PUT", body: ["deviceId": Self.deviceID, "token": token, "environment": configuration.pushEnvironment])
-        } catch { report(error) }
+            guard isSignedIn, epoch == accountEpoch else { return }
+            notificationRegistration = .registered
+        } catch {
+            guard isSignedIn, epoch == accountEpoch else { return }
+            notificationRegistration = .failed(error.localizedDescription)
+            if (error as? APIError)?.requiresSignIn == true { report(error) }
+        }
     }
 
     func signOut() async {
@@ -326,6 +430,14 @@ final class AppStore {
         connections = []
         preferences = .init()
         dashboardPath = []
+        activityPath = []
+        settingsPath = []
+        isSettingUp = false
+        didResolveSetup = false
+        setupAccountID = nil
+        didLoadSettings = false
+        settingsError = nil
+        notificationRegistration = .idle
         updatedAt = nil
         cache.clear()
         WidgetCredentialStore.clear()
@@ -351,7 +463,7 @@ final class AppStore {
     private func openPendingBuild() {
         guard isSignedIn, let id = pendingBuildID else { return }
         selectedTab = 0
-        dashboardPath = [id]
+        dashboardPath = [.build(id)]
         pendingBuildID = nil
     }
 
@@ -369,4 +481,9 @@ final class AppStore {
         UserDefaults.standard.set(id, forKey: "deviceID")
         return id
     }
+}
+
+private struct CachedWorkspace: Codable {
+    let projects: [ProjectSummary]
+    let connections: [Connection]
 }

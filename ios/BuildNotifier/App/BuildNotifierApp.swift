@@ -4,6 +4,7 @@ import UserNotifications
 extension Notification.Name {
     static let buildNotificationOpened = Notification.Name("buildNotificationOpened")
     static let pushTokenChanged = Notification.Name("pushTokenChanged")
+    static let pushRegistrationFailed = Notification.Name("pushRegistrationFailed")
     static let remoteBuildUpdated = Notification.Name("remoteBuildUpdated")
 }
 
@@ -16,6 +17,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
         UserDefaults.standard.set(deviceToken.map { String(format: "%02x", $0) }.joined(), forKey: "apnsToken")
         NotificationCenter.default.post(name: .pushTokenChanged, object: nil)
+    }
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        NotificationCenter.default.post(name: .pushRegistrationFailed, object: error)
     }
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         guard let id = response.notification.request.content.userInfo["buildId"] as? String else { return }
@@ -56,7 +60,7 @@ struct BuildNotifierApp: App {
                 }
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active {
-                        Task { await store.refresh(); await store.registerDeviceIfAvailable(); if WidgetCredentialStore.read() == nil { await store.registerWidget() }; store.liveActivities.resume() }
+                        Task { await store.refreshNotificationStatus(); await store.refresh(); await store.registerDeviceIfAvailable(); if WidgetCredentialStore.read() == nil { await store.registerWidget() }; store.liveActivities.resume() }
                     }
                 }
                 .onOpenURL { url in
@@ -70,6 +74,9 @@ struct BuildNotifierApp: App {
                 }
                 .onReceive(NotificationCenter.default.publisher(for: .pushTokenChanged)) { _ in
                     Task { await store.registerDeviceIfAvailable() }
+                }
+                .onReceive(NotificationCenter.default.publisher(for: .pushRegistrationFailed)) { notification in
+                    if let error = notification.object as? Error { store.notificationRegistrationFailed(error) }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: .remoteBuildUpdated)) { _ in
                     Task { await store.refresh() }
