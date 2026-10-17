@@ -1,4 +1,4 @@
-# Build Notifier for iPhone
+# runsnext for iPhone
 
 An iOS 26+ SwiftUI app for CircleCI builds and Vercel deployments, with a WidgetKit extension and ActivityKit support. Native navigation, tab bars, sheets, and glass buttons use the system Liquid Glass appearance. Content remains on readable system surfaces.
 
@@ -20,6 +20,8 @@ Copy `ios/Config/Local.xcconfig.example` to `ios/Config/Local.xcconfig` and set:
 - `BN_PRIVACY_URL` and `BN_SUPPORT_URL`: your published privacy and support pages.
 
 Enable Sign in with Apple, Push Notifications, App Groups, and Keychain Sharing for the app. Enable the same App Group and the widget-reader Keychain group for the extension. The app's account session uses its private Keychain access group. Only a revocable, summary-reading widget token uses the shared group. Match the backend Apple audience and APNs bundle ID to `BN_BUNDLE_ID`. Debug uses APNs development entitlement and sends `sandbox` to the API; Release uses production.
+
+Vercel token connections work by default. To enable the optional browser flow after configuring the backend integration, set `BNVercelOAuthEnabled: true` under `targets.BuildNotifier.info.properties` in `ios/project.yml` and regenerate the project. Leave it absent or false until the integration is ready.
 
 Sign-in sends an Apple identity token with a SHA-256 nonce and authorization code. Vercel browser authorization uses the registered backend callback and returns to `buildnotifier://oauth/complete`. The backend must verify OAuth state. CircleCI uses a personal API token. No server origin is baked into production, and a missing origin presents setup instructions instead of a fake account flow.
 
@@ -45,7 +47,7 @@ For a local UI preview, add `--demo` to the Debug scheme's launch arguments. Thi
 
 ## Behavior and verification
 
-- The dashboard groups backend repository summaries and supports branch/repository search and status filters. It refreshes on foreground entry and every minute while active.
+- Projects groups watched projects into native sections with each branch’s latest run, project/branch search, and status filters. Project details include all observed branches, recent runs, and contextual pipeline actions. It refreshes on foreground entry and every minute while active.
 - Build details expose jobs, safe HTTPS provider links, approval, retry, cancel, and optional CircleCI `env` deployment parameters. Confirmation always names the project, branch, and environment. Failed or uncertain provider results remain visible and retries preserve the same idempotency key.
 - Repository and build details use a protected local cache with explicit freshness. Saved details cannot be used for actions while offline. Signing out/deleting clears caches, widget credentials, snapshots, and Live Activities.
 - Push registration and notification taps route to authenticated build detail. Cold launch keeps the intended build until sign-in finishes.

@@ -8,22 +8,6 @@ struct SettingsView: View {
 
     var body: some View {
         List {
-            Section {
-                HStack(spacing: 14) {
-                    Image(systemName: "square.stack.3d.up.fill")
-                        .font(.title2).foregroundStyle(RunTheme.accent)
-                        .frame(width: 48, height: 48)
-                        .background(RunTheme.accent.opacity(0.12), in: .rect(cornerRadius: 15))
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Make it yours").font(.title3.weight(.semibold))
-                        Text(store.configuration.isDemo ? "Preview mode" : "Your projects. Your preferences.")
-                            .font(.subheadline).foregroundStyle(.secondary)
-                    }
-                }
-                .padding(.vertical, 8)
-            }
-            .listRowBackground(Color.clear)
-
             Section("Connections") {
                 ForEach(store.connections) { connection in
                     NavigationLink {
@@ -33,11 +17,11 @@ struct SettingsView: View {
                             Image(systemName: connection.provider.symbol).foregroundStyle(RunTheme.accent)
                                 .frame(width: 24)
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(connection.label).font(.body.weight(.medium))
+                                Text(connection.label)
                                 Text(connection.needsReconnect ? "Reconnect to resume monitoring" : connection.provider.title)
                                     .font(.caption).foregroundStyle(connection.needsReconnect ? .orange : .secondary)
                             }
-                        }.padding(.vertical, 4)
+                        }
                     }
                 }
                 Menu {
@@ -70,7 +54,7 @@ struct SettingsView: View {
                             Text("Build alerts")
                             Text(store.notificationPermission.title).font(.caption).foregroundStyle(.secondary)
                         }
-                    }.padding(.vertical, 4)
+                    }
                 }
             }
             Section("Appearance") {
@@ -85,8 +69,6 @@ struct SettingsView: View {
                 NavigationLink { AboutView() } label: { Label("About runsnext", systemImage: "info.circle") }
             }
         }
-        .scrollContentBackground(.hidden)
-        .background(RunTheme.canvas)
         .navigationTitle("Settings")
         .task { await store.loadSettings(); await store.refreshNotificationStatus() }
         .refreshable { await store.loadSettings(); await store.refreshNotificationStatus() }
@@ -109,31 +91,23 @@ struct ConnectionView: View {
             Form {
                 if connected {
                     Section {
-                        VStack(alignment: .leading, spacing: 14) {
-                            Image(systemName: "checkmark.circle.fill").font(.system(size: 40)).foregroundStyle(.green)
-                            Text(replacingConnection == nil ? "\(provider.title) connected" : "API token updated").font(.title2.weight(.bold))
-                            Text(replacingConnection == nil ? "Your projects are ready to choose. Turn on the ones you want to follow." : "Your connection is ready. Your watched projects and build history are unchanged.")
-                                .foregroundStyle(.secondary)
-                            NavigationLink(replacingConnection == nil ? "Choose projects" : "View projects") { ManageProjectsView() }
-                                .buttonStyle(.borderedProminent).tint(RunTheme.accent)
-                        }.padding(.vertical, 16)
+                        Label(replacingConnection == nil ? "\(provider.title) connected" : "API token updated", systemImage: "checkmark.circle")
+                        NavigationLink(replacingConnection == nil ? "Choose projects" : "View projects") { ManageProjectsView() }
+                    } footer: {
+                        Text(replacingConnection == nil ? "Choose the projects you want to monitor." : "Your watched projects and build history are unchanged.")
                     }
                 } else {
                     Section {
-                        VStack(alignment: .leading, spacing: 12) {
-                            Image(systemName: provider.symbol).font(.largeTitle).foregroundStyle(RunTheme.accent)
-                            Text(replacingConnection == nil ? "Bring your builds along." : "Refresh your connection.").font(.title2.weight(.bold))
-                            Text(provider == .circleci
-                                 ? "Connect with a personal API token from your CircleCI user settings. Project API tokens won’t work here."
-                                 : "Create a Vercel access token with access to the account or team you want to follow.")
-                                .font(.subheadline).foregroundStyle(.secondary)
-                        }.padding(.vertical, 12)
+                        Text(provider == .circleci
+                             ? "Use a personal API token from your CircleCI user settings. Project API tokens are not supported."
+                             : "Create a Vercel access token with access to the account or team you want to monitor.")
+                            .foregroundStyle(.secondary)
                     }
                     Section {
                         Link(destination: tokenURL) {
-                            Label("1. Create a \(provider.title) token", systemImage: "arrow.up.right.square")
+                            Label("Create a \(provider.title) token", systemImage: "arrow.up.right.square")
                         }
-                        SecureField("2. Paste your token", text: $token)
+                        SecureField("API token", text: $token)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .privacySensitive()
@@ -148,7 +122,7 @@ struct ConnectionView: View {
                             HStack {
                                 Text(connecting ? "Connecting…" : replacingConnection == nil ? "Connect \(provider.title)" : "Replace API token")
                                 Spacer()
-                                if connecting { ProgressView() } else { Image(systemName: "arrow.right") }
+                                if connecting { ProgressView() }
                             }
                         }
                         .disabled(connecting || token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -163,8 +137,6 @@ struct ConnectionView: View {
                     }
                 }
             }
-            .scrollContentBackground(.hidden)
-            .background(RunTheme.canvas)
             .navigationTitle(provider.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -174,7 +146,6 @@ struct ConnectionView: View {
             }
             .interactiveDismissDisabled(connecting)
         }
-        .tint(RunTheme.accent)
     }
 
     private var tokenURL: URL {
@@ -219,7 +190,7 @@ private struct ConnectionDetailView: View {
     var body: some View {
         List {
             Section {
-                Label(current.label, systemImage: current.provider.symbol).font(.title3.weight(.semibold))
+                Label(current.label, systemImage: current.provider.symbol)
                 Label(current.needsReconnect ? "Reconnect to resume monitoring" : "Connected", systemImage: current.needsReconnect ? "exclamationmark.triangle" : "checkmark.circle")
                     .foregroundStyle(current.needsReconnect ? .orange : .green)
                 LabeledContent("Provider", value: current.provider.title)
@@ -234,7 +205,6 @@ private struct ConnectionDetailView: View {
                     .disabled(disconnecting)
             } footer: { Text("Disconnecting stops monitoring this account and removes its saved token.") }
         }
-        .scrollContentBackground(.hidden).background(RunTheme.canvas)
         .navigationTitle(current.provider.title).navigationBarTitleDisplayMode(.inline)
         .sheet(item: $reconnecting) { ConnectionView(provider: $0.provider, replacingConnection: $0) }
         .confirmationDialog("Disconnect \(current.label)?", isPresented: $confirmingDisconnect, titleVisibility: .visible) {
@@ -266,7 +236,6 @@ struct NotificationSettingsView: View {
                 Text("Monitoring checks about once a minute. Alerts may take longer to arrive. Focus modes and iOS notification settings can affect how they appear.")
             }
         }
-        .scrollContentBackground(.hidden).background(RunTheme.canvas)
         .navigationTitle("Notifications").navigationBarTitleDisplayMode(.inline)
         .task { await store.refreshNotificationStatus() }
     }
@@ -287,53 +256,30 @@ struct NotificationStatusContent: View {
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            statusRow("iPhone permission", detail: store.notificationPermission.title,
-                      symbol: store.notificationPermission.permitsNotifications ? "checkmark.circle.fill" : "bell.badge",
-                      ready: store.notificationPermission.permitsNotifications)
-            statusRow("runsnext registration", detail: store.notificationRegistration.title,
-                      symbol: store.notificationRegistration == .registered ? "checkmark.circle.fill" : "antenna.radiowaves.left.and.right",
-                      ready: store.notificationRegistration == .registered)
+        Group {
+            LabeledContent("iPhone permission", value: store.notificationPermission.title)
+            LabeledContent("Registration", value: store.notificationRegistration.title)
             if case .failed(let message) = store.notificationRegistration {
-                Text(message).font(.footnote).foregroundStyle(.red)
+                Label(message, systemImage: "exclamationmark.circle").font(.subheadline).foregroundStyle(.red)
             }
             switch NotificationSetupAction.resolve(permission: store.notificationPermission, registration: store.notificationRegistration) {
             case .checkPermission:
                 Button("Check permission", systemImage: "arrow.clockwise") { Task { await store.refreshNotificationStatus() } }
             case .requestPermission:
                 Button("Enable notifications", systemImage: "bell.badge") { Task { await store.requestNotifications() } }
-                    .buttonStyle(.borderedProminent).tint(RunTheme.accent)
             case .retryRegistration:
                 Button("Retry registration", systemImage: "arrow.clockwise") { Task { await store.retryNotificationRegistration() } }
             case .waitingForRegistration:
-                ProgressView("Connecting this iPhone…").font(.subheadline)
+                ProgressView("Registering this iPhone…")
             case .openSettings:
-                if store.notificationPermission == .denied {
-                    Text("Allow notifications in iPhone Settings to receive build alerts.").font(.subheadline).foregroundStyle(.secondary)
-                } else {
-                    Text("This iPhone is registered for alerts. Registration doesn’t confirm that an individual notification was delivered.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
-                Button("iPhone notification settings", systemImage: "arrow.up.right.square") { openSystemSettings() }
-                    .font(.subheadline)
+                Button("Open notification settings", systemImage: "arrow.up.right.square") { openSystemSettings() }
             }
         }
-        .padding(.vertical, 8)
     }
 
     private func openSystemSettings() {
         guard let url = URL(string: UIApplication.openNotificationSettingsURLString) else { return }
         openURL(url)
-    }
-
-    private func statusRow(_ title: String, detail: String, symbol: String, ready: Bool) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: symbol).foregroundStyle(ready ? .green : RunTheme.accent).frame(width: 22)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.subheadline.weight(.semibold))
-                Text(detail).font(.subheadline).foregroundStyle(.secondary)
-            }
-        }.accessibilityElement(children: .combine)
     }
 }
 
@@ -365,7 +311,6 @@ private struct AccountSettingsView: View {
                 Button("Delete account", role: .destructive) { deletingAccount = true }
             } footer: { Text("Permanently remove your runsnext data. Your CircleCI and Vercel accounts are unaffected.") }
         }
-        .scrollContentBackground(.hidden).background(RunTheme.canvas)
         .navigationTitle("Account").navigationBarTitleDisplayMode(.inline)
         .confirmationDialog("Delete your runsnext account?", isPresented: $deletingAccount, titleVisibility: .visible) {
             Button("Delete account and data", role: .destructive) { Task { await store.deleteAccount() } }
@@ -381,8 +326,7 @@ private struct AboutView: View {
     var body: some View {
         List {
             Section {
-                Text("runsnext").font(.largeTitle.weight(.bold))
-                Text("Stay close to every release.").foregroundStyle(.secondary)
+                Label("runsnext", systemImage: "app")
                 LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0")
             }
             Section {
@@ -394,7 +338,6 @@ private struct AboutView: View {
                     .font(.subheadline).foregroundStyle(.secondary)
             }
         }
-        .scrollContentBackground(.hidden).background(RunTheme.canvas)
         .navigationTitle("About").navigationBarTitleDisplayMode(.inline)
     }
 }

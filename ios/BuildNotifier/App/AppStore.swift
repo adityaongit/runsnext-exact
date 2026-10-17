@@ -68,6 +68,8 @@ final class AppStore {
             let arguments = ProcessInfo.processInfo.arguments
             if let index = arguments.firstIndex(of: "--screenshot-screen"),
                arguments.indices.contains(index + 1) {
+                // Keep the preview awake only for an explicitly requested screenshot session.
+                UIApplication.shared.isIdleTimerDisabled = true
                 switch arguments[index + 1] {
                 case "activity": selectedTab = 1
                 case "settings": selectedTab = 2

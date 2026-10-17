@@ -8,7 +8,7 @@ struct RootView: View {
     private var selectedAppearance: String {
         #if DEBUG
         let args = ProcessInfo.processInfo.arguments
-        if let index = args.firstIndex(of: "--screenshot-appearance"), args.indices.contains(index + 1) { return args[index + 1] }
+        if store.configuration.isDemo, let index = args.firstIndex(of: "--screenshot-appearance"), args.indices.contains(index + 1) { return args[index + 1] }
         #endif
         return appearance
     }
@@ -17,7 +17,7 @@ struct RootView: View {
         @Bindable var store = store
         Group {
             if store.isStarting {
-                VStack(spacing: 24) { RunWordmark(); ProgressView("Syncing your workspace…").font(.subheadline) }
+                VStack(spacing: 20) { Text("runsnext").font(.title2.bold()); ProgressView("Loading your projects…").font(.subheadline) }
                     .frame(maxWidth: .infinity, maxHeight: .infinity).background(RunTheme.canvas)
             } else if !store.isSignedIn {
                 WelcomeView()
@@ -65,73 +65,70 @@ struct RootView: View {
 private struct WelcomeView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.colorScheme) private var colorScheme
-    @ScaledMetric(relativeTo: .largeTitle) private var headingSize = 43.0
     @State private var nonce: AppleSignInNonce?
     @State private var signingIn = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 32) {
-                RunWordmark().padding(.top, 24)
-                VStack(alignment: .leading, spacing: 14) {
-                    Text("Every branch.\nOne step ahead.")
-                        .font(.system(size: headingSize, weight: .bold, design: .rounded)).tracking(-1.5)
-                        .minimumScaleFactor(0.8).fixedSize(horizontal: false, vertical: true)
-                    Text("Your projects, live. From the first commit to the next release.")
-                        .font(.title3).foregroundStyle(.secondary)
-                }
-                VStack(spacing: 0) {
-                    HStack { Label("YOUR NEXT RELEASE", systemImage: "arrow.triangle.branch").font(.caption.weight(.bold)).tracking(1); Spacer() }
-                        .foregroundStyle(RunTheme.accent).padding(.bottom, 20)
-                    previewRow("main", status: "Ready to ship", symbol: "checkmark.circle.fill", color: .green)
-                    Divider().padding(.vertical, 16)
-                    previewRow("release / next", status: "Building", symbol: "circle.dotted", color: RunTheme.accent)
-                    Divider().padding(.vertical, 16)
-                    previewRow("feature / better", status: "Needs your approval", symbol: "hand.raised.fill", color: .orange)
-                }.runCard(inset: 22).accessibilityLabel("Preview: follow branch progress and approvals in one place")
-                VStack(alignment: .leading, spacing: 18) {
-                    Label("CircleCI + Vercel, together", systemImage: "square.stack.3d.up")
-                    Label("The right alert, at the right moment", systemImage: "bell.badge")
-                    Label("Follow a run from your Lock Screen", systemImage: "waveform.path")
-                }.font(.subheadline.weight(.medium))
+                VStack(spacing: 16) {
+                    Image(systemName: "hammer.circle.fill")
+                        .font(.system(size: 72)).foregroundStyle(.blue)
+                        .accessibilityHidden(true)
+                    Text("Welcome to runsnext")
+                        .font(.largeTitle.bold()).multilineTextAlignment(.center)
+                    Text("Follow your CircleCI builds and Vercel deployments.")
+                        .font(.body).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                }.frame(maxWidth: .infinity).padding(.top, 40)
+                VStack(alignment: .leading, spacing: 28) {
+                    feature("Your projects", detail: "See the latest run on every branch.", symbol: "square.stack.3d.up")
+                    feature("Build notifications", detail: "Choose alerts for results, starts, and approvals.", symbol: "bell.badge")
+                    feature("Workflow actions", detail: "Approve, retry, or cancel CircleCI runs.", symbol: "checkmark.circle")
+                }.padding(.vertical, 16)
+            }.padding(28)
+        }
+        .background(Color(uiColor: .systemBackground))
+        .safeAreaInset(edge: .bottom) {
+            VStack(spacing: 12) {
                 if store.configuration.baseURL == nil {
-                    Text("This installation isn't connected to the runsnext service. Contact support to get a configured build.")
-                        .font(.callout).foregroundStyle(.secondary).runCard()
+                    Text("This installation needs a service connection. Contact support for a configured build.")
+                        .font(.callout).foregroundStyle(.secondary)
                 } else {
-                    VStack(spacing: 12) {
-                        SignInWithAppleButton(.continue) { request in
-                            do {
-                                let freshNonce = try AppleSignInNonce()
-                                nonce = freshNonce; request.nonce = freshNonce.hashed
-                                request.requestedScopes = []; signingIn = true
-                            } catch { store.report(error) }
-                        } onCompletion: { result in
-                            Task { await store.signIn(result, nonce: nonce); signingIn = false; nonce = nil }
-                        }
-                        .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
-                        .frame(height: 54).clipShape(.rect(cornerRadius: 16))
-                        .disabled(signingIn).accessibilityIdentifier("signInWithApple")
-                        if signingIn { ProgressView("Signing in…").font(.caption) }
-                        Text("Connect your provider after signing in.").font(.caption).foregroundStyle(.secondary)
+                    SignInWithAppleButton(.continue) { request in
+                        do {
+                            let freshNonce = try AppleSignInNonce()
+                            nonce = freshNonce
+                            request.nonce = freshNonce.hashed
+                            request.requestedScopes = []
+                            signingIn = true
+                        } catch { store.report(error) }
+                    } onCompletion: { result in
+                        Task { await store.signIn(result, nonce: nonce); signingIn = false; nonce = nil }
                     }
+                    .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
+                    .frame(height: 50).clipShape(.rect(cornerRadius: 8))
+                    .disabled(signingIn).accessibilityIdentifier("signInWithApple")
+                    if signingIn { ProgressView("Signing in…").font(.caption) }
+                    Text("Connect a provider after signing in.").font(.footnote).foregroundStyle(.secondary)
                 }
-                HStack(spacing: 20) {
+                HStack(spacing: 24) {
                     if let privacy = store.configuration.privacyURL { Link("Privacy", destination: privacy) }
                     if let support = store.configuration.supportURL { Link("Support", destination: support) }
                 }.font(.footnote)
-            }.padding(24)
+            }
+            .padding(.horizontal, 28).padding(.vertical, 16)
+            .background(Color(uiColor: .systemBackground))
         }
-        .background(RunTheme.canvas)
     }
 
-    private func previewRow(_ branch: String, status: String, symbol: String, color: Color) -> some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 5) {
-                Text(branch).font(.headline.monospaced())
-                Text(status).font(.caption).foregroundStyle(.secondary)
+    private func feature(_ title: String, detail: String, symbol: String) -> some View {
+        HStack(alignment: .top, spacing: 16) {
+            Image(systemName: symbol).font(.title2).foregroundStyle(.blue)
+                .frame(width: 32).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.headline)
+                Text(detail).font(.subheadline).foregroundStyle(.secondary)
             }
-            Spacer()
-            Image(systemName: symbol).font(.title3).foregroundStyle(color)
-        }
+        }.accessibilityElement(children: .combine)
     }
 }

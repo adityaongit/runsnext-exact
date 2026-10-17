@@ -5,39 +5,30 @@ struct SetupView: View {
     @AppStorage("runsnext.setupStep") private var savedStep = 0
     @State private var connectionProvider: Provider?
     @State private var hasResolvedStep = false
+    @State private var changingProjectID: String?
 
     private var watchedCount: Int { store.projects.filter(\.isWatched).count }
     private var step: Int { min(max(savedStep, 0), 2) }
+    private var canContinue: Bool {
+        step == 0 ? !store.connections.isEmpty : step == 1 ? watchedCount > 0 && changingProjectID == nil : true
+    }
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 28) {
-                    progress
-                    heading
-                    if let error = store.settingsError { SettingsLoadError(message: error) }
-                    switch step {
-                    case 0: connections
-                    case 1: projects
-                    default: notifications
-                    }
-                    if step < 2 {
-                        Button {
-                            savedStep = step + 1
-                        } label: {
-                            HStack {
-                                Text("Continue")
-                                Spacer()
-                                Image(systemName: "arrow.right")
-                            }.font(.headline).padding(.vertical, 10).padding(.horizontal, 4)
-                        }
-                        .buttonStyle(.borderedProminent).tint(RunTheme.accent)
-                        .disabled(step == 0 ? store.connections.isEmpty : watchedCount == 0)
-                    }
+            Form {
+                Section {
+                    Label(stepTitle, systemImage: stepSymbol).font(.headline)
+                    Text(stepDescription).foregroundStyle(.secondary)
+                } header: { Text("Step \(step + 1) of 3") }
+                if let error = store.settingsError {
+                    Section { SettingsLoadError(message: error) }
                 }
-                .padding(24)
+                switch step {
+                case 0: connections
+                case 1: projects
+                default: notifications
+                }
             }
-            .background(RunTheme.canvas)
             .navigationTitle("Set up runsnext")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -45,6 +36,17 @@ struct SetupView: View {
                     ToolbarItem(placement: .topBarLeading) {
                         Button("Back", systemImage: "chevron.left") { savedStep -= 1 }
                     }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(step < 2 ? "Next" : "Done") {
+                        if step < 2 {
+                            savedStep += 1
+                        } else {
+                            savedStep = 0
+                            store.completeSetup()
+                        }
+                    }
+                    .disabled(!canContinue)
                 }
             }
             .sheet(item: $connectionProvider) { ConnectionView(provider: $0) }
@@ -57,102 +59,81 @@ struct SetupView: View {
                 await store.refreshNotificationStatus()
             }
         }
-        .tint(RunTheme.accent)
     }
 
-    private var progress: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("STEP \(step + 1) OF 3").font(.caption.weight(.bold)).tracking(1.5).foregroundStyle(RunTheme.accent)
-                Spacer()
-                Label("Signed in", systemImage: "checkmark.circle.fill").font(.caption).foregroundStyle(.secondary)
-            }
-            HStack(spacing: 6) {
-                ForEach(0..<3) { index in
-                    Capsule().fill(index <= step ? RunTheme.accent : RunTheme.accent.opacity(0.15)).frame(height: 4)
-                }
-            }.accessibilityHidden(true)
+    private var stepTitle: String {
+        switch step {
+        case 0: "Connect a provider"
+        case 1: "Choose projects"
+        default: "Notifications"
         }
     }
 
-    private var heading: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Image(systemName: step == 0 ? "point.3.connected.trianglepath.dotted" : step == 1 ? "square.stack.3d.up" : "bell.badge")
-                .font(.system(size: 38, weight: .medium)).foregroundStyle(RunTheme.accent)
-                .frame(width: 76, height: 76)
-                .background(RunTheme.accent.opacity(0.12), in: .rect(cornerRadius: 24))
-                .accessibilityHidden(true)
-            Text(step == 0 ? "Where do you build?" : step == 1 ? "Keep your projects close." : "Know when it matters.")
-                .font(.system(.largeTitle, design: .rounded, weight: .bold))
-            Text(step == 0 ? "Connect a provider to bring your real builds into runsnext." : step == 1 ? "Choose up to ten projects. You can change your watchlist whenever you like." : "Get a heads-up when builds fail, succeed, or need your approval.")
-                .font(.body).foregroundStyle(.secondary)
+    private var stepSymbol: String {
+        switch step {
+        case 0: "link"
+        case 1: "folder"
+        default: "bell"
+        }
+    }
+
+    private var stepDescription: String {
+        switch step {
+        case 0: "Connect CircleCI or Vercel to see your builds."
+        case 1: "Select up to ten projects to monitor. You can change them in Settings."
+        default: "Receive alerts for build results and approval requests. You can enable notifications later in Settings."
         }
     }
 
     private var connections: some View {
-        VStack(spacing: 12) {
+        Section("Providers") {
             ForEach(Provider.allCases) { provider in
                 Button { connectionProvider = provider } label: {
-                    HStack(spacing: 14) {
-                        Image(systemName: provider.symbol).font(.title2).frame(width: 32)
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(provider.title).font(.headline)
-                            Text(store.connections.contains { $0.provider == provider } ? "Connected" : "Connect with an API token")
-                                .font(.subheadline).foregroundStyle(.secondary)
-                        }
+                    HStack {
+                        Label(provider.title, systemImage: provider.symbol)
                         Spacer()
-                        Image(systemName: store.connections.contains { $0.provider == provider } ? "checkmark.circle.fill" : "plus.circle")
+                        if store.connections.contains(where: { $0.provider == provider }) {
+                            Label("Connected", systemImage: "checkmark").font(.subheadline).foregroundStyle(.secondary)
+                        }
                     }
-                    .foregroundStyle(.primary)
-                    .padding(20)
-                    .background(RunTheme.surface, in: .rect(cornerRadius: 22))
                 }
-                .buttonStyle(.plain)
             }
         }
     }
 
     private var projects: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            NavigationLink { ManageProjectsView() } label: {
-                HStack {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(watchedCount == 0 ? "Choose your projects" : "\(watchedCount) projects selected").font(.headline)
-                        Text(watchedCount == 0 ? "Find projects from your connected providers" : "Review or change your watchlist")
-                            .font(.subheadline).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Image(systemName: "chevron.right").font(.subheadline.weight(.semibold))
-                }
-                .padding(20).foregroundStyle(.primary)
-                .background(RunTheme.surface, in: .rect(cornerRadius: 22))
+        Group {
+            Section {
+                LabeledContent("Selected projects", value: "\(watchedCount) of 10")
+            } footer: {
+                if watchedCount >= 10 { Text("Turn off a project before selecting another.") }
             }
-            if watchedCount > 0 {
-                ForEach(store.projects.filter(\.isWatched)) { project in
-                    Label(project.name, systemImage: project.provider.symbol).font(.subheadline).foregroundStyle(.secondary)
+            if store.projects.isEmpty {
+                Section {
+                    ContentUnavailableView("No projects found", systemImage: "folder", description: Text("Check that your provider token can access the projects you want to monitor."))
+                    Button("Refresh projects") { Task { await store.loadSettings() } }
+                        .disabled(store.isLoadingSettings)
+                }
+            } else {
+                ForEach(Provider.allCases) { provider in
+                    let projects = store.projects.filter { $0.provider == provider }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+                    if !projects.isEmpty {
+                        Section(provider.title) {
+                            ForEach(projects) { project in
+                                ProjectWatchToggle(project: project, changingProjectID: $changingProjectID)
+                            }
+                        }
+                    }
                 }
             }
         }
     }
 
     private var notifications: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        Section {
             NotificationStatusContent()
-                .padding(20).frame(maxWidth: .infinity, alignment: .leading)
-                .background(RunTheme.surface, in: .rect(cornerRadius: 22))
-            Text("We check for changes about once a minute. You can fine-tune alerts in Settings.")
-                .font(.footnote).foregroundStyle(.secondary)
-            Button {
-                savedStep = 0
-                store.completeSetup()
-            } label: {
-                HStack {
-                    Text(store.notificationPermission.permitsNotifications ? "Open my projects" : "Not now — open my projects")
-                    Spacer()
-                    Image(systemName: "arrow.right")
-                }.font(.headline).padding(.vertical, 10).padding(.horizontal, 4)
-            }
-            .buttonStyle(.borderedProminent).tint(RunTheme.accent)
+        } footer: {
+            Text("Builds refresh about once a minute. Delivery can be affected by Focus modes and iOS notification settings.")
         }
     }
 }

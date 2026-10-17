@@ -21,22 +21,10 @@ struct ManageProjectsView: View {
     var body: some View {
         List {
             Section {
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text("Your watchlist").font(.title2.weight(.bold))
-                        Spacer()
-                        Text("\(watchedCount) / 10").font(.headline.monospacedDigit()).foregroundStyle(RunTheme.accent)
-                    }
-                    Text("Follow the projects that matter. We’ll keep their branches and builds together.")
-                        .font(.subheadline).foregroundStyle(.secondary)
-                    ProgressView(value: Double(watchedCount), total: 10).tint(RunTheme.accent)
-                    if watchedCount >= 10 {
-                        Label("Watchlist full. Turn off a project to add another.", systemImage: "info.circle")
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
-                }.padding(.vertical, 8)
+                LabeledContent("Watched projects", value: "\(watchedCount) of 10")
+            } footer: {
+                Text(watchedCount >= 10 ? "Turn off a project before watching another." : "Choose the projects you want to monitor and receive alerts for.")
             }
-            .listRowBackground(Color.clear)
             if let error = store.settingsError {
                 Section { SettingsLoadError(message: error) }
             }
@@ -59,13 +47,14 @@ struct ManageProjectsView: View {
                     let providerProjects = filteredProjects.filter { $0.provider == provider }
                     if !providerProjects.isEmpty {
                         Section(provider.title) {
-                            ForEach(providerProjects) { project in projectRow(project) }
+                            ForEach(providerProjects) { project in
+                                ProjectWatchToggle(project: project, changingProjectID: $changingProjectID)
+                            }
                         }
                     }
                 }
             }
         }
-        .scrollContentBackground(.hidden).background(RunTheme.canvas)
         .navigationTitle("Manage projects").navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, prompt: "Search projects or repositories")
         .task { await store.loadSettings() }
@@ -82,7 +71,16 @@ struct ManageProjectsView: View {
         } label: { Label("Connect provider", systemImage: "plus") }
     }
 
-    private func projectRow(_ project: ProjectSummary) -> some View {
+}
+
+struct ProjectWatchToggle: View {
+    @Environment(AppStore.self) private var store
+    let project: ProjectSummary
+    @Binding var changingProjectID: String?
+
+    private var watchedCount: Int { store.projects.filter(\.isWatched).count }
+
+    var body: some View {
         Toggle(isOn: Binding(get: {
             store.projects.first { $0.id == project.id }?.isWatched ?? false
         }, set: { value in
@@ -95,18 +93,15 @@ struct ManageProjectsView: View {
             HStack(spacing: 12) {
                 if changingProjectID == project.id {
                     ProgressView().frame(width: 22)
-                } else {
-                    Image(systemName: project.provider.symbol).foregroundStyle(RunTheme.accent).frame(width: 22)
                 }
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(project.name).font(.body.weight(.medium))
+                    Text(project.name)
                     if let repository = project.repository {
                         Text(repository).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                     }
                 }
-            }.padding(.vertical, 4)
+            }
         }
-        .tint(RunTheme.accent)
         .disabled(changingProjectID != nil || (!project.isWatched && watchedCount >= 10) || store.configuration.isDemo)
         .accessibilityHint(project.isWatched ? "Stop following this project" : "Follow builds and receive alerts for this project")
     }

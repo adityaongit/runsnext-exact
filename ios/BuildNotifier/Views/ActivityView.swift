@@ -3,65 +3,95 @@ import SwiftUI
 struct ActivityView: View {
     @Environment(AppStore.self) private var store
     @State private var loadingMore = false
+
     private var days: [Date] {
         Set(store.activity.map { Calendar.current.startOfDay(for: $0.occurredAt) }).sorted(by: >)
     }
+
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 24) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("The story of your releases.").font(.title2.weight(.bold)).tracking(-0.6)
-                    Text("Status changes across your watched projects.").font(.subheadline).foregroundStyle(.secondary)
-                }.padding(.top, 8)
-                if store.configuration.isDemo { Label("Sample activity", systemImage: "sparkles").font(.caption).foregroundStyle(RunTheme.accent) }
-                if store.isOffline { FreshnessView(date: store.updatedAt, offline: true) }
-                if store.activity.isEmpty {
-                    ContentUnavailableView("All quiet for now", systemImage: "waveform.path", description: Text("New build starts, results, and approvals appear here after your first sync."))
+        List {
+            if store.isOffline || store.configuration.isDemo {
+                Section {
+                    if store.isOffline { FreshnessView(date: store.updatedAt, offline: true) }
+                    if store.configuration.isDemo { Text("Sample activity").font(.subheadline).foregroundStyle(.secondary) }
                 }
-                ForEach(days, id: \.self) { day in
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text(day, format: .dateTime.weekday(.wide).month(.abbreviated).day())
-                            .font(.caption.weight(.bold)).textCase(.uppercase).tracking(1).foregroundStyle(.secondary)
-                            .accessibilityAddTraits(.isHeader)
-                        VStack(spacing: 0) {
-                            ForEach(events(on: day)) { event in
-                                NavigationLink(value: AppRoute.build(event.buildId)) {
-                                    HStack(alignment: .top, spacing: 14) {
-                                        VStack(spacing: 0) {
-                                            Circle().fill(RunTheme.accent).frame(width: 8, height: 8).padding(.top, 6)
-                                            Rectangle().fill(RunTheme.accent.opacity(0.18)).frame(width: 1).frame(minHeight: 60)
-                                        }.accessibilityHidden(true)
-                                        VStack(alignment: .leading, spacing: 7) {
-                                            HStack(alignment: .firstTextBaseline) {
-                                                Text(event.projectName).font(.headline).foregroundStyle(.primary)
-                                                Spacer()
-                                                Text(event.occurredAt, format: .dateTime.hour().minute()).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                                            }
-                                            Text(event.branch).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
-                                            StatusLabel(status: event.status, compact: true)
-                                        }.padding(.bottom, 24)
-                                    }.contentShape(.rect).accessibilityElement(children: .combine)
-                                }.buttonStyle(.plain)
-                            }
-                        }.padding(18).padding(.bottom, -18).background(RunTheme.surface, in: .rect(cornerRadius: 24))
+            }
+            if store.activity.isEmpty {
+                ContentUnavailableView("No activity yet", systemImage: "waveform.path", description: Text("Build starts, results, and approvals will appear here after your first sync."))
+            }
+            ForEach(days, id: \.self) { day in
+                Section {
+                    ForEach(events(on: day)) { event in
+                        NavigationLink(value: AppRoute.build(event.buildId)) {
+                            ActivityRow(event: event)
+                        }
                     }
+                } header: {
+                    Text(day, format: .dateTime.weekday(.wide).month(.abbreviated).day())
                 }
-                if store.nextActivityCursor != nil {
+            }
+            if store.nextActivityCursor != nil {
+                Section {
                     Button {
-                        Task { loadingMore = true; await store.loadMoreActivity(); loadingMore = false }
+                        loadingMore = true
+                        Task { await store.loadMoreActivity(); loadingMore = false }
                     } label: {
-                        HStack { if loadingMore { ProgressView() }; Text(loadingMore ? "Loading…" : "Load earlier activity") }.frame(maxWidth: .infinity).padding(12)
-                    }.buttonStyle(.bordered).disabled(loadingMore)
+                        HStack {
+                            Text(loadingMore ? "Loading earlier activity…" : "Load earlier activity")
+                            Spacer()
+                            if loadingMore { ProgressView() }
+                        }
+                    }
+                    .disabled(loadingMore)
                 }
-            }.padding(20).padding(.bottom, 24)
+            }
         }
-        .background(RunTheme.canvas)
-        .navigationTitle("Activity").navigationBarTitleDisplayMode(.inline)
+        .listStyle(.insetGrouped)
+        .navigationTitle("Activity")
+        .navigationBarTitleDisplayMode(.large)
         .refreshable { await store.refresh() }
     }
+
     private func events(on day: Date) -> [ActivityEvent] {
-        store.activity.filter { Calendar.current.isDate($0.occurredAt, inSameDayAs: day) }.sorted { $0.occurredAt > $1.occurredAt }
+        store.activity.filter { Calendar.current.isDate($0.occurredAt, inSameDayAs: day) }.sorted {
+            $0.occurredAt == $1.occurredAt ? $0.id < $1.id : $0.occurredAt > $1.occurredAt
+        }
     }
 }
 
-#Preview("Activity") { NavigationStack { ActivityView() }.environment(AppStore.preview()).preferredColorScheme(.dark) }
+private struct ActivityRow: View {
+    let event: ActivityEvent
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(event.projectName).font(.headline)
+            Label(event.branch, systemImage: "arrow.triangle.branch")
+                .font(.subheadline).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    StatusLabel(status: event.status, compact: true)
+                    Spacer(minLength: 8)
+                    timestamp
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    StatusLabel(status: event.status, compact: true)
+                    timestamp
+                }
+            }
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var timestamp: some View {
+        Text(event.occurredAt, format: .dateTime.hour().minute())
+            .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+    }
+}
+
+#if DEBUG
+#Preview("Activity") {
+    NavigationStack { ActivityView() }.environment(AppStore.preview()).preferredColorScheme(.dark)
+}
+#endif
