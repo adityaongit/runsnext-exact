@@ -21,7 +21,7 @@ Usage: ./scripts/capture-screenshots.sh [options]
   --settle-seconds N     Wait after each launch (default: 4; range: 1-30)
   --help                Show this help
 
-The script builds and installs the Debug app, captures four PNGs, and deletes only
+The script builds and installs the Debug app, captures six PNGs, and deletes only
 its own temporary simulator. It does not download runtimes, use real accounts, or
 change an existing simulator. A missing runtime fails before a build starts.
 USAGE
@@ -132,7 +132,7 @@ xcodebuild build \
 task_app="$task_repo_root/build/screenshots/Build/Products/Debug-iphonesimulator/BuildNotifier.app"
 [[ -d "$task_app" ]] || fail "Built app not found at $task_app"
 task_bundle_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$task_app/Info.plist")"
-task_device="$(xcrun simctl create "Build Notifier Screenshots $$" "$task_device_type" "$task_runtime")"
+task_device="$(xcrun simctl create "runsnext Screenshots $$" "$task_device_type" "$task_runtime")"
 xcrun simctl boot "$task_device"
 xcrun simctl bootstatus "$task_device" -b
 xcrun simctl install "$task_device" "$task_app"
@@ -149,7 +149,7 @@ capture() {
   xcrun simctl ui "$task_device" appearance "$task_appearance"
   SIMCTL_CHILD_TZ=UTC xcrun simctl launch --terminate-running-process \
     "$task_device" "$task_bundle_id" \
-    --demo --screenshot-screen "$task_screen" \
+    --demo --screenshot-screen "$task_screen" --screenshot-appearance "$task_appearance" \
     -AppleLanguages '(en)' -AppleLocale en_US
   sleep "$task_settle_seconds"
   xcrun simctl io "$task_device" screenshot --type=png --mask=black "$task_scratch/$task_filename"
@@ -157,25 +157,27 @@ capture() {
 }
 
 capture dashboard light dashboard.png
+capture project-detail light project-detail.png
 capture build-detail light build-detail.png
 capture activity light activity.png
+capture settings light settings.png
 capture dashboard dark dark-dashboard.png
 
-# Publish the complete set only after all four native captures succeed.
+# Publish the complete set only after all six native captures succeed.
 mkdir -p "$task_output"
-for task_image in dashboard.png build-detail.png activity.png dark-dashboard.png; do
+for task_image in dashboard.png project-detail.png build-detail.png activity.png settings.png dark-dashboard.png; do
   cp "$task_scratch/$task_image" "$task_output/$task_image"
 done
 {
-  printf 'Captured with the native Build Notifier Debug app and illustrative demo data.\n'
+  printf 'Captured with the native runsnext Debug app and illustrative demo data.\n'
   printf 'Device: %s\nRuntime: %s\n' "$task_device_name" "$task_runtime_name"
   printf 'Source commit: %s\n' "$(git rev-parse HEAD)"
   printf 'Captured at: %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
-  printf 'Launch arguments: --demo --screenshot-screen <dashboard|build-detail|activity>\n'
+  printf 'Launch arguments: --demo --screenshot-screen <dashboard|project-detail|build-detail|activity|settings> --screenshot-appearance <light|dark>\n'
   printf 'Appearance: light; dark-dashboard.png uses dark. Language: English.\n'
   xcodebuild -version
   printf '\nWorking-tree changes at capture time:\n'
   git status --short
 } > "$task_output/capture-info.txt"
-echo "Saved four screenshots and capture-info.txt to $task_output"
+echo "Saved six screenshots and capture-info.txt to $task_output"
 echo 'Inspect each PNG before publishing the README gallery.'

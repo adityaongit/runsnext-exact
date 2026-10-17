@@ -1,19 +1,22 @@
-Native Build Notifier screenshots with illustrative demo data.
+Native runsnext screenshots with illustrative demo data.
 Device: iPhone 17 Pro Max (physical device)
 OS: iOS 26.6.2 (23G90)
-App: Build Notifier 0.1.0 (1), signed Debug build
-App source commit: 76ebb70c59257b3adecccb1205bd30ba50aa3066
-Capture date: 2026-10-16 (Asia/Kolkata)
+App: runsnext 0.1.0 (1), signed Debug build
+App source commit: 74d37988e59318673c9ab02c3d7f823935186345
+Capture date: 2026-10-17 (Asia/Kolkata)
 Method: Xcode devicectl device capture screenshot
-Launch arguments: --demo --screenshot-screen <dashboard|build-detail|activity>
-Appearance: dashboard, build-detail, activity in light; dark-dashboard in dark.
+Launch arguments: --demo --screenshot-screen <dashboard|project-detail|build-detail|activity|settings> --screenshot-appearance <light|dark>
+Appearance: all light except dark-dashboard.png.
 Device text settings and status bar retained. No image retouching.
-Visually checked: expected screens, readable content, no account data or notifications.
-Xcode 27.0
-Build version 27A266a
+Visually checked: six expected native screens, readable content, no alerts, keyboards, private account data, or notifications.
+Normal signed-in live workspace reopened and checked after capture; live verification image is not published.
+Xcode 27.1
+Build version 27A9275
 
 Image SHA-256 checksums:
-2c47756c6e3ae4b11f709ea393ea028cd8529f7f85ad61c5c199f1f7a6ff1175  dashboard.png (1320x2868)
-1e2bacbc5380e8f0da9ec45d007068b8a8f6dbbd48a2fb724bfd083018beb7cc  build-detail.png (1320x2868)
-352331f3de05b76430d0dfdbf9223b620fe1c863a2d56d22560d120f80f7aefe  activity.png (1320x2868)
-d67da59818b307ec42bc10ba3e4ee9aa4f638015a9c24e133cb4f83a1042ae9a  dark-dashboard.png (1320x2868)
+840609143235778e9f413247c70714da820e707cde7cef80005a198560cce288  dashboard.png (1320x2868)
+861e9b785bf4fa4a470e82e9a4fcddf9e9995be7813c6888f266994a935d25e9  project-detail.png (1320x2868)
+68c307a3071d023a9c02b322c29fffd7c4fbd7a02ca2334d68315bf5f275cd2e  build-detail.png (1320x2868)
+642ddf7f412eb5388118fc9128b40ddcde5a16580bad2ed8660aa8575614316a  activity.png (1320x2868)
+b5f24bade876fce5865618818acbb31c3bb16aa37b3acf8ef727894b293e804d  settings.png (1320x2868)
+8466f014924e48f6759914842d5105de5481ed7dff4f0bd8edc99be2d956d5f3  dark-dashboard.png (1320x2868)

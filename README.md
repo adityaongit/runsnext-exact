@@ -3,8 +3,8 @@
 
   <h1>runsnext</h1>
 
-  <p><strong>Keep your builds within reach.</strong></p>
-  <p>CircleCI builds and Vercel deployments, together on your iPhone.<br>See what is running, find what failed, and keep a release moving.</p>
+  <p><strong>Your builds, right on your iPhone.</strong></p>
+  <p>CircleCI builds and Vercel deployments, together on your iPhone.<br>See the branch that needs attention, open its latest run, and keep your release moving.</p>
 
   <p>
     <img src="https://img.shields.io/badge/iOS-26%2B-111111?style=flat-square&logo=apple&logoColor=white" alt="Requires iOS 26 or later">
@@ -25,10 +25,14 @@
 
 <table>
   <tr>
-    <td align="center" width="25%"><a href="docs/images/dashboard.png"><img src="docs/images/dashboard.png" width="220" alt="Builds dashboard showing running builds, failures, approvals, and repository activity"></a><br><strong>Your builds, together</strong></td>
-    <td align="center" width="25%"><a href="docs/images/build-detail.png"><img src="docs/images/build-detail.png" width="220" alt="CircleCI build detail showing branch, status, commit, duration, and workflow jobs awaiting approval"></a><br><strong>The details that matter</strong></td>
-    <td align="center" width="25%"><a href="docs/images/activity.png"><img src="docs/images/activity.png" width="220" alt="Activity feed showing recent status changes across watched projects"></a><br><strong>Know what changed</strong></td>
-    <td align="center" width="25%"><a href="docs/images/dark-dashboard.png"><img src="docs/images/dark-dashboard.png" width="220" alt="Builds dashboard in dark mode"></a><br><strong>At home on iPhone</strong></td>
+    <td align="center" width="33%"><a href="docs/images/dashboard.png"><img src="docs/images/dashboard.png" width="240" alt="Projects screen with watched project sections, latest branch runs, and status filters"></a><br><strong>Every project at a glance</strong></td>
+    <td align="center" width="33%"><a href="docs/images/project-detail.png"><img src="docs/images/project-detail.png" width="240" alt="Project details with branch statuses and recent runs"></a><br><strong>Follow every branch</strong></td>
+    <td align="center" width="33%"><a href="docs/images/build-detail.png"><img src="docs/images/build-detail.png" width="240" alt="Build details with status, duration, and a workflow awaiting approval"></a><br><strong>Keep the workflow moving</strong></td>
+  </tr>
+  <tr>
+    <td align="center" width="33%"><a href="docs/images/activity.png"><img src="docs/images/activity.png" width="240" alt="Activity events grouped by day, showing project, branch, and build status"></a><br><strong>Know what changed</strong></td>
+    <td align="center" width="33%"><a href="docs/images/settings.png"><img src="docs/images/settings.png" width="240" alt="Settings with provider connections, notification status, and appearance choices"></a><br><strong>Make it yours</strong></td>
+    <td align="center" width="33%"><a href="docs/images/dark-dashboard.png"><img src="docs/images/dark-dashboard.png" width="240" alt="Projects screen with native grouped lists in dark mode"></a><br><strong>Ready for dark mode</strong></td>
   </tr>
 </table>
 
@@ -40,7 +44,7 @@
 flowchart LR
     C["CircleCI<br/>Builds & workflows"] --> S["runsnext service<br/>Watch · Detect · Notify"]
     V["Vercel<br/>Deployments"] --> S
-    S --> I["iPhone<br/>Builds · Details · Activity"]
+    S --> I["iPhone<br/>Projects · Branches · Activity"]
     S --> N["APNs<br/>Alerts & Live Activities"]
     S --> W["Widgets<br/>A glance at your projects"]
     classDef provider fill:#eff6ff,stroke:#3b82f6,color:#172554
@@ -51,7 +55,9 @@ flowchart LR
     class I,N,W surface
 ```
 
-See every watched repository, open the workflow that needs attention, and follow recent changes in Activity. Light and dark appearances use native SwiftUI surfaces.
+Open **Projects** to see your watchlist and each branch’s latest run. Approvals and active builds appear first within each project. Open a project for all observed branches and recent runs, or jump straight into a branch’s latest workflow. **Activity** keeps recent changes together by day; **Settings** keeps connections, alerts, appearance, and account controls within reach.
+
+Native lists, grouped forms, system colors, and familiar iPhone navigation keep the focus on your builds. Choose **System**, **Light**, or **Dark** in Settings.
 
 Run the [local demo](#try-the-preview) to explore these screens, or follow the [screenshot guide](docs/screenshots.md) to capture the app on a simulator or your iPhone.
 
@@ -59,35 +65,39 @@ Run the [local demo](#try-the-preview) to explore these screens, or follow the [
 
 | | What you can do |
 | --- | --- |
-| **One place to check** | See CircleCI builds and Vercel deployments grouped by repository. Search by repository or branch, then filter for running builds, failures, or approvals. |
+| **Projects first** | See every watched project, including those awaiting their first sync. Search projects or branches, then filter for running builds, failures, or approvals. Each project shows up to three branch summaries, with approvals and active runs first. |
 | **A path from alert to action** | Inspect workflow jobs, commits, authors, and durations. Approve, retry, cancel, or trigger a CircleCI branch deployment with a confirmation before each action. |
-| **Updates beyond the app** | Choose alerts for failures, successes, and approvals, with optional build-start alerts. Notification taps take you to the relevant build. |
+| **Clear alert setup** | See iOS notification permission and runsnext device registration separately. Choose alerts for failures, successes, and approvals, with optional build-start alerts. Notification taps open the relevant build. |
 | **A glance from Home or Lock Screen** | Home Screen widgets show watched-project summaries. Start a Live Activity from a running build to follow its progress on the Lock Screen. |
 | **Context when offline** | Read saved summaries and build details with an explicit last-updated time. Refresh your connection before taking an action. |
-| **Native from the first tap** | SwiftUI navigation, Liquid Glass controls, system light and dark appearances, and familiar iPhone tabs and sheets. |
+| **A guided first run** | Sign in with Apple, connect a provider, choose projects, then enable notifications or leave them for later. Setup resumes if you step away. |
+| **Native from the first tap** | Independent Projects, Activity, and Settings navigation, native glass controls, accessible status labels, and a choice of System, Light, or Dark appearance. |
 
-Push notifications, widgets, and Live Activities have implementation support; live delivery still needs service configuration and signed-device validation. Monitoring runs approximately once a minute when configured. iOS controls widget refresh and notification delivery.
+Monitoring checks approximately once a minute; alerts may take longer to arrive. The app reports permission and registration without claiming that an individual alert was delivered. iOS controls notification presentation and widget refresh. Widgets and Live Activities are implemented; their release validation is tracked in the [device checklist](docs/ios-release.md).
 
 ## Connect the tools you already use
 
 | Provider | Connect with | Available in the app |
 | --- | --- | --- |
 | **CircleCI** | Personal API token | Monitor workflows and jobs; approve, retry, cancel, and deploy a branch with an optional `env` parameter. |
-| **Vercel** | Browser integration authorization or personal token | Monitor deployments and open the provider dashboard for further actions. |
+| **Vercel** | Personal API token; browser authorization appears only when the integration is configured | Monitor deployments and open the provider dashboard for further actions. |
 
 CircleCI project discovery currently supports followed projects through the legacy GitHub/Bitbucket API, matching the Mac app. See the [backend guide](backend/README.md#account-and-credentials) for connection details and limits.
 
 Once the service is configured:
 
-1. **Sign in with Apple** and connect your providers.
-2. **Choose the projects to watch** and the alerts you want. The beta defaults to ten watched projects per account.
-3. **Follow your releases** from Builds, Activity, widgets, or a running build's Live Activity.
+1. **Sign in with Apple**, then connect CircleCI or Vercel using the service-specific token instructions.
+2. **Choose your projects** in the searchable watchlist. The preview defaults to ten watched projects per account.
+3. **Set up notifications** now or later. Settings shows provider connection health and flags accounts that need reconnecting.
+4. **Follow your releases** from Projects, Activity, widgets, or a running build’s Live Activity.
 
 The backend monitors projects while the app is closed and sends updates through APNs. Provider credentials are encrypted on the server; account sessions live in the iPhone Keychain, and widgets use a separate, read-only credential.
 
 ## Try the preview
 
-**This is a developer preview.** The fntune backend is deployed, with Apple sign-in and Sandbox APNs configured. Apple sign-in and a test notification through the deployed queue to APNs have been verified with a physical iPhone. CircleCI monitoring has also been verified with five watched projects and 12 real builds displayed on the iPhone. An alert from a new build status change has not yet been observed. A public TestFlight build is not available yet. You can run the native interface locally with demo data or configure your own backend.
+**This is a developer preview in a private repository.** The fntune backend is deployed, with Apple sign-in and Sandbox APNs configured. Physical-iPhone testing verified Apple sign-in, device registration, and real CircleCI builds. A live CircleCI build-start alert passed through the deployed queue and was accepted by APNs about 75 seconds after the build started during that test. APNs acceptance does not confirm that a banner appeared on the phone.
+
+A public TestFlight build is not available yet. Repository access is required for the source checkout below. Run the native interface locally with demo data, or configure your own backend.
 
 With **Xcode 26+**, an **iOS 26+ Simulator**, and **XcodeGen** installed:
 
