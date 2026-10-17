@@ -127,6 +127,21 @@ export function createApp(deps: AppDependencies) {
         const input = await json(c, z.object({ provider: providerSchema, token: z.string().min(1).max(4096) }));
         return c.json(await addConnection(c.get('accountId'), input.provider, input.token.trim()), 201);
     });
+    app.put('/v1/connections/:id', async c => {
+        const connection = await ownedConnection(db, c.get('accountId'), c.req.param('id'));
+        const input = await json(c, z.object({ token: z.string().trim().min(1).max(4096) }).strict());
+        const label = await providers.validate(connection.provider, input.token, connection.scope_id);
+        const updated = await db.transaction(async tx => {
+            const replacement = await one<Connection>(tx, `UPDATE connections SET label=$3,credential=$4,needs_reconnect=false
+                WHERE id=$1 AND account_id=$2 RETURNING *`,
+                [connection.id, connection.account_id, label, encrypt(input.token, `provider:${connection.account_id}:${connection.id}`)]);
+            if (!replacement) throw new ApiError(404, 'not_found', 'Connection not found.');
+            // Keep watch selections, baselines and active polling leases when recovering a connection.
+            await tx.query('UPDATE projects SET next_poll_at=now(),failure_count=0,last_error=NULL WHERE connection_id=$1 AND watched', [connection.id]);
+            return replacement;
+        });
+        return c.json(connectionJSON(updated));
+    });
     app.delete('/v1/connections/:id', async c => {
         const connection = await ownedConnection(db, c.get('accountId'), c.req.param('id'));
         await db.query('DELETE FROM connections WHERE id=$1 AND account_id=$2', [connection.id, c.get('accountId')]);

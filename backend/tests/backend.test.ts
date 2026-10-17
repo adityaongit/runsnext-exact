@@ -108,6 +108,58 @@ describe('account isolation and connection lifecycle', () => {
         expect((await request(app, owner.accessToken, `/v1/connections/${connection.id}`, 'DELETE')).status).toBe(204);
         expect((await db.query('SELECT id FROM builds')).rows).toHaveLength(0);
     });
+    it('replaces an owned token without removing watched projects or build history', async () => {
+        const owner = await account(), { project, connection } = await seed(owner.id);
+        await saveObservations(db, project, connection, [build(project.id)]);
+        const before = await one<Project>(db, 'SELECT * FROM projects WHERE id=$1', [project.id]);
+        const lease = randomUUID();
+        await db.query('UPDATE connections SET needs_reconnect=true WHERE id=$1', [connection.id]);
+        await db.query("UPDATE projects SET next_poll_at=now()+interval '1 hour',failure_count=5,last_error='Reconnect',lease_id=$2,lease_until=now()+interval '5 minutes' WHERE id=$1", [project.id, lease]);
+        const response = await request(createApp({ db, providers }), owner.accessToken, `/v1/connections/${connection.id}`, 'PUT', { token: '  replacement-secret  ' });
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual({ id: connection.id, provider: 'circleci', label: 'Example Account', needsReconnect: false });
+        expect(providers.validate).toHaveBeenCalledWith('circleci', 'replacement-secret', null);
+        const updated = await one<Connection>(db, 'SELECT * FROM connections WHERE id=$1', [connection.id]);
+        expect(decrypt(updated!.credential, `provider:${owner.id}:${connection.id}`)).toBe('replacement-secret');
+        expect(updated!.credential).not.toContain('replacement-secret');
+        expect((await db.query('SELECT id FROM connections')).rows).toHaveLength(1);
+        const watched = await one<Project & { next_poll_at: Date; lease_id: string; last_error: string | null }>(db, 'SELECT * FROM projects WHERE id=$1', [project.id]);
+        expect(watched).toMatchObject({ connection_id: connection.id, watched: true, baseline_at: before!.baseline_at, lease_id: lease, failure_count: 0, last_error: null });
+        expect(watched!.next_poll_at.getTime()).toBeLessThanOrEqual(Date.now());
+        expect((await db.query('SELECT id FROM builds WHERE project_id=$1', [project.id])).rows).toHaveLength(1);
+    });
+    it('keeps the existing Vercel team scope when replacing its token', async () => {
+        const owner = await account(), { connection } = await seed(owner.id);
+        await db.query("UPDATE connections SET provider='vercel',scope_id='team_existing' WHERE id=$1", [connection.id]);
+        const response = await request(createApp({ db, providers }), owner.accessToken, `/v1/connections/${connection.id}`, 'PUT', { token: 'new-vercel-token' });
+        expect(response.status).toBe(200);
+        expect(providers.validate).toHaveBeenCalledWith('vercel', 'new-vercel-token', 'team_existing');
+        expect((await one<Connection>(db, 'SELECT * FROM connections WHERE id=$1', [connection.id]))!.scope_id).toBe('team_existing');
+    });
+    it('preserves existing credentials and reconnect state when the replacement token is invalid', async () => {
+        const owner = await account(), { connection, project } = await seed(owner.id);
+        await db.query('UPDATE connections SET needs_reconnect=true WHERE id=$1', [connection.id]);
+        const validate = vi.fn(async () => { throw new ProviderError(401); });
+        const response = await request(createApp({ db, providers: { ...providers, validate } }), owner.accessToken, `/v1/connections/${connection.id}`, 'PUT', { token: 'bad-token' });
+        expect(response.status).toBe(502);
+        expect((await response.json()).error.code).toBe('provider_reconnect');
+        expect(await one<Connection>(db, 'SELECT * FROM connections WHERE id=$1', [connection.id])).toMatchObject({ credential: connection.credential, label: connection.label, needs_reconnect: true });
+        expect(await one<Project>(db, 'SELECT * FROM projects WHERE id=$1', [project.id])).toMatchObject({ watched: true, failure_count: project.failure_count });
+    });
+    it('denies cross-account token replacement before contacting the provider', async () => {
+        const owner = await account(), other = await account(), { connection } = await seed(owner.id);
+        const response = await request(createApp({ db, providers }), other.accessToken, `/v1/connections/${connection.id}`, 'PUT', { token: 'other-account-token' });
+        expect(response.status).toBe(404);
+        expect(providers.validate).not.toHaveBeenCalled();
+        expect((await one<Connection>(db, 'SELECT * FROM connections WHERE id=$1', [connection.id]))!.credential).toBe(connection.credential);
+    });
+    it('rejects empty tokens and provider changes on replacement', async () => {
+        const owner = await account(), { connection } = await seed(owner.id), app = createApp({ db, providers });
+        for (const input of [{ token: '   ' }, { token: 'new-token', provider: 'vercel' }]) {
+            expect((await request(app, owner.accessToken, `/v1/connections/${connection.id}`, 'PUT', input)).status).toBe(400);
+        }
+        expect(providers.validate).not.toHaveBeenCalled();
+    });
     it('enforces the watched project limit transactionally', async () => {
         const owner = await account();
         for (let i = 0; i < 10; i++) await seed(owner.id);
