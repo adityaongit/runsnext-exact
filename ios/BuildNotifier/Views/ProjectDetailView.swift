@@ -24,11 +24,17 @@ struct ProjectDetailView: View {
         List {
             if let project, let card {
                 Section {
-                    LabeledContent {
-                        Label(project.provider.title, systemImage: project.provider.symbol)
-                    } label: { Text("Provider") }
+                    LabeledContent("Provider", value: project.provider.title)
+                        .fixedSize(horizontal: false, vertical: true)
                     if !card.branches.isEmpty {
-                        LabeledContent { StatusLabel(status: card.aggregateStatus.rawValue) } label: { Text("Status") }
+                        HStack(alignment: .firstTextBaseline) {
+                            Text("Status")
+                            Spacer(minLength: 12)
+                            StatusLabel(status: card.aggregateStatus.rawValue)
+                                .labelStyle(.titleAndIcon)
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityElement(children: .combine)
                     }
                     if let repository = project.repository {
                         Text(repository).font(.subheadline).foregroundStyle(.secondary).textSelection(.enabled)
