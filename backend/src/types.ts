@@ -1,12 +1,16 @@
 export type Provider = 'circleci' | 'vercel';
 export type Status = 'queued' | 'running' | 'success' | 'failed' | 'approval' | 'canceled' | 'unknown';
+export const activeStatuses: readonly Status[] = ['running', 'queued', 'approval'];
+export const terminalStatuses: readonly Status[] = ['success', 'failed', 'canceled'];
+export const terminal = (status: Status) => terminalStatuses.includes(status);
+export type WorkflowAction = 'approve' | 'retry' | 'cancel';
 export interface Job { id: string; name: string; status: Status; approvalRequestId?: string }
 export interface Build {
     id: string; projectId: string; provider: Provider; projectName: string; branch: string;
     status: Status; commit?: string; author?: string; startedAt?: string; finishedAt?: string;
-    updatedAt: string; url?: string; environment?: string; jobs: Job[]; availableActions: string[];
+    updatedAt: string; url?: string; environment?: string; jobs: Job[]; availableActions: WorkflowAction[];
 }
-export interface ProviderBuild extends Omit<Build, 'id'> { remoteId: string; metadata?: Record<string, unknown> }
+export interface ProviderBuild extends Omit<Build, 'id'> { remoteId: string }
 export interface Connection {
     id: string; account_id: string; provider: Provider; label: string;
     credential: string; scope_id: string | null; needs_reconnect: boolean;
@@ -18,10 +22,21 @@ export interface Project {
 }
 export interface StoredBuild { id: string; project_id: string; remote_id: string; status: Status; data: Build; observed_at: Date }
 export interface Preferences { success: boolean; failure: boolean; approval: boolean; started: boolean }
-export const terminal = (status: Status) => ['success', 'failed', 'canceled'].includes(status);
+export type PushEnvironment = 'sandbox' | 'production';
+export interface PushPayload {
+    aps?: { event?: string; [key: string]: unknown };
+    [key: string]: unknown;
+}
+export interface Push {
+    id: string; account_id: string; target_id: string; target_kind: 'device' | 'activity';
+    token: string; environment: PushEnvironment; payload: PushPayload; attempts: number;
+}
+export interface PushResult { status: number; reason?: string }
+export type PushSender = (push: Push) => Promise<PushResult>;
 export class ApiError extends Error {
     constructor(public status: number, public code: string, message: string) { super(message); }
 }
 export class ProviderError extends Error {
     constructor(public status: number, public retryAfter = 60) { super(`Provider request failed (${status})`); }
+    get requiresReconnect() { return this.status === 401 || this.status === 403; }
 }

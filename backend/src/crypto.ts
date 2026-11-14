@@ -1,11 +1,7 @@
+import { required } from './environment.js';
 import { createHash, createCipheriv, createDecipheriv, randomBytes, timingSafeEqual } from 'node:crypto';
 export const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 export const opaqueToken = () => randomBytes(32).toString('base64url');
-export function required(name: string): string {
-    const value = process.env[name];
-    if (!value) throw new Error(`${name} is required`);
-    return value.replace(/\\n/g, '\n');
-}
 function key() {
     const value = Buffer.from(required('CREDENTIAL_ENCRYPTION_KEY'), 'base64');
     if (value.length !== 32) throw new Error('CREDENTIAL_ENCRYPTION_KEY must be 32 bytes encoded as base64');

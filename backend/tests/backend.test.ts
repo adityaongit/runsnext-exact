@@ -3,13 +3,17 @@ import { randomUUID } from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
-import type { Database } from '../src/db.js';
-import { one } from '../src/db.js';
+import type { Database } from '../src/storage.js';
+import { one } from '../src/storage.js';
 import { authenticate, login, refresh } from '../src/auth.js';
 import { decrypt, encrypt, hash } from '../src/crypto.js';
-import { HTTPProviders, circleJobs, normalizeStatus, type ProviderClient } from '../src/providers.js';
-import { acceptsObservation, dispatchPushes, livePayload, pollProject, saveObservations } from '../src/monitor.js';
-import { deliverPush } from '../src/apns.js';
+import { HTTPProviders, circleJobs, normalizeStatus } from '../src/providers.js';
+import type { ProviderClient } from '../src/providers/contracts.js';
+import { pollProject } from '../src/monitor.js';
+import { dispatchPushes, runPollJob } from '../src/jobs.js';
+import { deliverPush, livePayload } from '../src/notifications.js';
+import { sealProviderCredential } from '../src/connections.js';
+import { migrations } from '../src/migrations.js';
 import { ProviderError, type Connection, type Project, type ProviderBuild } from '../src/types.js';
 
 let pg: PGlite, db: Database;
@@ -26,7 +30,7 @@ beforeAll(async () => {
     process.env.VERCEL_INTEGRATION_SLUG = 'build-notifier';
     process.env.PUBLIC_BASE_URL = 'https://build.example.com';
     pg = new PGlite();
-    await pg.exec(await readFile(new URL('../migrations/001_initial.sql', import.meta.url), 'utf8'));
+    for (const migration of await migrations()) await pg.exec(migration.sql);
     db = { query: (sql, values) => pg.query(sql, values), transaction: body => pg.transaction(tx => body({ query: (sql, values) => tx.query(sql, values) })) };
 });
 beforeEach(async () => {
@@ -42,13 +46,16 @@ async function account(subject = randomUUID()) {
 async function seed(owner: string) {
     const connectionId = randomUUID(), projectId = randomUUID();
     const connection = (await db.query<Connection>('INSERT INTO connections(id,account_id,provider,label,credential) VALUES($1,$2,$3,$4,$5) RETURNING *',
-        [connectionId, owner, 'circleci', 'demo', encrypt('provider-secret', `provider:${owner}:${connectionId}`)])).rows[0]!;
+        [connectionId, owner, 'circleci', 'demo', sealProviderCredential('provider-secret', owner, connectionId)])).rows[0]!;
     const project = (await db.query<Project>('INSERT INTO projects(id,connection_id,remote_id,name,watched) VALUES($1,$2,$3,$4,true) RETURNING *', [projectId, connectionId, 'github/fntune/demo', 'demo'])).rows[0]!;
     return { connection, project };
 }
 function build(projectId: string, status: ProviderBuild['status'] = 'running', remoteId = 'workflow-1'): ProviderBuild {
     return { remoteId, projectId, provider: 'circleci', projectName: 'demo', branch: 'main', status,
         startedAt: new Date().toISOString(), updatedAt: new Date().toISOString(), jobs: [], availableActions: ['cancel'] };
+}
+async function observe(projectId: string, builds: ProviderBuild[]) {
+    await pollProject(db, { ...providers, builds: async () => builds }, projectId);
 }
 function request(app: ReturnType<typeof createApp>, token: string, path: string, method = 'GET', body?: unknown, headers: Record<string, string> = {}) {
     return app.request(path, { method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...headers }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
@@ -71,6 +78,28 @@ describe('credentials and sessions', () => {
         expect(await authenticate(db, second.accessToken)).toBeTruthy();
         expect((await one<{ refresh_hash: string }>(db, 'SELECT refresh_hash FROM sessions WHERE revoked_at IS NULL'))?.refresh_hash).toBe(hash(second.refreshToken));
     });
+    it('reports a session storage outage as a server failure without invalidating a valid bearer', async () => {
+        const owner = await account();
+        const unavailable: Database = {
+            query: async () => { throw new Error('Session storage unavailable'); },
+            transaction: body => db.transaction(body),
+        };
+        const response = await request(createApp({ db: unavailable, providers }), owner.accessToken, '/v1/connections');
+        expect(response.status).toBe(500);
+        expect((await response.json()).error.code).toBe('internal_error');
+        expect(await authenticate(db, owner.accessToken)).toBe(owner.id);
+    });
+    it.each([undefined, Buffer.alloc(4).toString('base64')])('reports missing or malformed session signing configuration as a server failure', async key => {
+        const owner = await account(), previous = process.env.SESSION_SIGNING_KEY;
+        try {
+            if (key === undefined) delete process.env.SESSION_SIGNING_KEY;
+            else process.env.SESSION_SIGNING_KEY = key;
+            const response = await request(createApp({ db, providers }), owner.accessToken, '/v1/connections');
+            expect(response.status).toBe(500);
+            expect((await response.json()).error.code).toBe('internal_error');
+        } finally { process.env.SESSION_SIGNING_KEY = previous; }
+        expect(await authenticate(db, owner.accessToken)).toBe(owner.id);
+    });
     it('account deletion revokes Apple before cascading credentials and sessions', async () => {
         const owner = await account(); await seed(owner.id);
         const revoke = vi.fn(async () => {});
@@ -91,7 +120,7 @@ describe('account isolation and connection lifecycle', () => {
     it('hides another account projects, builds and credentials', async () => {
         const owner = await account(), other = await account();
         const { project, connection } = await seed(owner.id);
-        await saveObservations(db, project, connection, [build(project.id)]);
+        await observe(project.id, [build(project.id)]);
         const stored = (await db.query<{ id: string }>('SELECT id FROM builds')).rows[0]!;
         const app = createApp({ db, providers });
         expect((await request(app, other.accessToken, `/v1/projects?connectionId=${connection.id}`)).status).toBe(404);
@@ -103,14 +132,14 @@ describe('account isolation and connection lifecycle', () => {
     });
     it('disconnect removes monitoring data and stops queued updates', async () => {
         const owner = await account(), { project, connection } = await seed(owner.id);
-        await saveObservations(db, project, connection, [build(project.id)]);
+        await observe(project.id, [build(project.id)]);
         const app = createApp({ db, providers });
         expect((await request(app, owner.accessToken, `/v1/connections/${connection.id}`, 'DELETE')).status).toBe(204);
         expect((await db.query('SELECT id FROM builds')).rows).toHaveLength(0);
     });
     it('replaces an owned token without removing watched projects or build history', async () => {
         const owner = await account(), { project, connection } = await seed(owner.id);
-        await saveObservations(db, project, connection, [build(project.id)]);
+        await observe(project.id, [build(project.id)]);
         const before = await one<Project>(db, 'SELECT * FROM projects WHERE id=$1', [project.id]);
         const lease = randomUUID();
         await db.query('UPDATE connections SET needs_reconnect=true WHERE id=$1', [connection.id]);
@@ -169,6 +198,59 @@ describe('account isolation and connection lifecycle', () => {
         expect(response.status).toBe(422);
         expect((await response.json()).error.code).toBe('watch_limit');
     });
+    it('reports and enforces the configured watch limit from one policy', async () => {
+        const owner = await account(), { connection } = await seed(owner.id);
+        const { project } = await seed(owner.id);
+        await db.query('UPDATE projects SET watched=false WHERE id=$1', [project.id]);
+        const previous = process.env.MAX_WATCHED_PROJECTS;
+        process.env.MAX_WATCHED_PROJECTS = '1';
+        try {
+            const app = createApp({ db, providers });
+            const discovery = await request(app, owner.accessToken, `/v1/projects?connectionId=${connection.id}`);
+            expect((await discovery.json()).watchLimit).toBe(1);
+            const watch = await request(app, owner.accessToken, `/v1/projects/${project.id}/watch`, 'PUT', { isWatched: true });
+            expect(watch.status).toBe(422);
+            expect((await watch.json()).error.code).toBe('watch_limit');
+            expect((await one<Project>(db, 'SELECT * FROM projects WHERE id=$1', [project.id]))!.watched).toBe(false);
+        } finally {
+            if (previous === undefined) delete process.env.MAX_WATCHED_PROJECTS;
+            else process.env.MAX_WATCHED_PROJECTS = previous;
+        }
+    });
+    it('does not mark a replacement token revoked when an older request fails afterward', async () => {
+        const owner = await account(), { connection } = await seed(owner.id);
+        let release!: () => void, began!: () => void;
+        const pending = new Promise<void>(resolve => { release = resolve; });
+        const started = new Promise<void>(resolve => { began = resolve; });
+        const oldRequest = { ...providers, projects: async () => {
+            began();
+            await pending;
+            throw new ProviderError(401);
+        } };
+        const app = createApp({ db, providers: oldRequest });
+        const discovery = request(app, owner.accessToken, `/v1/projects?connectionId=${connection.id}`);
+        await started;
+        const replacement = await request(app, owner.accessToken, `/v1/connections/${connection.id}`, 'PUT', { token: 'replacement-secret' });
+        expect(replacement.status).toBe(200);
+        release();
+        expect((await discovery).status).toBe(502);
+        const current = await one<Connection>(db, 'SELECT * FROM connections WHERE id=$1', [connection.id]);
+        expect(current!.needs_reconnect).toBe(false);
+        expect(decrypt(current!.credential, `provider:${owner.id}:${connection.id}`)).toBe('replacement-secret');
+    });
+    it('marks saved credentials for reconnect consistently across discovery and action reads', async () => {
+        const owner = await account(), { project, connection } = await seed(owner.id);
+        const revoked = { ...providers, projects: async () => { throw new ProviderError(401); } };
+        const app = createApp({ db, providers: revoked });
+        const discovery = await request(app, owner.accessToken, `/v1/projects?connectionId=${connection.id}`);
+        expect(discovery.status).toBe(502);
+        expect((await one<Connection>(db, 'SELECT * FROM connections WHERE id=$1', [connection.id]))!.needs_reconnect).toBe(true);
+        await db.query('UPDATE connections SET needs_reconnect=false WHERE id=$1', [connection.id]);
+        const action = await request(app, owner.accessToken, `/v1/projects/${project.id}/deploy`, 'POST', { branch: 'main' }, { 'Idempotency-Key': 'revoked-credential' });
+        expect(action.status).toBe(502);
+        expect((await one<Connection>(db, 'SELECT * FROM connections WHERE id=$1', [connection.id]))!.needs_reconnect).toBe(true);
+        expect(providers.action).not.toHaveBeenCalled();
+    });
     it('uses one-time OAuth state and redirects without access tokens', async () => {
         const owner = await account(), exchange = vi.fn(async () => ({ access_token: 'oauth-token', team_id: 'team_1' }));
         const app = createApp({ db, providers, oauthExchange: exchange });
@@ -187,27 +269,30 @@ describe('monitoring and push delivery', () => {
     it('seeds baseline silently, deduplicates transitions, and suppresses historical backfills', async () => {
         const owner = await account(), { project, connection } = await seed(owner.id);
         await db.query('INSERT INTO devices(id,account_id,token,environment) VALUES($1,$2,$3,$4)', ['phone', owner.id, 'a'.repeat(64), 'sandbox']);
-        await saveObservations(db, project, connection, [build(project.id)]);
+        await observe(project.id, [build(project.id)]);
         expect((await db.query('SELECT id FROM events')).rows).toHaveLength(0);
         const finished = { ...build(project.id, 'failed'), finishedAt: new Date().toISOString() };
-        await saveObservations(db, project, connection, [finished]);
-        await saveObservations(db, project, connection, [finished]);
-        await saveObservations(db, project, connection, [{ ...build(project.id, 'success', 'old'), startedAt: '2020-01-01T00:00:00Z', finishedAt: '2020-01-01T01:00:00Z' }]);
+        await observe(project.id, [finished]);
+        await observe(project.id, [finished]);
+        await observe(project.id, [{ ...build(project.id, 'success', 'old'), startedAt: '2020-01-01T00:00:00Z', finishedAt: '2020-01-01T01:00:00Z' }]);
         expect((await db.query('SELECT id FROM events')).rows).toHaveLength(1);
         expect((await db.query('SELECT id FROM outbox')).rows).toHaveLength(1);
         const enqueue = vi.fn(async () => {});
         expect(await dispatchPushes(db, enqueue)).toBe(1);
         expect(enqueue.mock.calls).toHaveLength(1);
-        const schedule = await db.query<{ aligned: boolean }>("SELECT next_poll_at=date_trunc('minute',last_polled_at)+interval '1 minute' AS aligned FROM projects WHERE id=$1", [project.id]);
-        expect(schedule.rows[0]?.aligned).toBe(true);
+        const schedule = await one<{ next_poll_at: Date; last_polled_at: Date }>(db, 'SELECT next_poll_at,last_polled_at FROM projects WHERE id=$1', [project.id]);
+        expect(schedule!.next_poll_at.getTime()).toBe(Math.floor(schedule!.last_polled_at.getTime() / 60000) * 60000 + 60000);
     });
     it('rejects terminal state regression and respects preference filters', async () => {
-        const incoming = build(randomUUID(), 'running');
-        expect(acceptsObservation({ ...incoming, id: randomUUID(), status: 'success' }, incoming)).toBe(false);
+        const terminalOwner = await account(), terminalProject = await seed(terminalOwner.id);
+        await observe(terminalProject.project.id, [build(terminalProject.project.id, 'success')]);
+        await observe(terminalProject.project.id, [build(terminalProject.project.id, 'running')]);
+        const retained = await (await request(createApp({ db, providers }), terminalOwner.accessToken, '/v1/repositories')).json();
+        expect(retained.items[0].builds[0].status).toBe('success');
         const owner = await account(), { project, connection } = await seed(owner.id);
         await db.query('UPDATE accounts SET preferences=$2 WHERE id=$1', [owner.id, JSON.stringify({ success: false, failure: false, approval: false, started: false })]);
-        await saveObservations(db, project, connection, [build(project.id)]);
-        await saveObservations(db, project, connection, [build(project.id, 'failed')]);
+        await observe(project.id, [build(project.id)]);
+        await observe(project.id, [build(project.id, 'failed')]);
         expect((await db.query('SELECT id FROM events')).rows).toHaveLength(1);
         expect((await db.query('SELECT id FROM outbox')).rows).toHaveLength(0);
     });
@@ -221,9 +306,32 @@ describe('monitoring and push delivery', () => {
         await pollProject(db, { ...providers, builds: async () => { throw new ProviderError(401); } }, project.id);
         expect((await one<Connection>(db, 'SELECT * FROM connections WHERE id=$1', [connection.id]))!.needs_reconnect).toBe(true);
     });
+    it('does not restore obsolete backoff when an old poll fails after credential replacement', async () => {
+        const owner = await account(), { project, connection } = await seed(owner.id);
+        await db.query("UPDATE projects SET failure_count=5,next_poll_at=now()+interval '1 hour',last_error='Old provider failure' WHERE id=$1", [project.id]);
+        let release!: () => void, began!: () => void;
+        const pending = new Promise<void>(resolve => { release = resolve; });
+        const started = new Promise<void>(resolve => { began = resolve; });
+        const oldRequest = { ...providers, builds: async () => {
+            began();
+            await pending;
+            throw new ProviderError(401);
+        } };
+        const polling = pollProject(db, oldRequest, project.id);
+        await started;
+        const replacement = await request(createApp({ db, providers }), owner.accessToken, `/v1/connections/${connection.id}`, 'PUT', { token: 'fresh-provider-token' });
+        expect(replacement.status).toBe(200);
+        const reset = await one<{ next_poll_at: Date }>(db, 'SELECT next_poll_at FROM projects WHERE id=$1', [project.id]);
+        release();
+        await polling;
+        const after = await one<{ next_poll_at: Date; failure_count: number; last_error: string | null; lease_id: string | null; lease_until: Date | null }>(db, 'SELECT next_poll_at,failure_count,last_error,lease_id,lease_until FROM projects WHERE id=$1', [project.id]);
+        expect(after).toMatchObject({ failure_count: 0, last_error: null, lease_id: null, lease_until: null });
+        expect(after!.next_poll_at).toEqual(reset!.next_poll_at);
+        expect((await one<Connection>(db, 'SELECT * FROM connections WHERE id=$1', [connection.id]))!.needs_reconnect).toBe(false);
+    });
     it('build detail does not release a polling lease or advance project freshness', async () => {
         const owner = await account(), { project, connection } = await seed(owner.id);
-        await saveObservations(db, project, connection, [build(project.id)]);
+        await observe(project.id, [build(project.id)]);
         const stored = (await db.query<{ id: string }>('SELECT id FROM builds')).rows[0]!;
         const lease = randomUUID();
         await db.query("UPDATE projects SET lease_id=$2,lease_until=now()+interval '5 minutes',last_polled_at='2020-01-01' WHERE id=$1", [project.id, lease]);
@@ -245,11 +353,79 @@ describe('monitoring and push delivery', () => {
         expect((await db.query('SELECT id FROM devices')).rows).toHaveLength(0);
         expect((await one<{ delivered_at: Date }>(db, 'SELECT delivered_at FROM outbox WHERE id=$1', [pushId]))?.delivered_at).toBeTruthy();
     });
+    it('does not lease projects whose saved credentials already need reconnecting', async () => {
+        const owner = await account(), { project, connection } = await seed(owner.id);
+        await db.query('UPDATE connections SET needs_reconnect=true WHERE id=$1', [connection.id]);
+        await pollProject(db, providers, project.id);
+        expect(providers.builds).not.toHaveBeenCalled();
+        expect(await one(db, 'SELECT lease_id,lease_until FROM projects WHERE id=$1', [project.id])).toMatchObject({ lease_id: null, lease_until: null });
+    });
+    it('does not fetch or commit while another worker holds the lease', async () => {
+        const owner = await account(), { project } = await seed(owner.id);
+        const lease = randomUUID();
+        await db.query("UPDATE projects SET lease_id=$2,lease_until=now()+interval '5 minutes' WHERE id=$1", [project.id, lease]);
+        await pollProject(db, providers, project.id);
+        expect(providers.builds).not.toHaveBeenCalled();
+        expect((await db.query('SELECT id FROM builds WHERE project_id=$1', [project.id])).rows).toHaveLength(0);
+        expect((await one<{ lease_id: string }>(db, 'SELECT lease_id FROM projects WHERE id=$1', [project.id]))!.lease_id).toBe(lease);
+    });
+    it('does not commit observations after its lease is replaced during a provider call', async () => {
+        const owner = await account(), { project } = await seed(owner.id);
+        const replacementLease = randomUUID();
+        const slow = { ...providers, builds: async () => {
+            await db.query('UPDATE projects SET lease_id=$2 WHERE id=$1', [project.id, replacementLease]);
+            return [build(project.id)];
+        } };
+        await pollProject(db, slow, project.id);
+        expect((await db.query('SELECT id FROM builds WHERE project_id=$1', [project.id])).rows).toHaveLength(0);
+        expect(await one(db, 'SELECT lease_id,baseline_at FROM projects WHERE id=$1', [project.id])).toMatchObject({ lease_id: replacementLease, baseline_at: null });
+    });
+    it('does not commit observations after a project is unwatched during a provider call', async () => {
+        const owner = await account(), { project } = await seed(owner.id);
+        const unwatched = { ...providers, builds: async () => {
+            await db.query('UPDATE projects SET watched=false WHERE id=$1', [project.id]);
+            return [build(project.id)];
+        } };
+        await pollProject(db, unwatched, project.id);
+        expect((await db.query('SELECT id FROM builds WHERE project_id=$1', [project.id])).rows).toHaveLength(0);
+    });
+    it('publishes a newly committed build alert in the polling job', async () => {
+        const owner = await account(), { project } = await seed(owner.id);
+        await db.query('INSERT INTO devices(id,account_id,token,environment) VALUES($1,$2,$3,$4)', ['phone', owner.id, 'b'.repeat(64), 'sandbox']);
+        await observe(project.id, [build(project.id)]);
+        const published: string[] = [];
+        await runPollJob(db, { ...providers, builds: async () => [build(project.id, 'failed')] }, project.id, async (kind, id, key) => {
+            expect(kind).toBe('push');
+            expect(key.startsWith(`push:${id}:`)).toBe(true);
+            expect((await db.query('SELECT id FROM outbox WHERE id=$1', [id])).rows).toHaveLength(1);
+            published.push(id);
+        });
+        expect(published).toHaveLength(1);
+    });
+    it('refreshes a known active build after it leaves the recent provider window', async () => {
+        const owner = await account(), { project } = await seed(owner.id);
+        await observe(project.id, [build(project.id)]);
+        const detail = vi.fn(async () => ({ ...build(project.id, 'success'), finishedAt: new Date().toISOString() }));
+        await pollProject(db, { ...providers, detail }, project.id);
+        const response = await (await request(createApp({ db, providers }), owner.accessToken, '/v1/repositories')).json();
+        expect(response.items[0].builds[0].status).toBe('success');
+        expect(detail).toHaveBeenCalledTimes(1);
+    });
+    it('discards queued pushes for rotated tokens without contacting APNs', async () => {
+        const owner = await account(), pushId = randomUUID();
+        await db.query('INSERT INTO devices(id,account_id,token,environment) VALUES($1,$2,$3,$4)', ['phone', owner.id, 'new-token', 'sandbox']);
+        await db.query("INSERT INTO outbox(id,account_id,target_id,target_kind,token,environment,payload) VALUES($1,$2,'phone','device','old-token','sandbox','{}')", [pushId, owner.id]);
+        const send = vi.fn(async () => ({ status: 200 }));
+        await deliverPush(db, pushId, send);
+        expect(send).not.toHaveBeenCalled();
+        expect((await one<{ delivered_at: Date }>(db, 'SELECT delivered_at FROM outbox WHERE id=$1', [pushId]))!.delivered_at).toBeTruthy();
+        expect((await db.query('SELECT id FROM devices')).rows).toHaveLength(1);
+    });
     it('matches the ActivityKit contract with numeric Unix timestamps', async () => {
         const fixture = JSON.parse(await readFile(new URL('../../contracts/examples/live-activity.json', import.meta.url), 'utf8'));
         const payload = livePayload({ ...build(randomUUID()), id: randomUUID() }, 1720000000);
         expect(payload.aps['content-state']).toEqual({ status: 'running', branch: 'main', projectName: 'demo', updatedAt: 1720000000 });
-        expect(Object.keys(payload.aps['content-state']).sort()).toEqual(Object.keys(fixture['content-state'] ?? fixture.aps?.['content-state'] ?? fixture).sort());
+        expect(Object.keys(payload.aps['content-state']).sort()).toEqual(Object.keys(fixture.aps['content-state']).sort());
     });
 });
 describe('actions and widget scopes', () => {
@@ -263,13 +439,69 @@ describe('actions and widget scopes', () => {
         const conflict = await request(app, owner.accessToken, `/v1/projects/${project.id}/deploy`, 'POST', { branch: 'other' }, { 'Idempotency-Key': 'unique-key-1' });
         expect(conflict.status).toBe(409);
     });
-    it('only approves a currently pending authorized approval', async () => {
-        const owner = await account(), { project, connection } = await seed(owner.id);
-        await saveObservations(db, project, connection, [build(project.id, 'approval')]);
+    it.each(['blocked job', 'different job'] as const)('rejects approval for a %s', async violation => {
+        const owner = await account(), { project } = await seed(owner.id);
+        await observe(project.id, [build(project.id, 'approval')]);
         const stored = (await db.query<{ id: string }>('SELECT id FROM builds')).rows[0]!;
-        const app = createApp({ db, providers: { ...providers, detail: async () => ({ ...build(project.id, 'approval'), availableActions: ['approve'], jobs: [{ id: randomUUID(), name: 'deploy', status: 'queued', approvalRequestId: randomUUID() }] }) } });
-        const response = await request(app, owner.accessToken, `/v1/builds/${stored.id}/actions`, 'POST', { action: 'approve', approvalRequestId: randomUUID() }, { 'Idempotency-Key': 'approval-key-1' });
-        expect(response.status).toBe(409); expect(providers.action).not.toHaveBeenCalled();
+        const approvalRequestId = randomUUID();
+        const detail = async () => ({ ...build(project.id, 'approval'), availableActions: ['approve' as const],
+            jobs: [{ id: randomUUID(), name: 'deploy', status: violation === 'blocked job' ? 'queued' as const : 'approval' as const, approvalRequestId }] });
+        const app = createApp({ db, providers: { ...providers, detail } });
+        const response = await request(app, owner.accessToken, `/v1/builds/${stored.id}/actions`, 'POST',
+            { action: 'approve', approvalRequestId: violation === 'different job' ? randomUUID() : approvalRequestId }, { 'Idempotency-Key': 'approval-key-1' });
+        expect(response.status).toBe(409);
+        expect(providers.action).not.toHaveBeenCalled();
+    });
+    it('approves the requested currently pending job exactly once', async () => {
+        const owner = await account(), { project } = await seed(owner.id);
+        await observe(project.id, [build(project.id, 'approval')]);
+        const stored = (await db.query<{ id: string }>('SELECT id FROM builds')).rows[0]!;
+        const approvalRequestId = randomUUID();
+        const detail = async () => ({ ...build(project.id, 'approval'), availableActions: ['approve' as const],
+            jobs: [{ id: randomUUID(), name: 'deploy', status: 'approval' as const, approvalRequestId }] });
+        const app = createApp({ db, providers: { ...providers, detail } });
+        const send = () => request(app, owner.accessToken, `/v1/builds/${stored.id}/actions`, 'POST', { action: 'approve', approvalRequestId }, { 'Idempotency-Key': 'approval-positive' });
+        const first = await send(), second = await send();
+        expect(first.status).toBe(202);
+        expect(await second.json()).toEqual(await first.json());
+        expect(providers.action).toHaveBeenCalledTimes(1);
+        expect(providers.action).toHaveBeenCalledWith({ kind: 'approve', workflowId: 'workflow-1', approvalRequestId },
+            { id: project.id, remoteId: project.remote_id, name: project.name, metadata: project.metadata },
+            { provider: 'circleci', token: 'provider-secret', scopeId: null });
+    });
+    it('reuses an action outcome before revalidating a changed workflow', async () => {
+        const owner = await account(), { project } = await seed(owner.id);
+        await observe(project.id, [build(project.id)]);
+        const stored = (await db.query<{ id: string }>('SELECT id FROM builds')).rows[0]!;
+        const detail = vi.fn(async () => build(project.id));
+        const app = createApp({ db, providers: { ...providers, detail } });
+        const path = `/v1/builds/${stored.id}/actions`, headers = { 'Idempotency-Key': 'cancel-original' };
+        const first = await request(app, owner.accessToken, path, 'POST', { action: 'cancel' }, headers);
+        expect(first.status).toBe(202);
+        const original = await first.json();
+        detail.mockImplementation(async () => ({ ...build(project.id, 'canceled'), availableActions: ['retry'] }));
+        const repeated = await request(app, owner.accessToken, path, 'POST', { action: 'cancel' }, headers);
+        expect(repeated.status).toBe(200);
+        expect(await repeated.json()).toEqual(original);
+        expect(detail).toHaveBeenCalledTimes(1);
+        expect(providers.action).toHaveBeenCalledTimes(1);
+    });
+    it('requires a session on every private route regardless of its declaration position', async () => {
+        const app = createApp({ db, providers }), id = randomUUID();
+        const routes: [string, string][] = [
+            ['POST', '/v1/widgets/token'], ['DELETE', '/v1/account'], ['GET', '/v1/connections'], ['POST', '/v1/connections'],
+            ['PUT', `/v1/connections/${id}`], ['DELETE', `/v1/connections/${id}`], ['POST', '/v1/connections/vercel/oauth'],
+            ['GET', '/v1/projects'], ['PUT', `/v1/projects/${id}/watch`], ['GET', '/v1/repositories'], ['GET', `/v1/builds/${id}`],
+            ['POST', `/v1/builds/${id}/actions`], ['POST', `/v1/projects/${id}/deploy`], ['GET', `/v1/actions/${id}`],
+            ['GET', '/v1/activity'], ['GET', '/v1/preferences'], ['PUT', '/v1/preferences'], ['PUT', '/v1/devices'],
+            ['DELETE', '/v1/devices/phone'], ['PUT', '/v1/live-activities/one'], ['DELETE', '/v1/live-activities/one'],
+        ];
+        for (const [method, path] of routes) {
+            const response = await app.request(path, { method });
+            expect(response.status, `${method} ${path}`).toBe(401);
+            expect((await response.json()).error.code).toBe('unauthenticated');
+        }
+        expect((await app.request('/health')).status).toBe(200);
     });
     it('widget credentials are read-only, rotate, and revoke on device deletion', async () => {
         const owner = await account(), app = createApp({ db, providers });
@@ -292,9 +524,8 @@ describe('provider contracts', () => {
     it('preserves optional env pipeline parameter and never leaks tokens in URLs', async () => {
         const fetcher = vi.fn(async (_url: any, _init: any) => new Response('{}', { status: 200 }));
         const http = new HTTPProviders(fetcher as typeof fetch);
-        const project = { id: randomUUID(), remote_id: 'github/fntune/demo', metadata: { slug: 'gh/fntune/demo' } } as unknown as Project;
-        const connection = { provider: 'circleci' } as Connection;
-        await http.action('deploy', project, connection, 'super-secret', undefined, { branch: 'feature/test', environment: 'devnet' });
+        const project = { id: randomUUID(), name: 'demo', remoteId: 'github/fntune/demo', metadata: { slug: 'gh/fntune/demo' } };
+        await http.action({ kind: 'deploy', branch: 'feature/test', environment: 'devnet' }, project, { provider: 'circleci', token: 'super-secret' });
         const [url, init] = fetcher.mock.calls[0]!;
         expect(url).toBe('https://circleci.com/api/v2/project/gh/fntune/demo/pipeline');
         expect(JSON.parse(init.body)).toEqual({ branch: 'feature/test', parameters: { env: 'devnet' } });

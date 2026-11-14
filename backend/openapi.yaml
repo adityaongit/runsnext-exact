@@ -485,10 +485,16 @@
                       "items": {
                         "$ref": "#/components/schemas/Project"
                       }
+                    },
+                    "watchLimit": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "description": "Maximum watched projects per account, enforced by the watch endpoint."
                     }
                   },
                   "required": [
-                    "items"
+                    "items",
+                    "watchLimit"
                   ]
                 }
               }
