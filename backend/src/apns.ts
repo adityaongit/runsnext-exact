@@ -1,19 +1,28 @@
 import http2 from 'node:http2';
+import { createHash } from 'node:crypto';
 import { importPKCS8, SignJWT } from 'jose';
 import { required } from './environment.js';
-import type { Push, PushResult } from './types.js';
+import type { Push, PushEnvironment, PushResult } from './types.js';
 
-let jwt: { value: string; created: number } | undefined;
-async function token() {
-    if (jwt && Date.now() - jwt.created < 45 * 60000) return jwt.value;
-    const key = await importPKCS8(required('APNS_PRIVATE_KEY'), 'ES256');
-    const value = await new SignJWT({}).setProtectedHeader({ alg: 'ES256', kid: required('APNS_KEY_ID') })
-        .setIssuer(required('APPLE_TEAM_ID')).setIssuedAt().sign(key);
-    jwt = { value, created: Date.now() };
+const tokens: Partial<Record<PushEnvironment, { value: string; created: number; credential: string }>> = {};
+async function token(environment: PushEnvironment) {
+    const productionOverride = environment === 'production' &&
+        (process.env.APNS_PRODUCTION_KEY_ID !== undefined || process.env.APNS_PRODUCTION_PRIVATE_KEY !== undefined);
+    const prefix = productionOverride ? 'APNS_PRODUCTION' : 'APNS';
+    const keyId = required(`${prefix}_KEY_ID`);
+    const privateKey = required(`${prefix}_PRIVATE_KEY`);
+    const teamId = required('APPLE_TEAM_ID');
+    const credential = createHash('sha256').update(JSON.stringify([keyId, privateKey, teamId])).digest('hex');
+    const cached = tokens[environment];
+    if (cached?.credential === credential && Date.now() - cached.created < 45 * 60000) return cached.value;
+    const key = await importPKCS8(privateKey, 'ES256');
+    const value = await new SignJWT({}).setProtectedHeader({ alg: 'ES256', kid: keyId })
+        .setIssuer(teamId).setIssuedAt().sign(key);
+    tokens[environment] = { value, created: Date.now(), credential };
     return value;
 }
 export async function sendAPNs(push: Push): Promise<PushResult> {
-    const authorization = `bearer ${await token()}`;
+    const authorization = `bearer ${await token(push.environment)}`;
     const bundle = required('APNS_BUNDLE_ID');
     const host = push.environment === 'sandbox' ? 'api.sandbox.push.apple.com' : 'api.push.apple.com';
     return new Promise((resolve, reject) => {
