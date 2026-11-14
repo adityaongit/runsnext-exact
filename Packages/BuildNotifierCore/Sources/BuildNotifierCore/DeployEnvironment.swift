@@ -1,8 +1,5 @@
 import Foundation
 
-/// A non-production environment that CircleCI workflows deploy a branch to. The menubar
-/// shows a small badge for the branch currently live on each environment. Adding a new
-/// environment is a matter of adding a case and its deploy workflow names here.
 public enum DeployEnvironment: String, CaseIterable {
     case devnet
     case sigma

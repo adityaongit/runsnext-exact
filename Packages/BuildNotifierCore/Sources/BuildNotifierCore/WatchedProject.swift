@@ -1,7 +1,5 @@
 import Foundation
 
-// MARK: - Follow Mode
-
 public enum FollowMode: String, Codable, CaseIterable {
     case all = "all"
     case mine = "mine"
@@ -13,8 +11,6 @@ public enum FollowMode: String, Codable, CaseIterable {
         }
     }
 }
-
-// MARK: - Watched Project
 
 public struct WatchedProject: Codable, Identifiable, Equatable, Hashable {
     public let id: String  // "gh/org/repo" format

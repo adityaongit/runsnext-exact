@@ -18,6 +18,21 @@ npm run dev
 
 `openapi.yaml` is the API contract (JSON syntax, valid YAML 1.2). IDs are opaque, dates are ISO 8601, and error bodies are `{error:{code,message}}`. All normal API routes require an account bearer token. Apple login, refresh/logout, and the OAuth callback have their own credential checks. Native clients use HTTPS and do not require CORS.
 
+## Code map
+
+| Change | Owner |
+| --- | --- |
+| HTTP validation and authentication requirements | `src/app.ts`; every private route names its session or widget middleware |
+| Saved credentials, reconnect, project discovery, watching | `src/connections.ts` |
+| Provider request contracts and HTTP translation | `src/providers/contracts.ts`, `src/providers.ts` |
+| Idempotent commands and outcome reconciliation | `src/actions.ts` |
+| Account-scoped dashboard and activity reads | `src/repositories.ts`, `src/activity.ts` |
+| Poll leases, observations, and baseline rules | `src/monitor.ts` |
+| Notification payloads, outbox delivery, registrations | `src/notifications.ts`, `src/registrations.ts`; APNs transport in `src/apns.ts` |
+| Scheduled jobs and queue wire protocol | `src/jobs.ts`, `src/queue.ts`; platform entry points in `api/` |
+
+`src/migrations.ts` discovers the same ordered migrations for production and embedded test databases. `/v1/projects` reports `watchLimit` from the policy enforced by watch mutations. A provider authentication failure marks only the credential version used by that request, so a late failure cannot revoke a newer replacement.
+
 ## Account and credentials
 
 The iOS client generates a cryptographically random raw nonce, gives its SHA-256 hex digest to Sign in with Apple, and sends the raw nonce, identity token, and authorization code to `/v1/auth/apple`. The server checks Apple's JWKS, issuer, client ID, nonce, expiry, and token age. It also verifies the exchanged authorization-code identity belongs to the same Apple subject and nonce. Identity tokens are consumed once in the database, so a lost login response requires a new Apple authorization.

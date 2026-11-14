@@ -12,12 +12,12 @@ final class AppStore {
     let liveActivities: LiveActivityManager
     var isSignedIn = false
     var isStarting = true
-    var isRefreshing = false
     var repositories: [RepositorySummary] = []
     var activity: [ActivityEvent] = []
     var connections: [Connection] = []
     var projects: [ProjectSummary] = []
     var preferences = NotificationPreferences()
+    var watchLimit = WatchlistPolicy.defaultLimit
     var updatedAt: Date?
     var isOffline = false
     var errorMessage: String?
@@ -27,21 +27,30 @@ final class AppStore {
     var activityPath: [AppRoute] = []
     var settingsPath: [AppRoute] = []
     var isSettingUp = false
-    var isLoadingSettings = false
     var didLoadSettings = false
     var settingsError: String?
     var notificationPermission: NotificationPermission = .unknown
     var notificationRegistration: NotificationRegistrationState = .idle
-    private var didResolveSetup = false
-    private var setupAccountID: String?
-    private let setupProgress = SetupProgressStore()
-    private var isRegisteringDevice = false
     var pendingBuildID: String?
     var nextActivityCursor: String?
-    private let cache = CacheStore()
-    private let oauth = OAuthSession()
-    private var didStart = false
-    private var accountEpoch = UUID()
+    var isRefreshing: Bool { dashboardReload.isLoading }
+    var isLoadingSettings: Bool { workspaceReload.isLoading }
+
+    let dashboardReload = AsyncReload<DashboardUpdate>()
+    let workspaceReload = AsyncReload<WorkspaceUpdate>()
+    let activityReload = AsyncReload<ActivityResponse>()
+    let deviceRegistration = AsyncReload<EmptyResponse>()
+    let widgetRegistration = AsyncReload<WidgetToken>()
+    var installation = InstallationState()
+    var didResolveSetup = false
+    var setupAccountID: String?
+    let setupProgress = SetupProgressStore()
+    var cache: CacheStore?
+    let oauth = OAuthSession()
+    var didStart = false
+    var accountEpoch = UUID()
+    var activeSessionID: UUID?
+    var activation: Task<Void, Never>?
 
     init(configuration: AppConfiguration = .current, api: APIClient? = nil) {
         self.configuration = configuration
@@ -50,63 +59,55 @@ final class AppStore {
         liveActivities = LiveActivityManager(api: client, environment: configuration.pushEnvironment)
     }
 
+    func attach(to events: AppPlatformEvents) {
+        installation = events.installation
+        events.onEvent = { [weak self] event in
+            guard let self else { return }
+            switch event {
+            case .pushTokenChanged:
+                self.deviceRegistration.invalidate()
+                Task { await self.registerDeviceIfAvailable() }
+            case .pushRegistrationFailed(let error):
+                self.notificationRegistration = .failed(error.localizedDescription)
+            case .buildOpened(let id):
+                self.installation.pendingBuildID = nil
+                self.route(buildID: id)
+            case .buildsChanged:
+                Task { await self.refresh() }
+            }
+        }
+    }
+
     func start() async {
         guard !didStart else { return }
         didStart = true
+        await api.setSessionInvalidationHandler { [weak self] rejectedSessionID in
+            guard let self, self.activeSessionID == rejectedSessionID else { return }
+            self.clearLocalAccount()
+        }
+        pendingBuildID = installation.consumePendingBuild() ?? pendingBuildID
         defer { isStarting = false }
         #if DEBUG
         if configuration.isDemo {
-            isSignedIn = true
-            repositories = DemoData.repositories
-            activity = DemoData.activity
-            projects = DemoData.projects
-            connections = DemoData.connections
-            updatedAt = .now
-            didLoadSettings = true
-            notificationPermission = .authorized
-            notificationRegistration = .registered
-            let arguments = ProcessInfo.processInfo.arguments
-            if let index = arguments.firstIndex(of: "--screenshot-screen"),
-               arguments.indices.contains(index + 1) {
-                // Keep the preview awake only for an explicitly requested screenshot session.
-                UIApplication.shared.isIdleTimerDisabled = true
-                switch arguments[index + 1] {
-                case "activity": selectedTab = 1
-                case "settings": selectedTab = 2
-                case "onboarding": isSettingUp = true
-                case "project-detail": dashboardPath = [.project("circleci:api")]
-                case "build-detail": dashboardPath = [.build("circleci:demo-approval")]
-                default: break
-                }
-            }
+            installDemoFixtures()
             return
         }
         #endif
         do {
             isSignedIn = try await api.restore()
             if isSignedIn {
-                if let saved = cache.read(CachedDashboard.self, key: "dashboard") {
-                    repositories = saved.repositories.items
-                    updatedAt = saved.repositories.updatedAt
-                    activity = saved.activity
-                    isOffline = true
-                }
-                if let workspace = cache.read(CachedWorkspace.self, key: "workspace") {
-                    projects = workspace.projects
-                    connections = workspace.connections
-                }
-                await refresh()
-                await loadSettings()
-                await refreshNotificationStatus()
-                await registerDeviceIfAvailable()
-                await registerWidget()
-                liveActivities.resume()
-                openPendingBuild()
+                await prepareAccountCache()
+                restoreCachedWorkspace()
+                await activateAccount()
             } else {
-                cache.clear()
                 SharedSnapshots.clear()
             }
         } catch { report(error) }
+    }
+
+    func becameActive() async {
+        guard didStart, !isStarting, isSignedIn, !configuration.isDemo else { return }
+        await activateAccount()
     }
 
     func signIn(_ result: Result<ASAuthorization, Error>, nonce: AppleSignInNonce?) async {
@@ -121,201 +122,37 @@ final class AppStore {
                 throw APIError(code: "apple_sign_in", message: "Apple did not return a valid sign-in response. Please try again.", status: 0)
             }
             try await api.signIn(identityToken: identity, nonce: nonce.raw, authorizationCode: code)
-            cache.clear()
-            SharedSnapshots.clear()
+            clearLocalAccount()
             isStarting = true
             defer { isStarting = false }
             isSignedIn = true
-            await refresh()
-            await loadSettings()
-            await refreshNotificationStatus()
-            await registerDeviceIfAvailable()
-            await registerWidget()
-            liveActivities.resume()
-            openPendingBuild()
+            await prepareAccountCache()
+            await activateAccount()
         } catch let error as ASAuthorizationError where error.code == .canceled {
             return
         } catch { report(error) }
     }
 
-    func refresh() async {
-        guard isSignedIn, !isRefreshing, !configuration.isDemo else { return }
-        isRefreshing = true
+    func activateAccount() async {
+        if let activation { await activation.value; return }
         let epoch = accountEpoch
-        defer { isRefreshing = false }
-        do {
-            let response: RepositoriesResponse = try await api.get("/v1/repositories")
-            guard isSignedIn, epoch == accountEpoch else { return }
-            repositories = response.items
-            updatedAt = response.updatedAt
-            isOffline = false
-            await liveActivities.update(builds: repositories.flatMap(\.builds))
-            guard isSignedIn, epoch == accountEpoch else { return }
-            publishSnapshot()
-            cache.save(CachedDashboard(repositories: response, activity: activity), key: "dashboard")
-        } catch {
-            guard isSignedIn, epoch == accountEpoch else { return }
-            isOffline = true
-            report(error)
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.refresh()
+            guard self.isCurrentAccount(epoch) else { return }
+            await self.loadSettings()
+            guard self.isCurrentAccount(epoch) else { return }
+            await self.refreshNotificationStatus()
+            await self.registerDeviceIfAvailable()
+            guard self.isCurrentAccount(epoch) else { return }
+            if WidgetCredentialStore.read() == nil { await self.registerWidget() }
+            guard self.isCurrentAccount(epoch) else { return }
+            self.liveActivities.resume()
+            self.openPendingBuild()
         }
-        do {
-            let response: ActivityResponse = try await api.get("/v1/activity")
-            guard isSignedIn, epoch == accountEpoch else { return }
-            activity = response.items
-            nextActivityCursor = response.nextCursor
-            if let updatedAt {
-                cache.save(CachedDashboard(repositories: .init(items: repositories, updatedAt: updatedAt), activity: activity), key: "dashboard")
-            }
-        } catch { if epoch == accountEpoch { report(error) } }
-    }
-
-    func loadMoreActivity() async {
-        guard let cursor = nextActivityCursor else { return }
-        let epoch = accountEpoch
-        do {
-            let response: ActivityResponse = try await api.get("/v1/activity?cursor=\(APIClient.component(cursor))")
-            guard isSignedIn, epoch == accountEpoch else { return }
-            let known = Set(activity.map(\.id))
-            activity += response.items.filter { !known.contains($0.id) }
-            nextActivityCursor = response.nextCursor
-        } catch { if epoch == accountEpoch { report(error) } }
-    }
-
-    func loadSettings() async {
-        guard !configuration.isDemo, isSignedIn, !isLoadingSettings else { return }
-        isLoadingSettings = true
-        settingsError = nil
-        defer { isLoadingSettings = false }
-        let epoch = accountEpoch
-        do {
-            let response: ItemList<Connection> = try await api.get("/v1/connections")
-            guard isSignedIn, epoch == accountEpoch else { return }
-            connections = response.items
-            let savedPreferences: NotificationPreferences = try await api.get("/v1/preferences")
-            guard isSignedIn, epoch == accountEpoch else { return }
-            preferences = savedPreferences
-            var discovered: [ProjectSummary] = []
-            for connection in connections {
-                let response: ItemList<ProjectSummary> = try await api.get("/v1/projects?connectionId=\(APIClient.component(connection.id))")
-                discovered += response.items
-            }
-            guard isSignedIn, epoch == accountEpoch else { return }
-            projects = discovered
-            cache.save(CachedWorkspace(projects: projects, connections: connections), key: "workspace")
-            didLoadSettings = true
-            if !didResolveSetup {
-                setupAccountID = await api.currentAccountID()
-                guard isSignedIn, epoch == accountEpoch else { return }
-                let progress = setupProgress.resolve(
-                    accountID: setupAccountID,
-                    hasConnections: !connections.isEmpty,
-                    hasWatchedProjects: projects.contains(where: \.isWatched)
-                )
-                isSettingUp = progress == .inProgress
-                didResolveSetup = true
-            }
-        } catch {
-            if epoch == accountEpoch {
-                settingsError = error.localizedDescription
-                if (error as? APIError)?.requiresSignIn == true { report(error) }
-            }
-        }
-    }
-
-    func connect(provider: Provider, token: String) async throws {
-        try requireLiveAccount()
-        let _: Connection = try await api.mutate("/v1/connections", body: ["provider": provider.rawValue, "token": token.trimmingCharacters(in: .whitespacesAndNewlines)])
-        await loadSettings()
-    }
-
-    func replaceCredential(for connection: Connection, token: String) async throws {
-        try requireLiveAccount()
-        let replacement: Connection = try await api.mutate(
-            "/v1/connections/\(APIClient.component(connection.id))",
-            method: "PUT",
-            body: ["token": token.trimmingCharacters(in: .whitespacesAndNewlines)]
-        )
-        if let index = connections.firstIndex(where: { $0.id == replacement.id }) { connections[index] = replacement }
-        await loadSettings()
-    }
-
-    func connectVercel() async throws {
-        try requireLiveAccount()
-        let response: OAuthResponse = try await api.mutate("/v1/connections/vercel/oauth")
-        try await oauth.connect(url: response.url)
-        await loadSettings()
-    }
-
-    func disconnect(_ connection: Connection) async {
-        do {
-            try requireLiveAccount()
-            let _: EmptyResponse = try await api.mutate("/v1/connections/\(APIClient.component(connection.id))", method: "DELETE")
-            cache.clear()
-            SharedSnapshots.clear()
-            await loadSettings()
-            await refresh()
-        } catch { report(error) }
-    }
-
-    func setWatched(_ project: ProjectSummary, watched: Bool) async {
-        do {
-            try requireLiveAccount()
-            let _: EmptyResponse = try await api.mutate("/v1/projects/\(APIClient.component(project.id))/watch", method: "PUT", body: ["isWatched": watched])
-            if let index = projects.firstIndex(where: { $0.id == project.id }) { projects[index].isWatched = watched }
-            cache.save(CachedWorkspace(projects: projects, connections: connections), key: "workspace")
-            await refresh()
-        } catch { report(error) }
-    }
-
-    func savePreferences(_ value: NotificationPreferences) async {
-        do {
-            try requireLiveAccount()
-            let _: EmptyResponse = try await api.mutate("/v1/preferences", method: "PUT", body: ["success": value.success, "failure": value.failure, "approval": value.approval, "started": value.started])
-            preferences = value
-        } catch { report(error) }
-    }
-
-    func detail(_ id: String) async throws -> (BuildDetail, Bool) {
-        #if DEBUG
-        if configuration.isDemo, let detail = DemoData.detail(id) { return (detail, false) }
-        #endif
-        let epoch = accountEpoch
-        let key = CacheStore.detailKey(id)
-        do {
-            let detail: BuildDetail = try await api.get("/v1/builds/\(APIClient.component(id))")
-            guard isSignedIn, epoch == accountEpoch else { throw CancellationError() }
-            cache.save(detail, key: key)
-            return (detail, false)
-        } catch {
-            guard isSignedIn, epoch == accountEpoch else { throw CancellationError() }
-            if (error as? APIError)?.requiresSignIn == true { report(error); throw error }
-            // Permission loss and removed projects must not resurrect cached protected details.
-            if let apiError = error as? APIError, apiError.status == 403 || apiError.status == 404 { throw error }
-            if let cached = cache.read(BuildDetail.self, key: key) { return (cached, true) }
-            throw error
-        }
-    }
-
-    func perform(_ action: String, buildID: String, approvalRequestID: String?, key: String) async throws -> ActionResponse {
-        try requireLiveAccount()
-        var body: [String: Any] = ["action": action]
-        if let approvalRequestID { body["approvalRequestId"] = approvalRequestID }
-        let response: ActionResponse = try await api.mutate("/v1/builds/\(APIClient.component(buildID))/actions", body: body, idempotencyKey: key)
-        try checkActionResponse(response)
-        notice = "Request received. Build status will update after the provider confirms it."
-        await refresh()
-        return response
-    }
-
-    func deploy(project: ProjectSummary, branch: String, environment: String, key: String) async throws -> ActionResponse {
-        try requireLiveAccount()
-        var body: [String: Any] = ["branch": branch.trimmingCharacters(in: .whitespacesAndNewlines)]
-        if !environment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { body["environment"] = environment.trimmingCharacters(in: .whitespacesAndNewlines) }
-        let response: ActionResponse = try await api.mutate("/v1/projects/\(APIClient.component(project.id))/deploy", body: body, idempotencyKey: key)
-        try checkActionResponse(response)
-        notice = "Deployment requested. Open the new build when it appears to follow it with a Live Activity."
-        await refresh()
-        return response
+        activation = task
+        await task.value
+        if epoch == accountEpoch { activation = nil }
     }
 
     func completeSetup() {
@@ -323,63 +160,10 @@ final class AppStore {
         if !configuration.isDemo { setupProgress.complete(accountID: setupAccountID) }
     }
 
-    func refreshNotificationStatus() async {
-        guard !configuration.isDemo else { return }
-        let settings = await UNUserNotificationCenter.current().notificationSettings()
-        switch settings.authorizationStatus {
-        case .notDetermined: notificationPermission = .notDetermined
-        case .denied: notificationPermission = .denied
-        case .authorized: notificationPermission = .authorized
-        case .provisional: notificationPermission = .provisional
-        case .ephemeral: notificationPermission = .ephemeral
-        @unknown default: notificationPermission = .unknown
-        }
-    }
-
-    func requestNotifications() async {
-        guard !configuration.isDemo else { return }
-        do {
-            let granted = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound])
-            await refreshNotificationStatus()
-            if granted { await retryNotificationRegistration() }
-        } catch { notificationRegistration = .failed(error.localizedDescription) }
-    }
-
-    func retryNotificationRegistration() async {
-        guard !configuration.isDemo else { return }
-        notificationRegistration = .registering
-        UIApplication.shared.registerForRemoteNotifications()
-        if UserDefaults.standard.string(forKey: "apnsToken") != nil {
-            await registerDeviceIfAvailable()
-        }
-    }
-
-    func notificationRegistrationFailed(_ error: Error) {
-        notificationRegistration = .failed(error.localizedDescription)
-    }
-
-    func registerDeviceIfAvailable() async {
-        guard isSignedIn, !configuration.isDemo, !isRegisteringDevice else { return }
-        guard let token = UserDefaults.standard.string(forKey: "apnsToken") else { return }
-        let epoch = accountEpoch
-        isRegisteringDevice = true
-        if notificationRegistration != .registered { notificationRegistration = .registering }
-        defer { isRegisteringDevice = false }
-        do {
-            let _: EmptyResponse = try await api.mutate("/v1/devices", method: "PUT", body: ["deviceId": Self.deviceID, "token": token, "environment": configuration.pushEnvironment])
-            guard isSignedIn, epoch == accountEpoch else { return }
-            notificationRegistration = .registered
-        } catch {
-            guard isSignedIn, epoch == accountEpoch else { return }
-            notificationRegistration = .failed(error.localizedDescription)
-            if (error as? APIError)?.requiresSignIn == true { report(error) }
-        }
-    }
-
     func signOut() async {
         do {
             if !configuration.isDemo {
-                let _: EmptyResponse = try await api.mutate("/v1/devices/\(Self.deviceID)", method: "DELETE")
+                let _: EmptyResponse = try await api.mutate("/v1/devices/\(installation.deviceID)", method: "DELETE")
                 await liveActivities.stopAll()
                 try await api.logout()
             }
@@ -405,32 +189,27 @@ final class AppStore {
     func report(_ error: Error) {
         if error is CancellationError { return }
         errorMessage = error.localizedDescription
-        if (error as? APIError)?.requiresSignIn == true {
-            clearLocalAccount()
-        }
+        if (error as? APIError)?.requiresSignIn == true { clearLocalAccount() }
     }
 
-    func registerWidget() async {
-        guard isSignedIn, !configuration.isDemo, let origin = configuration.baseURL else { return }
-        struct TokenResponse: Decodable { let token: String }
-        let epoch = accountEpoch
-        do {
-            let response: TokenResponse = try await api.mutate("/v1/widgets/token", body: ["deviceId": Self.deviceID])
-            guard isSignedIn, epoch == accountEpoch else { return }
-            try WidgetCredentialStore.save(.init(token: response.token, apiOrigin: origin))
-            publishSnapshot()
-            WidgetCenter.shared.reloadAllTimelines()
-        } catch { if epoch == accountEpoch { report(error) } }
-    }
-
-    private func clearLocalAccount() {
+    func clearLocalAccount() {
         accountEpoch = UUID()
+        activeSessionID = nil
+        activation?.cancel()
+        activation = nil
+        dashboardReload.invalidate()
+        workspaceReload.invalidate()
+        activityReload.invalidate()
+        deviceRegistration.invalidate()
+        widgetRegistration.invalidate()
+        liveActivities.terminateAccountResources()
         isSignedIn = false
         repositories = []
         activity = []
         projects = []
         connections = []
         preferences = .init()
+        watchLimit = WatchlistPolicy.defaultLimit
         dashboardPath = []
         activityPath = []
         settingsPath = []
@@ -441,51 +220,55 @@ final class AppStore {
         settingsError = nil
         notificationRegistration = .idle
         updatedAt = nil
-        cache.clear()
+        nextActivityCursor = nil
+        isOffline = false
+        cache?.clear()
+        cache = nil
         WidgetCredentialStore.clear()
         SharedSnapshots.clear()
         WidgetCenter.shared.reloadAllTimelines()
     }
 
-    private func checkActionResponse(_ response: ActionResponse) throws {
-        if response.status == "uncertain" {
-            throw APIError(code: "action_uncertain", message: "The provider has not confirmed this request. Refresh build status before retrying. Retry uses the original request ID.", status: 202)
-        }
-        if response.status == "failed" {
-            throw APIError(code: "action_failed", message: "The provider rejected this request. Check the project permissions, branch, and environment before trying a new request.", status: 422)
-        }
-    }
-
-    private func requireLiveAccount() throws {
+    func requireLiveAccount() throws {
         if configuration.isDemo {
             throw APIError(code: "demo", message: "This is a preview. Sign in to a configured server to connect accounts or change builds.", status: 0)
         }
+        guard isSignedIn else {
+            throw APIError(code: "unauthenticated", message: "Sign in again to continue.", status: 401)
+        }
     }
 
-    private func openPendingBuild() {
+    func openPendingBuild() {
         guard isSignedIn, let id = pendingBuildID else { return }
         selectedTab = 0
         dashboardPath = [.build(id)]
         pendingBuildID = nil
     }
 
-    private func publishSnapshot() {
-        let builds = repositories.flatMap { repository in
-            repository.builds.map { WidgetBuild(id: $0.id, repositoryID: repository.id, projectName: $0.projectName, branch: $0.branch, status: $0.status) }
+    func prepareAccountCache() async {
+        let epoch = accountEpoch
+        let session = await api.currentSession()
+        guard isCurrentAccount(epoch) else { return }
+        activeSessionID = session?.id
+        setupAccountID = session?.accountID
+        CacheStore.migrateLegacyCache()
+        cache = session?.accountID.map { CacheStore(accountID: $0) }
+    }
+
+    func restoreCachedWorkspace() {
+        if let saved = cache?.read(CachedDashboard.self, key: "dashboard") {
+            repositories = saved.repositories.items
+            updatedAt = saved.repositories.updatedAt
+            activity = saved.activity
+            isOffline = true
         }
-        SharedSnapshots.save(WidgetSnapshot(updatedAt: updatedAt ?? .now, builds: builds, credentialFingerprint: WidgetCredentialStore.read()?.fingerprint))
-        WidgetCenter.shared.reloadAllTimelines()
+        if let workspace = cache?.read(CachedWorkspace.self, key: "workspace") {
+            projects = workspace.projects
+            connections = workspace.connections
+            watchLimit = workspace.watchLimit
+        }
     }
 
-    private static var deviceID: String {
-        if let existing = UserDefaults.standard.string(forKey: "deviceID") { return existing }
-        let id = UUID().uuidString
-        UserDefaults.standard.set(id, forKey: "deviceID")
-        return id
-    }
-}
+    func isCurrentAccount(_ epoch: UUID) -> Bool { isSignedIn && epoch == accountEpoch }
 
-private struct CachedWorkspace: Codable {
-    let projects: [ProjectSummary]
-    let connections: [Connection]
 }

@@ -55,7 +55,10 @@ final class SetupProgressTests: XCTestCase {
             return .init(accessToken: "header.\(payload).signature", refreshToken: UUID().uuidString)
         }
         XCTAssertEqual(try token(id).accountIDForLocalPreferences, id)
-        XCTAssertEqual(try token(id).accountIDForLocalPreferences, try token(id).accountIDForLocalPreferences)
+        let first = try token(id)
+        let rotated = try token(id)
+        XCTAssertNotEqual(first.accessToken, rotated.accessToken)
+        XCTAssertEqual(first.accountIDForLocalPreferences, rotated.accountIDForLocalPreferences)
         XCTAssertNil(try token(12).accountIDForLocalPreferences)
         XCTAssertNil(try token("").accountIDForLocalPreferences)
         XCTAssertNil(SessionTokens(accessToken: "malformed", refreshToken: "").accountIDForLocalPreferences)

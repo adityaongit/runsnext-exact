@@ -1,12 +1,8 @@
 import { neonConfig, Pool } from '@neondatabase/serverless';
 import ws from 'ws';
 
-export interface Query {
-    query<T = Record<string, unknown>>(sql: string, values?: unknown[]): Promise<{ rows: T[] }>;
-}
-export interface Database extends Query {
-    transaction<T>(body: (tx: Query) => Promise<T>): Promise<T>;
-}
+import type { Database } from './storage.js';
+
 let pool: Pool | undefined;
 export function database(): Database {
     if (!pool) {
@@ -30,7 +26,4 @@ export function database(): Database {
             } finally { client.release(); }
         },
     };
-}
-export async function one<T>(db: Query, sql: string, values: unknown[] = []): Promise<T | undefined> {
-    return (await db.query<T>(sql, values)).rows[0];
 }

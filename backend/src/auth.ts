@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { createRemoteJWKSet, importPKCS8, jwtVerify, SignJWT } from 'jose';
-import type { Database, Query } from './db.js';
-import { one } from './db.js';
-import { decrypt, encrypt, hash, opaqueToken, required } from './crypto.js';
+import { createRemoteJWKSet, importPKCS8, jwtVerify, SignJWT, type JWTPayload } from 'jose';
+import type { Database, Query } from './storage.js';
+import { one } from './storage.js';
+import { decrypt, encrypt, hash, opaqueToken } from './crypto.js';
+import { required } from './environment.js';
 import { ApiError } from './types.js';
 
 const appleKeys = createRemoteJWKSet(new URL('https://appleid.apple.com/auth/keys'));
@@ -72,13 +73,17 @@ export async function refresh(db: Database, token: string) {
     });
 }
 export async function authenticate(db: Database, token: string) {
+    const key = signingKey();
+    let payload: JWTPayload;
     try {
-        const { payload } = await jwtVerify(token, signingKey(), { issuer, audience: 'build-notifier-ios', algorithms: ['HS256'] });
-        const session = await one<{ account_id: string }>(db,
-            'SELECT account_id FROM sessions WHERE id=$1 AND account_id=$2 AND revoked_at IS NULL AND expires_at>now()', [payload.sid, payload.sub]);
-        if (session) return session.account_id;
-    } catch { /* Return one consistent auth error without leaking token internals. */ }
-    throw new ApiError(401, 'session_expired', 'Please sign in again.');
+        ({ payload } = await jwtVerify(token, key, { issuer, audience: 'build-notifier-ios', algorithms: ['HS256'] }));
+    } catch {
+        throw new ApiError(401, 'session_expired', 'Please sign in again.');
+    }
+    const session = await one<{ account_id: string }>(db,
+        'SELECT account_id FROM sessions WHERE id=$1 AND account_id=$2 AND revoked_at IS NULL AND expires_at>now()', [payload.sid, payload.sub]);
+    if (!session) throw new ApiError(401, 'session_expired', 'Please sign in again.');
+    return session.account_id;
 }
 export async function deleteAccount(db: Database, accountId: string, revoke = revokeAppleToken) {
     const account = await one<{ apple_refresh_token: string | null }>(db, 'SELECT apple_refresh_token FROM accounts WHERE id=$1', [accountId]);

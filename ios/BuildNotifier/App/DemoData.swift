@@ -1,5 +1,6 @@
 #if DEBUG
 import Foundation
+import UIKit
 
 enum DemoData {
     private static let now = Date()
@@ -32,10 +33,7 @@ enum DemoData {
 
     static func detail(_ id: String) -> BuildDetail? {
         guard let build = repositories.flatMap(\.builds).first(where: { $0.id == id }) else { return nil }
-        return BuildDetail(id: build.id, projectId: build.projectId, provider: build.provider, projectName: build.projectName,
-                           branch: build.branch, status: build.status, commit: build.commit, author: build.author,
-                           startedAt: build.startedAt, finishedAt: build.finishedAt, updatedAt: build.updatedAt, url: build.url,
-                           environment: build.environment, jobs: [
+        return BuildDetail(summary: build, jobs: [
                             .init(id: "install", name: "Install dependencies", status: "success", approvalRequestId: nil),
                             .init(id: "test", name: "Run tests", status: "success", approvalRequestId: nil),
                             .init(id: "deploy", name: "Deploy to production", status: build.status, approvalRequestId: build.status == "approval" ? "approval-demo" : nil)
@@ -46,6 +44,33 @@ enum DemoData {
               commit: "a4c19e87b302", author: "Alex", startedAt: now.addingTimeInterval(-age),
               finishedAt: status == "success" || status == "failed" ? now.addingTimeInterval(-age + 92) : nil,
               updatedAt: now.addingTimeInterval(-max(age - 92, 15)), url: nil, environment: "production")
+    }
+}
+#endif
+
+#if DEBUG
+extension AppStore {
+    func installDemoFixtures() {
+        isSignedIn = true
+        isStarting = false
+        repositories = DemoData.repositories
+        activity = DemoData.activity
+        projects = DemoData.projects
+        connections = DemoData.connections
+        updatedAt = .now
+        didLoadSettings = true
+        notificationPermission = .authorized
+        notificationRegistration = .registered
+        guard let screen = configuration.screenshotScreen else { return }
+        UIApplication.shared.isIdleTimerDisabled = true
+        switch screen {
+        case "activity": selectedTab = 1
+        case "settings": selectedTab = 2
+        case "onboarding": isSettingUp = true
+        case "project-detail": dashboardPath = [.project("circleci:api")]
+        case "build-detail": dashboardPath = [.build("circleci:demo-approval")]
+        default: break
+        }
     }
 }
 #endif

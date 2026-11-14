@@ -116,6 +116,8 @@ To run on your own device, follow [Install on iPhone](docs/iphone-install.md). F
 
 The repository contains the iPhone app, its widget extension, and the service that powers monitoring. Shared Swift models and grouping logic come from Build Notifier for macOS.
 
+See the [architecture and ownership map](docs/architecture.md) for where to make a change, and the [refactor decision log](docs/untangle-decisions.md) for the structural decisions and verification evidence.
+
 <details>
 <summary><strong>Architecture and repository map</strong></summary>
 

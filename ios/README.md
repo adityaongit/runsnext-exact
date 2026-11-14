@@ -41,7 +41,7 @@ xcodebuild -project ios/BuildNotifier.xcodeproj -scheme BuildNotifier \
   -destination 'platform=iOS Simulator,name=iPhone 17' test
 ```
 
-The XCTest target uses the same client tests, plus ActivityKit decoding against `contracts/examples`. Tests cover real DTO decoding, fractional and whole ISO timestamps, approval request IDs, safe links, unknown statuses, concurrent token refresh, session expiration, idempotency keys, and network failures without action replay.
+The XCTest and host targets test the same portable production sources, including Live Activity content decoding against `contracts/examples`. Tests cover real DTO decoding, fractional and whole ISO timestamps, approval request IDs, safe links, unknown statuses, concurrent token refresh, session expiration, idempotency keys, account-bound caches, and obsolete reload results. See the [ownership map](../docs/architecture.md) before changing a feature boundary.
 
 For a local UI preview, add `--demo` to the Debug scheme's launch arguments. This loads illustrative fixture builds; it is compiled out of Release, does not create an account, and refuses provider mutations. Live Activities require a real running build and account.
 
