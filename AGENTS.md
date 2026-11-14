@@ -2,11 +2,16 @@
 
 ## Structure
 
-- `ios/BuildNotifier/`: SwiftUI iPhone application.
-- `ios/BuildNotifierWidgets/` and `ios/Shared/`: WidgetKit, ActivityKit, and shared extension code.
+- `ios/BuildNotifier/App/`: composition, account lifecycle, navigation, and Debug fixtures.
+- `ios/BuildNotifier/Features/<Feature>/Domain/` and `UI/`: feature policies and SwiftUI screens/components. Keep reused components with their feature, rather than inside their first screen.
+- `ios/BuildNotifier/Services/Portable/`: host-testable transport, session storage, cache, and asynchronous loading. `Services/Platform/` adapts Apple platform services.
+- `ios/BuildNotifier/UI/`: small components shared across unrelated features.
+- `ios/BuildNotifierWidgets/`: widget rendering and fetching.
+- `ios/Shared/Contracts/`: Foundation wire types, dates, deep links, and widget projections compiled into app, extension, and host tests. `Shared/Presentation/` renders shared status; `Shared/Platform/` adapts ActivityKit and shared persistence.
 - `Packages/BuildNotifierCore/`: portable Swift models and repository grouping, imported from the macOS app.
 - `backend/`: TypeScript Hono API, PostgreSQL, scheduled polling, queues, and APNs.
 - `contracts/examples/`: wire-format fixtures shared by backend and iOS tests.
+- `docs/architecture.md`: ownership and dependency map; `docs/untangle-decisions.md`: structural decisions and verification evidence.
 
 ## Working rules
 
@@ -16,6 +21,9 @@
 - Keep provider secrets on the server, account sessions in Keychain, and logs free of credentials.
 - All backend records and action requests must be scoped to the authenticated account. Do not retry ambiguous provider mutations automatically.
 - Preserve JSON contract compatibility when changing routes or Swift transport types. Update shared examples and tests together.
+- Route authentication is explicit: public, session, and widget groups must retain their credential scope when handlers move.
+- Provider credentials and saved-token reconnect policy belong to the connection boundary. Action idempotency and reconciliation belong to the action boundary. Queue adapters own topics, payload validation, and delivery retries.
+- After a mutation, invalidate the affected resource before awaiting a fresh load. Ordinary readers may share an in-flight load; account transitions invalidate all account work and caches.
 - Do not commit `.env` files, Apple keys, local signing settings, generated builds, or dependency directories.
 
 ## Verification
