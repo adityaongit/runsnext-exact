@@ -1,6 +1,6 @@
 # iPhone beta and release
 
-The iPhone app targets iOS 26 and later. It uses its own Build Notifier account and server-side connections; it does not read credentials or preferences from the Mac app. The first release is a free TestFlight beta with a default limit of ten watched projects per account.
+The iPhone app targets iOS 26 and later. It uses its own Build Notifier account and server-side connections; it does not read credentials or preferences from the Mac app. The first release is a free TestFlight beta with a default limit of ten watched projects per account. See [TestFlight updates](testflight.md) for internal tester setup and the local archive/upload helper; access is by internal invitation, not a public beta link.
 
 ## Local development
 
@@ -55,7 +55,7 @@ Provider polling, APNs, WidgetKit, and ActivityKit are subject to platform limit
 ## TestFlight to public release
 
 1. Validate the matrix above against staging, then production with dedicated test projects.
-2. Archive a Release build with production configuration and upload it through Xcode Organizer.
+2. Archive a Release build with production configuration and upload it through [the TestFlight helper](testflight.md#upload-an-update) or Xcode Organizer. The helper marks uploads for internal testing only; external or public release needs a separate upload with the appropriate export settings.
 3. Add TestFlight review instructions, a contact, and a usable review path. External testers require Apple's beta review.
 4. Inspect polling lag, duplicate transitions, rejected provider actions, refresh failures, and APNs responses during the beta.
 5. Before public submission, publish support/privacy pages, complete App Store privacy disclosures from actual data handling, capture device screenshots, and verify account deletion again.

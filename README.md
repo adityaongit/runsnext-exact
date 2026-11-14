@@ -97,7 +97,7 @@ The backend monitors projects while the app is closed and sends updates through 
 
 **This is a developer preview in a private repository.** The fntune backend is deployed, with Apple sign-in and Sandbox APNs configured. Physical-iPhone testing verified Apple sign-in, device registration, and real CircleCI builds. A live CircleCI build-start alert passed through the deployed queue and was accepted by APNs about 75 seconds after the build started during that test. APNs acceptance does not confirm that a banner appeared on the phone.
 
-A public TestFlight build is not available yet. Repository access is required for the source checkout below. Run the native interface locally with demo data, or configure your own backend.
+A public TestFlight build is not available yet. The [internal TestFlight guide](docs/testflight.md) covers invitation-only installation, automatic updates, and uploading future builds without connecting an iPhone. Repository access is required for the source checkout below. Run the native interface locally with demo data, or configure your own backend.
 
 With **Xcode 26+**, an **iOS 26+ Simulator**, and **XcodeGen** installed:
 
