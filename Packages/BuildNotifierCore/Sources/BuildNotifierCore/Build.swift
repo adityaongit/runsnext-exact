@@ -1,7 +1,5 @@
 import Foundation
 
-// MARK: - Build Model (from CircleCI API v1.1)
-
 public struct Build: Codable, Identifiable, Equatable {
     public let vcsUrl: String?
     public let buildUrl: String?
@@ -156,122 +154,6 @@ public struct WorkflowInfo: Codable, Equatable {
     }
 }
 
-// MARK: - Build Status
-
-public enum BuildStatus: String {
-    case success
-    case fixed
-    case failed
-    case timedout
-    case infrastructureFail = "infrastructure_fail"
-    case canceled
-    case running
-    case notRun = "not_run"
-    case notRunning = "not_running"
-    case queued
-    case scheduled
-    case retried
-    case noTests = "no_tests"
-    case onHold = "on_hold"
-    case unknown
-
-    public init(from status: String?) {
-        self = BuildStatus(rawValue: Self.normalize(status)) ?? .unknown
-    }
-
-    public init(status: String?, outcome: String?, lifecycle: String?) {
-        let normalizedOutcome = Self.normalize(outcome)
-        let normalizedLifecycle = Self.normalize(lifecycle)
-        let normalizedStatus = Self.normalize(status)
-
-        if normalizedOutcome == "canceled" || normalizedLifecycle == "canceled" {
-            self = .canceled
-            return
-        }
-
-        if let outcomeStatus = BuildStatus(rawValue: normalizedOutcome), outcomeStatus != .unknown {
-            self = outcomeStatus
-            return
-        }
-
-        self = BuildStatus(rawValue: normalizedStatus) ?? .unknown
-    }
-
-    private static func normalize(_ value: String?) -> String {
-        (value ?? "").lowercased().replacingOccurrences(of: "cancelled", with: "canceled")
-    }
-
-    public var isSuccess: Bool {
-        self == .success || self == .fixed
-    }
-
-    public var isFailure: Bool {
-        self == .failed || self == .timedout || self == .infrastructureFail
-    }
-
-    public var isRunning: Bool {
-        self == .running || self == .queued || self == .scheduled || self == .notRunning
-    }
-
-    public var isPending: Bool {
-        self == .onHold
-    }
-
-    public var isTerminal: Bool {
-        switch self {
-        case .success, .fixed, .failed, .timedout, .infrastructureFail, .canceled, .retried, .noTests:
-            return true
-        default:
-            return false
-        }
-    }
-
-    public var displayName: String {
-        switch self {
-        case .success: return "Success"
-        case .fixed: return "Fixed"
-        case .failed: return "Failed"
-        case .timedout: return "Timed Out"
-        case .infrastructureFail: return "Infra Fail"
-        case .canceled: return "Canceled"
-        case .running: return "Running"
-        case .notRun: return "Not Run"
-        case .notRunning: return "Pending"
-        case .queued: return "Queued"
-        case .scheduled: return "Scheduled"
-        case .retried: return "Retried"
-        case .noTests: return "No Tests"
-        case .onHold: return "On Hold"
-        case .unknown: return "Unknown"
-        }
-    }
-
-    public var iconName: String {
-        switch self {
-        case .success, .fixed: return "checkmark.circle.fill"
-        case .failed, .timedout, .infrastructureFail: return "xmark.circle.fill"
-        case .canceled: return "slash.circle.fill"
-        case .running, .notRunning: return "arrow.triangle.2.circlepath"
-        case .queued, .scheduled: return "clock.fill"
-        case .onHold: return "pause.circle.fill"
-        default: return "questionmark.circle"
-        }
-    }
-
-    public var color: String {
-        switch self {
-        case .success, .fixed: return "green"
-        case .failed, .timedout, .infrastructureFail: return "red"
-        case .canceled: return "gray"
-        case .running, .notRunning, .queued, .scheduled: return "yellow"
-        case .onHold: return "orange"
-        default: return "gray"
-        }
-    }
-}
-
-// MARK: - Build Extensions
-
 extension Build {
     public var projectOrganizationName: String? {
         username
@@ -302,8 +184,6 @@ extension Build {
         return "gh"
     }
 
-    /// Human-readable commit author for notifications. Prefers author over committer,
-    /// then falls back to the local-part of whichever email is present.
     public var authorDisplayName: String? {
         for candidate in [authorName, committerName] {
             if let name = candidate?.trimmingCharacters(in: .whitespaces), !name.isEmpty {
@@ -326,8 +206,6 @@ extension Build {
         return text
     }
 
-    /// Best-effort timestamp for sorting projects by activity.
-    /// Prefers `start_time`, then `queued_at`, then `stop_time`.
     public var activityDate: Date? {
         if let startTime { return Self.parseISO8601(startTime) }
         if let queuedAt { return Self.parseISO8601(queuedAt) }
@@ -384,7 +262,6 @@ extension Build {
         return title.isEmpty ? nil : title
     }
 
-    /// The commit subject, without the `into <branch>` tail that only names this build's branch.
     public var commitSubject: String {
         guard let subject = subject?.trimmingCharacters(in: .whitespacesAndNewlines), !subject.isEmpty else {
             return "No commit message"
@@ -393,13 +270,10 @@ extension Build {
         return String(subject.dropLast(" into \(branch)".count))
     }
 
-    /// The subject for a build row, which shows the PR number in its own badge.
     public var rowSubject: String {
         squashTitle ?? commitSubject
     }
 
-    /// The commit author, or nil when the signed-in user made the commit. Their own name sits on
-    /// almost every row, and the row gives that width to the PR title instead.
     public func authorDisplayName(excluding user: User?) -> String? {
         guard let author = authorDisplayName else { return nil }
         guard let user else { return author }
@@ -409,7 +283,6 @@ extension Build {
         return author
     }
 
-    /// The text in front of a squash merge's `(#281)`.
     private var squashTitle: String? {
         guard let subject, let match = subject.firstMatch(of: Self.squashSuffix) else { return nil }
         let title = subject[subject.startIndex..<match.range.lowerBound]
@@ -420,7 +293,6 @@ extension Build {
     private static let mergePrefix = #/^Merge pull request #(\d+)/#
     private static let squashSuffix = #/\s*\(#(\d+)\)\s*$/#
 
-    /// The PR number from the API's URL (e.g. `.../pull/478`), or from the merge commit.
     public var pullRequestNumber: Int? {
         if let url = pullRequests?.first?.url,
            let last = url.split(separator: "/").last,

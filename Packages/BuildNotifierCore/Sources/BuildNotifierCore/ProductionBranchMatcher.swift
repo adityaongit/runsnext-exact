@@ -1,8 +1,5 @@
 import Foundation
 
-/// Decides whether a branch name counts as "production" for the confetti feature.
-/// Patterns are matched case-insensitively and support a single `*` wildcard that
-/// matches any run of characters (e.g. `release/*`, `*-prod`).
 public enum ProductionBranchMatcher {
     public static func isProduction(branch: String?, patterns: [String]) -> Bool {
         guard let branch = branch?.trimmingCharacters(in: .whitespacesAndNewlines),

@@ -1,7 +1,5 @@
 import Foundation
 
-// MARK: - Workflow Job Model (from CircleCI API v2)
-
 public struct WorkflowJob: Codable, Identifiable, Equatable {
     public let id: String
     public let name: String
@@ -82,8 +80,6 @@ public struct WorkflowJob: Codable, Identifiable, Equatable {
     }
 }
 
-// MARK: - Workflow Jobs Response
-
 public struct WorkflowJobsResponse: Codable {
     public let items: [WorkflowJob]
     public let nextPageToken: String?
@@ -102,8 +98,6 @@ public struct WorkflowJobsResponse: Codable {
     }
 }
 
-// MARK: - Pending Approval
-
 public struct PendingApproval: Identifiable, Equatable {
     public let id: String
     public let workflowId: String
@@ -119,7 +113,6 @@ public struct PendingApproval: Identifiable, Equatable {
         self.build = build
     }
 
-    /// A newer build exists on the same branch, so approving this one would ship older code.
     public func isSuperseded(by builds: [Build]) -> Bool {
         builds.contains {
             $0.branch == build.branch

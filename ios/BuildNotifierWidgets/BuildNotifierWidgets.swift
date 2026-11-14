@@ -52,48 +52,6 @@ struct BuildTimelineProvider: AppIntentTimelineProvider {
     }
 }
 
-private enum WidgetFetcher {
-    // The extension receives only a revocable summary-reading token, never an account session.
-    static func fetch() async -> WidgetSnapshot? {
-        guard let credentials = WidgetCredentialStore.read(), credentials.apiOrigin.scheme == "https" else { return nil }
-        var request = URLRequest(url: credentials.apiOrigin.appendingPathComponent("v1/widgets/summary"))
-        request.setValue("Bearer \(credentials.token)", forHTTPHeaderField: "Authorization")
-        request.timeoutInterval = 15
-        do {
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard WidgetCredentialStore.read()?.token == credentials.token else { return nil }
-            guard let response = response as? HTTPURLResponse else { return nil }
-            if response.statusCode == 401 || response.statusCode == 403 {
-                WidgetCredentialStore.clear()
-                SharedSnapshots.clear()
-                return .empty
-            }
-            guard response.statusCode == 200 else { return nil }
-            struct Response: Decodable {
-                struct Repository: Decodable {
-                    struct Build: Decodable { let id: String; let projectName: String; let branch: String; let status: String }
-                    let id: String
-                    let builds: [Build]
-                }
-                let items: [Repository]
-                let updatedAt: String
-            }
-            let payload = try JSONDecoder().decode(Response.self, from: data)
-            let formatter = ISO8601DateFormatter()
-            formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-            let fractional = formatter.date(from: payload.updatedAt)
-            formatter.formatOptions = [.withInternetDateTime]
-            guard let date = fractional ?? formatter.date(from: payload.updatedAt) else { return nil }
-            let snapshot = WidgetSnapshot(updatedAt: date, builds: payload.items.flatMap { repository in
-                repository.builds.map { WidgetBuild(id: $0.id, repositoryID: repository.id, projectName: $0.projectName, branch: $0.branch, status: $0.status) }
-            }, credentialFingerprint: credentials.fingerprint)
-            // A sign out may have happened while the request was in flight.
-            guard WidgetCredentialStore.read()?.token == credentials.token else { return nil }
-            SharedSnapshots.save(snapshot)
-            return snapshot
-        } catch { return nil }
-    }
-}
 
 struct BuildWidgetView: View {
     @Environment(\.widgetFamily) private var family
@@ -109,13 +67,13 @@ struct BuildWidgetView: View {
             } else {
                 ForEach(Array(entry.builds.prefix(family == .systemSmall ? 1 : 3))) { build in
                     HStack(alignment: .center, spacing: 8) {
-                        Image(systemName: WidgetStatus.symbol(build.status)).foregroundStyle(WidgetStatus.color(build.status))
+                        Image(systemName: BuildStatusPresentation(status: build.status, style: .widget).symbol).foregroundStyle(BuildStatusPresentation(status: build.status, style: .widget).color)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(build.projectName).font(.callout.weight(.medium)).lineLimit(1)
                             Text(build.branch).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         }
                         Spacer(minLength: 0)
-                        if family != .systemSmall { Text(WidgetStatus.title(build.status)).font(.caption).foregroundStyle(WidgetStatus.color(build.status)) }
+                        if family != .systemSmall { Text(BuildStatusPresentation(status: build.status, style: .widget).title).font(.caption).foregroundStyle(BuildStatusPresentation(status: build.status, style: .widget).color) }
                     }
                     .accessibilityElement(children: .combine)
                 }
@@ -127,7 +85,7 @@ struct BuildWidgetView: View {
             }
         }
         .containerBackground(.fill.tertiary, for: .widget)
-        .widgetURL(entry.builds.first.map { deepLink($0.id) } ?? URL(string: "buildnotifier://builds"))
+        .widgetURL(entry.builds.first.map { SafeLink.build($0.id) } ?? URL(string: "buildnotifier://builds"))
     }
 }
 
@@ -147,71 +105,45 @@ struct BuildLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: BuildActivityAttributes.self) { context in
             HStack(spacing: 16) {
-                Image(systemName: WidgetStatus.symbol(context.state.status))
-                    .font(.title).foregroundStyle(WidgetStatus.color(context.state.status))
+                Image(systemName: BuildStatusPresentation(status: context.state.status, style: .widget).symbol)
+                    .font(.title).foregroundStyle(BuildStatusPresentation(status: context.state.status, style: .widget).color)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(context.state.projectName).font(.headline)
                     Text(context.state.branch).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                    Text(context.isStale ? "Waiting for an update" : WidgetStatus.title(context.state.status))
+                    Text(context.isStale ? "Waiting for an update" : BuildStatusPresentation(status: context.state.status, style: .widget).title)
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
             }
             .padding()
             .activityBackgroundTint(Color(uiColor: .secondarySystemBackground))
-            .widgetURL(deepLink(context.attributes.buildId))
+            .widgetURL(SafeLink.build(context.attributes.buildId))
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     Label(context.state.projectName, systemImage: "square.stack.3d.up.fill").font(.headline).lineLimit(1)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    Image(systemName: WidgetStatus.symbol(context.state.status)).foregroundStyle(WidgetStatus.color(context.state.status))
+                    Image(systemName: BuildStatusPresentation(status: context.state.status, style: .widget).symbol).foregroundStyle(BuildStatusPresentation(status: context.state.status, style: .widget).color)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     HStack {
                         Text(context.state.branch).lineLimit(1)
                         Spacer()
-                        Text(context.isStale ? "Updating…" : WidgetStatus.title(context.state.status)).foregroundStyle(WidgetStatus.color(context.state.status))
+                        Text(context.isStale ? "Updating…" : BuildStatusPresentation(status: context.state.status, style: .widget).title).foregroundStyle(BuildStatusPresentation(status: context.state.status, style: .widget).color)
                     }.font(.caption)
                 }
             } compactLeading: {
                 Image(systemName: "square.stack.3d.up.fill").foregroundStyle(.blue)
             } compactTrailing: {
-                Image(systemName: WidgetStatus.symbol(context.state.status)).foregroundStyle(WidgetStatus.color(context.state.status))
+                Image(systemName: BuildStatusPresentation(status: context.state.status, style: .widget).symbol).foregroundStyle(BuildStatusPresentation(status: context.state.status, style: .widget).color)
             } minimal: {
-                Image(systemName: WidgetStatus.symbol(context.state.status)).foregroundStyle(WidgetStatus.color(context.state.status))
+                Image(systemName: BuildStatusPresentation(status: context.state.status, style: .widget).symbol).foregroundStyle(BuildStatusPresentation(status: context.state.status, style: .widget).color)
             }
-            .widgetURL(deepLink(context.attributes.buildId))
+            .widgetURL(SafeLink.build(context.attributes.buildId))
             .keylineTint(.blue)
         }
     }
-}
-
-private enum WidgetStatus {
-    static func symbol(_ status: String) -> String {
-        switch status {
-        case "success": "checkmark.circle.fill"
-        case "failed": "xmark.circle.fill"
-        case "approval": "hand.raised.fill"
-        case "running": "arrow.trianglehead.2.clockwise.rotate.90"
-        case "queued": "clock"
-        case "canceled": "minus.circle"
-        default: "questionmark.circle"
-        }
-    }
-    static func color(_ status: String) -> Color {
-        switch status { case "success": .green; case "failed": .red; case "approval": .orange; case "running", "queued": .blue; default: .secondary }
-    }
-    static func title(_ status: String) -> String { status == "approval" ? "Needs approval" : status.capitalized }
-}
-
-private func deepLink(_ id: String) -> URL {
-    var components = URLComponents()
-    components.scheme = "buildnotifier"
-    components.host = "build"
-    components.queryItems = [.init(name: "id", value: id)]
-    return components.url!
 }
 
 @main

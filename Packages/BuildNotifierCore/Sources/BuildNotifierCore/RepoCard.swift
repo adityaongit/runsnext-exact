@@ -1,7 +1,5 @@
 import Foundation
 
-/// One repository, with everything both providers report about it. A card exists for a watched
-/// CircleCI project, for a watched Vercel project, or for the two of them linked by repository.
 public struct RepoCard: Identifiable {
     /// The CircleCI project id (`gh/org/repo`), or `vercel:<projectId>` with no CircleCI side.
     public let id: String
@@ -25,8 +23,6 @@ public struct RepoCard: Identifiable {
     }
 }
 
-/// One branch, with the build and the deployments shown for it. Either side can be empty: a
-/// branch can have a build and no deployment, or a deployment and no build.
 public struct BranchActivity: Identifiable {
     public let branch: String
     public let build: Build?
@@ -48,7 +44,6 @@ public struct BranchActivity: Identifiable {
     }
 }
 
-/// The newest deployment of one branch on one Vercel project and target.
 public struct BranchDeployment: Identifiable {
     public let project: WatchedVercelProject
     public let deployment: VercelDeployment
@@ -64,8 +59,6 @@ public struct BranchDeployment: Identifiable {
     }
 }
 
-/// When a workflow started and, once every job it has reported is done, when it stopped.
-///
 /// The v1.1 builds endpoint is job-level, so a workflow spans the earliest job start to
 /// the latest job stop. Reading either timestamp off one job gives the wrong answer: the
 /// newest job of a long workflow starts seconds before the workflow ends.

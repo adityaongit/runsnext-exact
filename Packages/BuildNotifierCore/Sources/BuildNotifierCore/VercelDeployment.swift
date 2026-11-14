@@ -1,7 +1,5 @@
 import Foundation
 
-// MARK: - Vercel Deployment Model
-
 public struct VercelDeployment: Codable, Identifiable, Equatable {
     public let uid: String
     public let name: String
@@ -61,8 +59,6 @@ public struct VercelDeployment: Codable, Identifiable, Equatable {
         self.target = target
     }
 }
-
-// MARK: - Deployment Meta
 
 public struct VercelDeploymentMeta: Codable, Equatable {
     public let githubCommitRef: String?
@@ -125,8 +121,6 @@ public struct VercelDeploymentMeta: Codable, Equatable {
     }
 }
 
-// MARK: - Deployment Creator
-
 public struct VercelDeploymentCreator: Codable, Equatable {
     public let uid: String?
     public let username: String?
@@ -142,8 +136,6 @@ public struct VercelDeploymentCreator: Codable, Equatable {
         self.email = email
     }
 }
-
-// MARK: - Deployment Status
 
 public enum VercelDeploymentStatus: String {
     case building = "BUILDING"
@@ -207,8 +199,6 @@ public enum VercelDeploymentStatus: String {
     }
 }
 
-// MARK: - Deployment Extensions
-
 extension VercelDeployment {
     public var deploymentStatus: VercelDeploymentStatus {
         VercelDeploymentStatus(from: readyState ?? state)
@@ -236,7 +226,6 @@ extension VercelDeployment {
         return "https://\(alias)"
     }
 
-    /// Human-readable commit author for notifications. Prefers the GitHub login (username).
     public var authorDisplayName: String? {
         for candidate in [meta?.authorLogin, meta?.authorName] {
             if let name = candidate?.trimmingCharacters(in: .whitespaces), !name.isEmpty {
@@ -259,7 +248,6 @@ extension VercelDeployment {
         Date(timeIntervalSince1970: TimeInterval(createdAt) / 1000)
     }
 
-    /// When the deployment reached the state a notification would be about.
     public var stateChangeDate: Date {
         guard let ready else { return createdDate }
         return Date(timeIntervalSince1970: TimeInterval(ready) / 1000)
@@ -283,8 +271,6 @@ extension VercelDeployment {
         }
     }
 }
-
-// MARK: - Deployments Response
 
 public struct VercelDeploymentsResponse: Codable {
     public let deployments: [VercelDeployment]

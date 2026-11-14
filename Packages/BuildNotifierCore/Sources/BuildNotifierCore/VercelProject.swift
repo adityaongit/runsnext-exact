@@ -1,7 +1,5 @@
 import Foundation
 
-// MARK: - Vercel Project Model
-
 public struct VercelProject: Codable, Identifiable, Equatable, Hashable {
     public let id: String
     public let name: String
@@ -65,8 +63,6 @@ public struct VercelProjectLink: Codable, Equatable, Hashable {
         self.productionBranch = productionBranch
     }
 }
-
-// MARK: - Projects Response
 
 public struct VercelProjectsResponse: Codable {
     public let projects: [VercelProject]

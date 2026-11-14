@@ -83,6 +83,8 @@ targets:
       properties:
         com.apple.security.application-groups: ['$(BN_APP_GROUP)']
         keychain-access-groups: ['$(AppIdentifierPrefix)$(BN_BUNDLE_ID).widget-reader']
+    dependencies:
+      - package: BuildNotifierCore
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: '$(BN_BUNDLE_ID).widgets'

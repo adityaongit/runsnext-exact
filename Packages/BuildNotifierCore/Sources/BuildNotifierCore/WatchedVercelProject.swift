@@ -1,7 +1,5 @@
 import Foundation
 
-// MARK: - Watched Vercel Project
-
 public struct WatchedVercelProject: Codable, Identifiable, Equatable, Hashable {
     public let id: String
     public let teamId: String?

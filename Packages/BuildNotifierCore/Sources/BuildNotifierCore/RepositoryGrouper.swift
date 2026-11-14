@@ -1,7 +1,5 @@
 import Foundation
 
-/// Groups provider activity into repository cards using identical ordering on every platform.
-/// Inputs are value snapshots; networking, observation and persistence belong to the caller.
 public struct RepositoryGrouper {
     public let watchedProjects: [WatchedProject]
     public let watchedVercelProjects: [WatchedVercelProject]
@@ -52,8 +50,6 @@ public struct RepositoryGrouper {
             ))
         }
 
-        // Vercel projects deploying a repository CircleCI isn't watching get their own card,
-        // one per repository so two projects on the same repo (e.g. web and docs) stay together.
         for slug in vercelByRepoSlug.keys.sorted() {
             let projects = vercelByRepoSlug[slug] ?? []
             guard let first = projects.first else { continue }
@@ -86,8 +82,6 @@ public struct RepositoryGrouper {
             .map(\.card)
     }
 
-    /// One repository's card, and the timestamp it ranks by: the newest activity on it from
-    /// either provider.
     private func makeCard(
         id: String,
         title: String,
@@ -108,10 +102,6 @@ public struct RepositoryGrouper {
             }
         }
 
-        // Keep the most recently active branches so feature branches surface alongside
-        // main/develop instead of being crowded out. Rank and pick by timestamp rather than
-        // trusting either API's response order, so the right branch wins even if the stored
-        // builds or deployments are ever reordered.
         var latestByBranch: [String: Date] = [:]
         for (branch, builds) in buildsByBranch {
             latestByBranch[branch] = builds.compactMap(\.activityDate).max() ?? .distantPast
@@ -176,9 +166,6 @@ public struct RepositoryGrouper {
         return pinned
     }
 
-    /// One deployment per project and target, newest first, so a branch redeployed ten times
-    /// shows one chip per environment rather than ten. Ordered by the project's position in the
-    /// watchlist, and production before preview within a project.
     private func newestPerTarget(
         _ deployments: [BranchDeployment],
         order: [WatchedVercelProject]
@@ -204,8 +191,6 @@ public struct RepositoryGrouper {
         }
     }
 
-    /// The other jobs of `build`'s workflow. A build with no workflow id stands alone rather
-    /// than matching every other id-less build on the branch.
     private func siblings(of build: Build, in jobs: [Build]) -> [Build] {
         guard let id = build.workflows?.workflowId else { return [build] }
         return jobs.filter { $0.workflows?.workflowId == id }

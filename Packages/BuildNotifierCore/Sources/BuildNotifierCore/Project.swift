@@ -1,7 +1,5 @@
 import Foundation
 
-// MARK: - Project Model (from CircleCI API v1.1)
-
 public struct Project: Codable, Identifiable, Equatable {
     public let vcsUrl: String?
     public let followed: Bool?
@@ -108,8 +106,6 @@ public struct LastBuildInfo: Codable {
     }
 }
 
-// MARK: - User Model (from /me endpoint)
-
 public struct User: Codable {
     public let name: String?
     public let login: String?
@@ -123,7 +119,6 @@ public struct User: Codable {
         case selectedEmail = "selected_email"
     }
 
-    /// The handles a commit can carry for this user, lowercased for comparison.
     public var identities: Set<String> {
         Set([name, login, selectedEmail].compactMap { $0?.lowercased() })
     }

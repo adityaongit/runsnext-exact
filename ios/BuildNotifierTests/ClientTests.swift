@@ -30,22 +30,52 @@ final class ContractTests: XCTestCase {
     func testBuildContractIncludesActionScopedApprovalIdentifier() throws {
         let detail = try APIJSON.decoder().decode(BuildDetail.self, from: fixture("build-detail"))
         XCTAssertEqual(detail.jobs[1].approvalRequestId, "approval-42")
-        XCTAssertEqual(detail.environment, "devnet")
-        XCTAssertNil(detail.finishedAt)
-        XCTAssertEqual(detail.summary.id, detail.id)
+        XCTAssertEqual(detail.summary.environment, "devnet")
+        XCTAssertNil(detail.summary.finishedAt)
+        XCTAssertEqual(detail.summary.id, "00000000-0000-4000-8000-000000000003")
+        XCTAssertEqual(detail.summary.branch, "feature/checkout")
+        XCTAssertEqual(detail.availableActions, ["approve", "cancel"])
+    }
+
+    func testBuildDetailKeepsTheFlatWireFormatWhenCached() throws {
+        let data = try fixture("build-detail")
+        let detail = try APIJSON.decoder().decode(BuildDetail.self, from: data)
+        let encoded = try APIJSON.encoder().encode(detail)
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        XCTAssertNil(object["summary"])
+        XCTAssertEqual(object["id"] as? String, "00000000-0000-4000-8000-000000000003")
+        XCTAssertEqual(object["status"] as? String, "approval")
+        let cached = try APIJSON.decoder().decode(BuildDetail.self, from: encoded)
+        XCTAssertEqual(cached.summary, detail.summary)
+        XCTAssertEqual(cached.jobs[1].approvalRequestId, "approval-42")
     }
 
     func testLiveActivityWireStateUsesEpochSeconds() throws {
-        let root = try XCTUnwrap(JSONSerialization.jsonObject(with: fixture("live-activity")) as? [String: Any])
-        let aps = try XCTUnwrap(root["aps"] as? [String: Any])
-        let state = try XCTUnwrap(aps["content-state"] as? [String: Any])
-        XCTAssertEqual(state["updatedAt"] as? Double, 1_792_137_720)
-        #if canImport(BuildNotifier)
-        let data = try JSONSerialization.data(withJSONObject: state)
-        let decoded = try JSONDecoder().decode(BuildActivityAttributes.ContentState.self, from: data)
-        XCTAssertEqual(decoded.status, "running")
-        XCTAssertEqual(decoded.updatedAt, 1_792_137_720)
-        #endif
+        struct Push: Decodable {
+            struct APS: Decodable {
+                let state: LiveActivityContentState
+                enum CodingKeys: String, CodingKey { case state = "content-state" }
+            }
+            let aps: APS
+        }
+        let push = try JSONDecoder().decode(Push.self, from: fixture("live-activity"))
+        XCTAssertEqual(push.aps.state.status, "running")
+        XCTAssertEqual(push.aps.state.branch, "feature/checkout")
+        XCTAssertEqual(push.aps.state.projectName, "example/mobile-api")
+        XCTAssertEqual(push.aps.state.updatedAt, 1_792_137_720)
+        let encoded = try JSONEncoder().encode(push.aps.state)
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        XCTAssertEqual(object["updatedAt"] as? Double, 1_792_137_720)
+    }
+
+    func testWidgetProjectionUsesTheRepositoryContractAndCredentialIdentity() throws {
+        let repositories = try APIJSON.decoder().decode(RepositoriesResponse.self, from: fixture("repositories"))
+        let snapshot = WidgetSnapshot(repositories: repositories, credentialFingerprint: "credential-a")
+        XCTAssertEqual(snapshot.credentialFingerprint, "credential-a")
+        XCTAssertEqual(snapshot.updatedAt, Date(timeIntervalSince1970: 1_792_137_721))
+        XCTAssertEqual(snapshot.builds.map(\.repositoryID), ["github.com/example/mobile-api", "github.com/example/mobile-api"])
+        XCTAssertEqual(snapshot.builds.map(\.projectName), ["example/mobile-api", "mobile-api-preview"])
+        XCTAssertEqual(snapshot.builds.map(\.status), ["approval", "success"])
     }
 
     func testBuildDeepLinkRoundTripsProviderQualifiedIdentifiers() {
@@ -203,7 +233,7 @@ final class ProjectPresentationTests: XCTestCase {
         ])
         XCTAssertEqual(model.branches.count, 1)
         XCTAssertEqual(model.branches[0].latestBuild.id, "latest-success")
-        XCTAssertEqual(model.branches[0].builds.map(\.id), ["latest-success", "older-running"])
+        XCTAssertEqual(model.builds.map(\.id), ["latest-success", "older-running"])
         XCTAssertEqual(model.aggregateStatus.rawValue, "success")
     }
 
@@ -235,7 +265,7 @@ final class ProjectPresentationTests: XCTestCase {
             build("approval", branch: "production", status: "approval", started: 100)
         ])
         XCTAssertEqual(model.branches.map(\.name), ["production", "develop", "release", "main", "fix"])
-        XCTAssertEqual(model.visibleBranches.map(\.name), ["production", "develop", "release"])
+        XCTAssertEqual(model.visibleBranches().map(\.name), ["production", "develop", "release"])
         XCTAssertEqual(model.aggregateStatus.rawValue, "on_hold")
     }
 
@@ -257,7 +287,7 @@ final class ProjectPresentationTests: XCTestCase {
         let models = ProjectCardModel.watchedProjects(projects, builds: [build("run")])
         XCTAssertEqual(models.map { $0.project.name }, ["Alpha", "Zulu"])
         XCTAssertTrue(models[0].branches.isEmpty)
-        XCTAssertTrue(models[0].visibleBranches.isEmpty)
+        XCTAssertTrue(models[0].visibleBranches().isEmpty)
         XCTAssertEqual(models[0].aggregateStatus.rawValue, "unknown")
     }
 
@@ -278,5 +308,18 @@ final class ProjectPresentationTests: XCTestCase {
             XCTAssertTrue(model.matches(search: query), "Expected a match for \(query)")
         }
         XCTAssertFalse(model.matches(search: "missing-project"))
+        XCTAssertEqual(model.visibleBranches(search: "CHECKOUT").map(\.name), ["feature/checkout"])
+        XCTAssertEqual(model.visibleBranches(search: "api").count, 3)
+    }
+
+    func testBranchSearchAndStatusFilterMustMatchTheSameLatestRun() {
+        let model = ProjectCardModel(project: project(), builds: [
+            build("active", branch: "develop", status: "running"),
+            build("finished", branch: "main", status: "success")
+        ])
+        XCTAssertTrue(model.matches(search: "develop", filter: .running))
+        XCTAssertFalse(model.matches(search: "main", filter: .running))
+        XCTAssertEqual(model.visibleBranches(search: "api", filter: .running).map(\.name), ["develop"])
+        XCTAssertTrue(model.visibleBranches(search: "missing", filter: .all).isEmpty)
     }
 }
