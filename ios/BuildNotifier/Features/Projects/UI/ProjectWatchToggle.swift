@@ -11,25 +11,30 @@ struct ProjectWatchToggle: View {
         Toggle(isOn: Binding(get: {
             store.projects.first { $0.id == project.id }?.isWatched ?? false
         }, set: { value in
+            guard changingProjectID == nil else { return }
             changingProjectID = project.id
             Task {
+                defer { changingProjectID = nil }
                 await store.setWatched(project, watched: value)
-                changingProjectID = nil
             }
         })) {
-            HStack(spacing: 12) {
-                if changingProjectID == project.id {
-                    ProgressView().frame(width: 22)
-                }
+            HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(project.name)
                     if let repository = project.repository {
-                        Text(repository).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                        Text(repository).font(.caption).foregroundStyle(Color.secondaryText)
                     }
                 }
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                ZStack {
+                    if changingProjectID == project.id { ProgressView().controlSize(.mini) }
+                }
+                .frame(width: 16)
+                .accessibilityHidden(true)
             }
         }
         .disabled(changingProjectID != nil || (!project.isWatched && watchedCount >= store.watchLimit) || store.configuration.isDemo)
-        .accessibilityHint(project.isWatched ? "Stop following this project" : "Follow builds and receive alerts for this project")
+        .accessibilityHint(changingProjectID == project.id ? "Saving project selection" : project.isWatched ? "Stop following this project" : "Follow builds and receive alerts for this project")
     }
 }

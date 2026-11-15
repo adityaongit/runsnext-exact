@@ -2,6 +2,7 @@ import SwiftUI
 
 struct BuildDetailView: View {
     @Environment(AppStore.self) private var store
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let buildID: String
     @State private var detail: BuildDetail?
     @State private var stale = false
@@ -19,11 +20,11 @@ struct BuildDetailView: View {
                     summary(detail)
                     if let localError { errorSection(localError) }
                     if !detail.jobs.isEmpty {
-                        Section("Workflow jobs") {
+                        Section {
                             ForEach(detail.jobs) { job in
                                 jobRow(job, canApprove: detail.availableActions.contains("approve"))
                             }
-                        }
+                        } header: { Text("Workflow jobs").foregroundStyle(Color.secondaryText) }
                     }
                     metadata(detail)
                     if detail.summary.isActive { liveActivity(detail) }
@@ -68,13 +69,24 @@ struct BuildDetailView: View {
     private func summary(_ detail: BuildDetail) -> some View {
         Section {
             VStack(alignment: .leading, spacing: 8) {
-                Text(detail.summary.projectName).font(.headline).accessibilityAddTraits(.isHeader)
-                Label(detail.summary.branch, systemImage: "arrow.triangle.branch")
-                    .font(.subheadline).foregroundStyle(.secondary).textSelection(.enabled)
+                Text(detail.summary.projectName)
+                    .font(.title2.weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                Label {
+                    Text(detail.summary.branch)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                } icon: {
+                    Image(systemName: "arrow.triangle.branch").accessibilityHidden(true)
+                }
+                .font(.subheadline)
+                .foregroundStyle(Color.secondaryText)
                 StatusLabel(status: detail.summary.status)
             }
             .padding(.vertical, 4)
-            LabeledContent(detail.summary.isActive ? "Elapsed" : "Duration") {
+            .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
+            informationRow(detail.summary.isActive ? "Elapsed" : "Duration") {
                 BuildDurationView(build: detail.summary, showsAwaitingStart: false).monospacedDigit()
             }
         } footer: {
@@ -87,44 +99,77 @@ struct BuildDetailView: View {
 
     private func jobRow(_ job: BuildJob, canApprove: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(job.name)
-                    Spacer(minLength: 16)
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(job.name).fixedSize(horizontal: false, vertical: true)
                     StatusLabel(status: job.status, compact: true)
                 }
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(job.name)
-                    StatusLabel(status: job.status, compact: true)
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(job.name).fixedSize()
+                        Spacer(minLength: 16)
+                        StatusLabel(status: job.status, compact: true).fixedSize()
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(job.name).fixedSize(horizontal: false, vertical: true)
+                        StatusLabel(status: job.status, compact: true)
+                    }
                 }
             }
             if let approvalID = job.approvalRequestId, job.status == "approval", canApprove {
-                Button("Approve job", systemImage: "checkmark") {
+                Button("Approve job") {
                     pendingAction = WorkflowActionRequest(buildID: buildID, action: .approve(approvalID))
                 }
                 .buttonStyle(.bordered)
+                .controlSize(.large)
                 .accessibilityLabel("Approve \(job.name)")
                 .disabled(stale || performing)
             }
         }
         .padding(.vertical, 4)
+        .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
     }
 
     private func metadata(_ detail: BuildDetail) -> some View {
-        Section("Run information") {
-            LabeledContent("Provider", value: detail.summary.provider.title)
-            if let environment = detail.summary.environment { LabeledContent("Environment", value: environment) }
-            if let author = detail.summary.author { LabeledContent("Author", value: author) }
+        Section {
+            informationRow("Provider") { Text(detail.summary.provider.title) }
+            if let environment = detail.summary.environment {
+                informationRow("Environment") { Text(environment).textSelection(.enabled) }
+            }
+            if let author = detail.summary.author {
+                informationRow("Author") { Text(author).textSelection(.enabled) }
+            }
             if let commit = detail.summary.commit {
-                LabeledContent("Commit") {
-                    Text(String(commit.prefix(12))).font(.body.monospaced()).textSelection(.enabled)
+                informationRow("Commit") {
+                    Text(commit).font(.body.monospaced()).textSelection(.enabled)
                 }
             }
             if let start = detail.summary.startedAt {
-                LabeledContent("Started") { Text(start, format: .dateTime.month().day().hour().minute()) }
+                informationRow("Started") {
+                    Text(start, format: .dateTime.month().day().hour().minute()).monospacedDigit()
+                }
             }
             if let url = detail.summary.safeURL {
                 Link(destination: url) { Label("Open in \(detail.summary.provider.title)", systemImage: "arrow.up.right.square") }
+            }
+        } header: { Text("Run information").foregroundStyle(Color.secondaryText) }
+    }
+
+    @ViewBuilder
+    private func informationRow<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.subheadline).foregroundStyle(Color.secondaryText)
+                content().fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
+            .accessibilityElement(children: .combine)
+        } else {
+            LabeledContent(title) {
+                content().foregroundStyle(Color.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -144,9 +189,10 @@ struct BuildDetailView: View {
             }
             .disabled(stale)
         } header: {
-            Text("Live Activity")
+            Text("Live Activity").foregroundStyle(Color.secondaryText)
         } footer: {
             Text("Follow progress from your Lock Screen and Dynamic Island.")
+                .foregroundStyle(Color.secondaryText)
         }
     }
 
@@ -165,9 +211,10 @@ struct BuildDetailView: View {
                 }
                 if performing { ProgressView("Sending request…") }
             } header: {
-                Text("Run controls")
+                Text("Run controls").foregroundStyle(Color.secondaryText)
             } footer: {
                 Text(stale ? "Refresh this run to use its controls." : "You’ll review the project and branch before confirming.")
+                    .foregroundStyle(Color.secondaryText)
             }
         }
         if let failedAction {
@@ -176,16 +223,18 @@ struct BuildDetailView: View {
                     .disabled(stale || performing)
             } footer: {
                 Text("The original request ID is reused to prevent a duplicate action.")
+                    .foregroundStyle(Color.secondaryText)
             }
         }
     }
 
     private func errorSection(_ message: String) -> some View {
         Section {
-            Text(message).foregroundStyle(.secondary)
+            Text(message).foregroundStyle(Color.secondaryText)
             Button("Refresh run", systemImage: "arrow.clockwise") { Task { await load() } }.disabled(loading)
         } header: {
             Label("Couldn’t complete the request", systemImage: "exclamationmark.circle")
+                .foregroundStyle(Color.secondaryText)
         }
     }
 

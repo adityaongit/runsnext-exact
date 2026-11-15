@@ -14,32 +14,56 @@ struct ConnectionDetailView: View {
         List {
             Section {
                 Label(current.label, systemImage: current.provider.symbol)
-                Label(current.needsReconnect ? "Reconnect to resume monitoring" : "Connected", systemImage: current.needsReconnect ? "exclamationmark.triangle" : "checkmark.circle")
-                    .foregroundStyle(current.needsReconnect ? .orange : .green)
-                LabeledContent("Provider", value: current.provider.title)
-                LabeledContent("Watched projects", value: "\(store.projects.filter { $0.connectionId == current.id && $0.isWatched }.count)")
+                Label {
+                    Text(current.needsReconnect ? "Reconnect to resume monitoring" : "Connected")
+                        .foregroundStyle(.primary)
+                } icon: {
+                    Image(systemName: current.needsReconnect ? "exclamationmark.triangle" : "checkmark.circle")
+                        .foregroundStyle(current.needsReconnect ? .orange : .green)
+                        .accessibilityHidden(true)
+                }
+                LabeledContent("Provider") {
+                    Text(current.provider.title).foregroundStyle(Color.secondaryText)
+                }
+                LabeledContent("Watched projects") {
+                    Text(store.projects.filter { $0.connectionId == current.id && $0.isWatched }.count.formatted())
+                        .foregroundStyle(Color.secondaryText)
+                }
             }
             Section {
                 NavigationLink("Manage projects") { ManageProjectsView() }
                 Button("Replace API token") { reconnecting = current }
             }
+            .disabled(disconnecting)
             Section {
-                Button("Disconnect \(current.provider.title)", role: .destructive) { confirmingDisconnect = true }
-                    .disabled(disconnecting)
-            } footer: { Text("Disconnecting stops monitoring this account and removes its saved token.") }
+                Button(role: .destructive) { confirmingDisconnect = true } label: {
+                    HStack(spacing: 8) {
+                        Text(disconnecting ? "Disconnecting…" : "Disconnect \(current.provider.title)")
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if disconnecting { ProgressView().controlSize(.small) }
+                    }
+                }
+                .disabled(disconnecting)
+            } footer: {
+                Text("Disconnecting stops monitoring this account and removes its saved token.")
+                    .foregroundStyle(Color.secondaryText)
+            }
         }
         .navigationTitle(current.provider.title).navigationBarTitleDisplayMode(.inline)
         .sheet(item: $reconnecting) { ConnectionView(provider: $0.provider, replacingConnection: $0) }
         .confirmationDialog("Disconnect \(current.label)?", isPresented: $confirmingDisconnect, titleVisibility: .visible) {
-            Button("Disconnect", role: .destructive) {
-                disconnecting = true
-                Task {
-                    await store.disconnect(current)
-                    disconnecting = false
-                    if !store.connections.contains(where: { $0.id == connection.id }) { dismiss() }
-                }
-            }
+            Button("Disconnect", role: .destructive, action: disconnect)
         } message: { Text("Monitoring stops for this connection. You can reconnect it at any time.") }
+    }
+
+    private func disconnect() {
+        guard !disconnecting else { return }
+        disconnecting = true
+        Task {
+            defer { disconnecting = false }
+            await store.disconnect(current)
+            if !store.connections.contains(where: { $0.id == connection.id }) { dismiss() }
+        }
     }
 }
 

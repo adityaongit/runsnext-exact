@@ -28,8 +28,22 @@ struct DeployView: View {
                 Section {
                     Picker("Project", selection: $projectID) {
                         Text("Choose a project").tag("")
-                        ForEach(projects) { Text($0.name).tag($0.id) }
+                        ForEach(projects) { project in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(project.name).foregroundStyle(.primary)
+                                if let repository = project.repository, !repository.isEmpty {
+                                    Text(repository).font(.subheadline).foregroundStyle(Color.secondaryText)
+                                }
+                                if let connection = connectionLabel(for: project) {
+                                    Text(connection).font(.caption).foregroundStyle(Color.secondaryText)
+                                }
+                            }
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityElement(children: .combine)
+                            .tag(project.id)
+                        }
                     }
+                    .pickerStyle(.navigationLink)
                     TextField("Branch name", text: $branch)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
@@ -38,9 +52,10 @@ struct DeployView: View {
                         .onSubmit { focusedField = .environment }
                         .accessibilityLabel("Branch name")
                 } header: {
-                    Text("Pipeline")
+                    Text("Pipeline").foregroundStyle(Color.secondaryText)
                 } footer: {
                     Text("Run a pipeline using this branch’s CircleCI configuration and your connected account.")
+                        .foregroundStyle(Color.secondaryText)
                 }
                 .disabled(deploying || request != nil)
 
@@ -54,26 +69,27 @@ struct DeployView: View {
                         .accessibilityLabel("Environment, optional")
                 } footer: {
                     Text("Only set this if the pipeline accepts an env parameter. Leave it blank to use the provider default.")
+                        .foregroundStyle(Color.secondaryText)
                 }
                 .disabled(deploying || request != nil)
 
                 if projects.isEmpty {
                     Section {
                         Text("Watch a CircleCI project in Manage projects to run its pipeline.")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.secondaryText)
                     }
                 }
                 if let error {
-                    Section("Request not confirmed") {
-                        Text(error).foregroundStyle(.secondary)
-                    }
+                    Section {
+                        Text(error).foregroundStyle(Color.secondaryText)
+                    } header: { Text("Request not confirmed").foregroundStyle(Color.secondaryText) }
                 }
                 Section {
                     Button {
                         focusedField = nil
                         confirming = true
                     } label: {
-                        HStack(spacing: 10) {
+                        HStack(spacing: 8) {
                             if deploying { ProgressView() }
                             Label(deploying ? "Requesting pipeline…" : request != nil ? "Retry pipeline request" : "Review pipeline", systemImage: "play")
                         }
@@ -82,8 +98,10 @@ struct DeployView: View {
                 } footer: {
                     if request != nil {
                         Text("Retrying reuses the original request ID to prevent a duplicate pipeline.")
+                            .foregroundStyle(Color.secondaryText)
                     } else {
                         Text("You’ll review the project and branch before confirming.")
+                            .foregroundStyle(Color.secondaryText)
                     }
                 }
             }
@@ -100,9 +118,24 @@ struct DeployView: View {
             .confirmationDialog("Run this pipeline?", isPresented: $confirming, titleVisibility: .visible) {
                 Button(request != nil ? "Retry pipeline request" : "Run pipeline") { Task { await deploy() } }
             } message: {
-                Text("Project: \(project?.name ?? "")\nBranch: \(branch)\nEnvironment: \(environment.isEmpty ? "provider default" : environment)")
+                Text(confirmationSummary)
             }
         }
+    }
+
+    private func connectionLabel(for project: ProjectSummary) -> String? {
+        store.connections.first { $0.id == project.connectionId }?.label
+    }
+
+    private var confirmationSummary: String {
+        var details = ["Project: \(project?.name ?? "")"]
+        if let project {
+            if let repository = project.repository, !repository.isEmpty { details.append("Repository: \(repository)") }
+            if let connection = connectionLabel(for: project) { details.append("Connection: \(connection)") }
+        }
+        details.append("Branch: \(branch)")
+        details.append("Environment: \(environment.isEmpty ? "provider default" : environment)")
+        return details.joined(separator: "\n")
     }
 
     private func deploy() async {

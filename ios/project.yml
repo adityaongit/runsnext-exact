@@ -19,7 +19,7 @@ settings:
     SWIFT_VERSION: '5.9'
     TARGETED_DEVICE_FAMILY: '1'
     CODE_SIGN_STYLE: Automatic
-    CURRENT_PROJECT_VERSION: '2'
+    CURRENT_PROJECT_VERSION: '3'
     MARKETING_VERSION: '0.1.0'
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     GENERATE_INFOPLIST_FILE: NO
@@ -111,6 +111,18 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
     dependencies:
       - target: BuildNotifier
+  BuildNotifierUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [BuildNotifierUITests]
+    settings:
+      base:
+        TARGETED_DEVICE_FAMILY: '1'
+        PRODUCT_BUNDLE_IDENTIFIER: '$(BN_BUNDLE_ID).uitests'
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: BuildNotifier
+    dependencies:
+      - target: BuildNotifier
 schemes:
   BuildNotifier:
     build:
@@ -118,7 +130,8 @@ schemes:
         BuildNotifier: all
         BuildNotifierWidgets: all
     test:
-      targets: [BuildNotifierTests]
+      config: Debug
+      targets: [BuildNotifierTests, BuildNotifierUITests]
     run:
       config: Debug
     archive:

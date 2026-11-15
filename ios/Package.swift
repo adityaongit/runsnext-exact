@@ -17,7 +17,7 @@ let package = Package(
                 "BuildNotifier/Features/Activity/UI", "BuildNotifier/Features/Builds/UI",
                 "BuildNotifier/Features/Connections/UI", "BuildNotifier/Features/Notifications/UI",
                 "BuildNotifier/Features/Projects/UI", "BuildNotifier/Features/Settings/UI", "BuildNotifier/Features/Setup/UI",
-                "Shared/Platform", "Shared/Presentation", "BuildNotifierWidgets", "BuildNotifierTests", "Config",
+                "Shared/Platform", "Shared/Presentation", "BuildNotifierWidgets", "BuildNotifierTests", "BuildNotifierUITests", "Config",
                 "BuildNotifier.xcodeproj", "README.md", "project.yml"
             ],
             sources: [

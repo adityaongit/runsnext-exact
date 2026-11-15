@@ -17,21 +17,24 @@ struct WelcomeView: View {
                     Text("Welcome to runsnext")
                         .font(.largeTitle.bold()).multilineTextAlignment(.center)
                     Text("Follow your CircleCI builds and Vercel deployments.")
-                        .font(.body).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                        .font(.body).foregroundStyle(Color.secondaryText).multilineTextAlignment(.center)
                 }.frame(maxWidth: .infinity).padding(.top, 40)
-                VStack(alignment: .leading, spacing: 28) {
+                VStack(alignment: .leading, spacing: 24) {
                     feature("Your projects", detail: "See the latest run on every branch.", symbol: "square.stack.3d.up")
                     feature("Build notifications", detail: "Choose alerts for results, starts, and approvals.", symbol: "bell.badge")
                     feature("Workflow actions", detail: "Approve, retry, or cancel CircleCI runs.", symbol: "checkmark.circle")
                 }.padding(.vertical, 16)
-            }.padding(28)
+            }
+            .frame(maxWidth: 560)
+            .padding(24)
+            .frame(maxWidth: .infinity)
         }
         .background(Color(uiColor: .systemBackground))
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 12) {
                 if store.configuration.baseURL == nil {
                     Text("This installation needs a service connection. Contact support for a configured build.")
-                        .font(.callout).foregroundStyle(.secondary)
+                        .font(.callout).foregroundStyle(Color.secondaryText)
                 } else {
                     SignInWithAppleButton(.continue) { request in
                         do {
@@ -48,14 +51,16 @@ struct WelcomeView: View {
                     .frame(height: 50).clipShape(.rect(cornerRadius: 8))
                     .disabled(signingIn).accessibilityIdentifier("signInWithApple")
                     if signingIn { ProgressView("Signing in…").font(.caption) }
-                    Text("Connect a provider after signing in.").font(.footnote).foregroundStyle(.secondary)
+                    Text("Connect a provider after signing in.").font(.footnote).foregroundStyle(Color.secondaryText)
                 }
                 HStack(spacing: 24) {
                     if let privacy = store.configuration.privacyURL { Link("Privacy", destination: privacy) }
                     if let support = store.configuration.supportURL { Link("Support", destination: support) }
                 }.font(.footnote)
             }
-            .padding(.horizontal, 28).padding(.vertical, 16)
+            .frame(maxWidth: 560)
+            .padding(.horizontal, 24).padding(.vertical, 16)
+            .frame(maxWidth: .infinity)
             .background(Color(uiColor: .systemBackground))
         }
     }
@@ -66,7 +71,7 @@ struct WelcomeView: View {
                 .frame(width: 32).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.headline)
-                Text(detail).font(.subheadline).foregroundStyle(.secondary)
+                Text(detail).font(.subheadline).foregroundStyle(Color.secondaryText)
             }
         }.accessibilityElement(children: .combine)
     }

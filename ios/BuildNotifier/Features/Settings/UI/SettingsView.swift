@@ -5,9 +5,13 @@ struct SettingsView: View {
     @AppStorage("runsnext.appearance") private var appearance = "system"
     @State private var connectionProvider: Provider?
 
+    private var notificationStatus: NotificationDeliveryStatus {
+        .resolve(permission: store.notificationPermission, registration: store.notificationRegistration)
+    }
+
     var body: some View {
         List {
-            Section("Connections") {
+            Section {
                 ForEach(store.connections) { connection in
                     NavigationLink {
                         ConnectionDetailView(connection: connection)
@@ -15,10 +19,11 @@ struct SettingsView: View {
                         HStack(spacing: 12) {
                             Image(systemName: connection.provider.symbol).foregroundStyle(Color.blue)
                                 .frame(width: 24)
+                                .accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(connection.label)
                                 Text(connection.needsReconnect ? "Reconnect to resume monitoring" : connection.provider.title)
-                                    .font(.caption).foregroundStyle(connection.needsReconnect ? .orange : .secondary)
+                                    .font(.caption).foregroundStyle(Color.secondaryText)
                             }
                         }
                     }
@@ -34,39 +39,40 @@ struct SettingsView: View {
                     ManageProjectsView()
                 } label: {
                     LabeledContent {
-                        Text("\(store.projects.filter(\.isWatched).count) watched").foregroundStyle(.secondary)
+                        Text("\(store.projects.filter(\.isWatched).count) watched").foregroundStyle(Color.secondaryText)
                     } label: {
                         Label("Manage projects", systemImage: "square.stack.3d.up")
                     }
                 }
-            }
+            } header: { Text("Connections").foregroundStyle(Color.secondaryText) }
             if let error = store.settingsError {
                 Section { SettingsLoadError(message: error) }
             }
-            Section("Notifications") {
+            Section {
                 NavigationLink {
                     NotificationSettingsView()
                 } label: {
                     HStack(spacing: 12) {
                         Image(systemName: "bell.badge").foregroundStyle(Color.blue).frame(width: 24)
+                            .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 4) {
                             Text("Build alerts")
-                            Text(store.notificationPermission.title).font(.caption).foregroundStyle(.secondary)
+                            Text(notificationStatus.title).font(.caption).foregroundStyle(Color.secondaryText)
                         }
                     }
                 }
-            }
-            Section("Appearance") {
+            } header: { Text("Notifications").foregroundStyle(Color.secondaryText) }
+            Section {
                 Picker("Theme", selection: $appearance) {
                     Text("System").tag("system")
                     Text("Light").tag("light")
                     Text("Dark").tag("dark")
                 }
-            }
-            Section("Account & app") {
+            } header: { Text("Appearance").foregroundStyle(Color.secondaryText) }
+            Section {
                 NavigationLink { AccountSettingsView() } label: { Label("Account", systemImage: "person.crop.circle") }
                 NavigationLink { AboutView() } label: { Label("About runsnext", systemImage: "info.circle") }
-            }
+            } header: { Text("Account & app").foregroundStyle(Color.secondaryText) }
         }
         .navigationTitle("Settings")
         .task { await store.loadSettings(); await store.refreshNotificationStatus() }

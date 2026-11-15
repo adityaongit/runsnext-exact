@@ -7,7 +7,7 @@ struct SettingsLoadError: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Label("Couldn’t refresh your account", systemImage: "exclamationmark.triangle").font(.headline)
-            Text(message).font(.subheadline).foregroundStyle(.secondary)
+            Text(message).font(.subheadline).foregroundStyle(Color.secondaryText)
             Button("Try again") { Task { await store.loadSettings() } }.disabled(store.isLoadingSettings)
         }.padding(.vertical, 6)
     }

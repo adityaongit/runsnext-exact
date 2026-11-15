@@ -48,11 +48,11 @@ To choose an installed runtime and device explicitly, take their identifiers fro
   --device-type com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro
 ```
 
-The identifiers above are examples; they must exist in your installed Xcode. `--output /absolute/path` changes the output folder. `--settle-seconds 8` allows extra time for slower simulators after each launch. Use `--help` for all options.
+The identifiers above are examples; they must exist in your installed Xcode. `--output /absolute/path` changes the output folder. The default settle time is 12 seconds; `--settle-seconds 20` allows more time for slower simulators after each launch. Inspect every capture for a loading screen before publishing. Use `--help` for all options.
 
 ## Capture on a physical iPhone
 
-The README gallery was captured on **iPhone 17 Pro Max running iOS 26.6.2**. These are native screenshots of the Debug app using demo fixtures.
+The current README gallery uses **iPhone 17 Pro Simulator running iOS 27.2**. Physical-device capture is also supported using the workflow below. Both methods capture the native Debug app using demo fixtures.
 
 Install a signed Debug build using the [iPhone installation guide](iphone-install.md). Keep the iPhone unlocked, paired with the Mac, and available to Xcode, with Developer Mode enabled. This capture method uses the screenshot command provided by **Xcode 27's `devicectl`**; check your selected Xcode before starting:
 

@@ -32,7 +32,7 @@ jobs:
         run: brew install xcodegen
       - name: Generate Xcode project
         run: ./scripts/generate-ios-project.sh
-      - name: Compile app, widget, and unit tests
+      - name: Compile app, widget, and tests
         run: >-
           xcodebuild build-for-testing
           -project ios/BuildNotifier.xcodeproj
@@ -55,13 +55,14 @@ jobs:
           with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
               output.write('id=' + candidates[0]['udid'] + '\n')
           PY
-      - name: Run iOS unit tests
+      - name: Run iOS unit and native UI tests
         run: >-
           xcodebuild test-without-building
           -project ios/BuildNotifier.xcodeproj
           -scheme BuildNotifier
           -destination 'platform=iOS Simulator,id=${{ steps.simulator.outputs.id }}'
           -derivedDataPath build/ios
+          -parallel-testing-enabled NO
           CODE_SIGNING_ALLOWED=NO
 
   backend:

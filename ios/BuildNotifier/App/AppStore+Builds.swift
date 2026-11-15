@@ -56,7 +56,12 @@ extension AppStore {
 
     func detail(_ id: String) async throws -> (BuildDetail, Bool) {
         #if DEBUG
-        if configuration.isDemo, let detail = DemoData.detail(id) { return (detail, false) }
+        if configuration.isDemo {
+            guard let detail = DemoData.detail(id, scenario: demoDataScenario) else {
+                throw APIError(code: "demo_build_unavailable", message: "This run isn’t in the selected demo dataset.", status: 404)
+            }
+            return (detail, false)
+        }
         #endif
         let epoch = accountEpoch
         let key = CacheStore.detailKey(id)

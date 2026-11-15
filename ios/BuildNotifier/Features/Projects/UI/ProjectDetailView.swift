@@ -19,30 +19,36 @@ struct ProjectDetailView: View {
                 (query.isEmpty || $0.branch.localizedCaseInsensitiveContains(query) || ($0.commit?.localizedCaseInsensitiveContains(query) ?? false))
         }
     }
+    private var isFiltering: Bool {
+        !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !branch.isEmpty || filter != .all
+    }
 
     var body: some View {
         List {
             if let project, let card {
                 Section {
-                    LabeledContent("Provider", value: project.provider.title)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if !card.branches.isEmpty {
-                        HStack(alignment: .firstTextBaseline) {
-                            Text("Status")
-                            Spacer(minLength: 12)
-                            StatusLabel(status: card.aggregateStatus.rawValue)
-                                .labelStyle(.titleAndIcon)
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text(project.name)
+                            .font(.title2.weight(.semibold))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityAddTraits(.isHeader)
+                        if let repository = project.repository, !repository.isEmpty {
+                            Text(repository)
+                                .font(.subheadline).foregroundStyle(Color.secondaryText)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .textSelection(.enabled)
                         }
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityElement(children: .combine)
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 16) { projectContext(project, card: card) }
+                            VStack(alignment: .leading, spacing: 8) { projectContext(project, card: card) }
+                        }
                     }
-                    if let repository = project.repository {
-                        Text(repository).font(.subheadline).foregroundStyle(.secondary).textSelection(.enabled)
-                    }
+                    .padding(.vertical, 8)
+                    .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
                 } footer: {
                     FreshnessView(date: store.updatedAt, offline: store.isOffline)
                 }
-                if !card.branches.isEmpty {
+                if !card.branches.isEmpty && !isFiltering {
                     Section {
                         ForEach(card.branches) { item in
                             NavigationLink(value: AppRoute.build(item.latestBuild.id)) {
@@ -50,12 +56,13 @@ struct ProjectDetailView: View {
                             }
                         }
                     } header: {
-                        Text("Branches")
+                        Text("Branches").foregroundStyle(Color.secondaryText)
                     } footer: {
-                        Text("Latest run on each branch. Approvals and active runs appear first.")
+                        Text("Latest run per branch, with approvals and active runs first.")
+                            .foregroundStyle(Color.secondaryText)
                     }
                 }
-                Section("Recent runs") {
+                Section {
                     Picker("Branch", selection: $branch) {
                         Text("All branches").tag("")
                         ForEach(card.branches) { Text($0.name).tag($0.name) }
@@ -66,15 +73,35 @@ struct ProjectDetailView: View {
                     }
                     .pickerStyle(.menu)
                     if runs.isEmpty {
-                        ContentUnavailableView(
-                            card.builds.isEmpty ? "No runs yet" : "No matching runs",
-                            systemImage: "arrow.triangle.branch",
-                            description: Text(card.builds.isEmpty ? "Recent runs will appear after this project syncs." : "Try another branch, status, or search.")
-                        )
+                        ContentUnavailableView {
+                            Label(card.builds.isEmpty ? "No runs yet" : "No matching runs", systemImage: "arrow.triangle.branch")
+                        } description: {
+                            Text(card.builds.isEmpty ? "Recent runs will appear after this project syncs." : "Try another branch, status, or search.")
+                        } actions: {
+                            if isFiltering {
+                                Button("Clear search and filters", action: clearFilters).buttonStyle(.bordered)
+                            }
+                        }
                     } else {
                         ForEach(runs) { build in
                             NavigationLink(value: AppRoute.build(build.id)) { BuildRow(build: build) }
                         }
+                    }
+                } header: {
+                    HStack {
+                        Text("Recent runs").foregroundStyle(Color.secondaryText)
+                        Spacer()
+                        if isFiltering {
+                            Button("Reset", action: clearFilters)
+                                .textCase(nil)
+                                .frame(minWidth: 44, minHeight: 44)
+                                .accessibilityLabel("Reset run filters")
+                        }
+                    }
+                } footer: {
+                    if isFiltering && !runs.isEmpty {
+                        Text("\(runs.count.formatted()) matching \(runs.count == 1 ? "run" : "runs")")
+                            .foregroundStyle(Color.secondaryText)
                     }
                 }
             } else {
@@ -82,9 +109,10 @@ struct ProjectDetailView: View {
             }
         }
         .listStyle(.insetGrouped)
-        .navigationTitle(project?.name ?? "Project")
-        .navigationBarTitleDisplayMode(.large)
-        .searchable(text: $search, prompt: "Branch or commit")
+        .listSectionSpacing(.compact)
+        .navigationTitle("Project details")
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $search, prompt: "Search recent runs")
         .toolbar {
             if let project, project.provider == .circleci, project.isWatched {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -98,6 +126,20 @@ struct ProjectDetailView: View {
         }
         .sheet(item: $deployment) { selection in DeployView(projectID: selection.projectID, branch: selection.branch) }
         .refreshable { await store.refresh() }
+    }
+
+    @ViewBuilder private func projectContext(_ project: ProjectSummary, card: ProjectCardModel) -> some View {
+        Label(project.provider.title, systemImage: project.provider.symbol)
+            .font(.subheadline).foregroundStyle(Color.secondaryText)
+        if !card.branches.isEmpty {
+            StatusLabel(status: card.aggregateStatus.rawValue)
+        }
+    }
+
+    private func clearFilters() {
+        search = ""
+        branch = ""
+        filter = .all
     }
 }
 

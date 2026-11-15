@@ -9,6 +9,10 @@ struct AppConfiguration {
     var vercelOAuthEnabled: Bool = false
     var screenshotScreen: String? = nil
     var screenshotAppearance: String? = nil
+    #if DEBUG
+    var demoDataScenario: DemoDataScenario = .demo
+    var showsDemoControls = false
+    #endif
 
     static var current: AppConfiguration {
         let bundle = Bundle.main
@@ -24,6 +28,14 @@ struct AppConfiguration {
         if configuration.isDemo {
             configuration.screenshotScreen = argument(after: "--screenshot-screen")
             configuration.screenshotAppearance = argument(after: "--screenshot-appearance")
+            configuration.showsDemoControls = ProcessInfo.processInfo.arguments.contains("--demo-controls")
+            if let scenario = argument(after: "--demo-data").flatMap(DemoDataScenario.init(argument:)) {
+                configuration.demoDataScenario = scenario
+            } else if configuration.showsDemoControls,
+                      let saved = UserDefaults.standard.string(forKey: DemoDataScenario.preferenceKey),
+                      let scenario = DemoDataScenario(rawValue: saved) {
+                configuration.demoDataScenario = scenario
+            }
         }
         #endif
         return configuration

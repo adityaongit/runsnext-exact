@@ -6,10 +6,20 @@ struct NotificationStatusContent: View {
 
     var body: some View {
         Group {
-            LabeledContent("iPhone permission", value: store.notificationPermission.title)
-            LabeledContent("Registration", value: store.notificationRegistration.title)
+            LabeledContent("iPhone permission") {
+                Text(store.notificationPermission.title).foregroundStyle(Color.secondaryText)
+            }
+            LabeledContent("Registration") {
+                Text(store.notificationRegistration.title).foregroundStyle(Color.secondaryText)
+            }
             if case .failed(let message) = store.notificationRegistration {
-                Label(message, systemImage: "exclamationmark.circle").font(.subheadline).foregroundStyle(.red)
+                Label {
+                    Text(message).foregroundStyle(.primary)
+                } icon: {
+                    Image(systemName: "exclamationmark.circle")
+                        .foregroundStyle(.red).accessibilityHidden(true)
+                }
+                .font(.subheadline)
             }
             switch NotificationSetupAction.resolve(permission: store.notificationPermission, registration: store.notificationRegistration) {
             case .checkPermission:

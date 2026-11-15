@@ -9,6 +9,7 @@ struct BuildStatusPresentation {
     private var normalized: BuildStatus { BuildStatus(from: status) }
 
     var title: String {
+        if style == .app, normalized == .onHold { return "Needs approval" }
         if status == "approval" { return "Needs approval" }
         return style == .app ? normalized.displayName : status.capitalized
     }

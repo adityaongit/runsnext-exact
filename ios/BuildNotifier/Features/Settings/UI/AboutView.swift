@@ -6,7 +6,10 @@ struct AboutView: View {
         List {
             Section {
                 Label("runsnext", systemImage: "app")
-                LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0")
+                LabeledContent("Version") {
+                    Text(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0")
+                        .foregroundStyle(Color.secondaryText)
+                }
             }
             Section {
                 if let url = store.configuration.privacyURL { Link("Privacy policy", destination: url) }
@@ -14,7 +17,7 @@ struct AboutView: View {
             }
             Section {
                 Text("Builds refresh about once a minute. Widgets refresh independently and show their last sync time. Apple controls background refresh and notification delivery.")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(Color.secondaryText)
             }
         }
         .navigationTitle("About").navigationBarTitleDisplayMode(.inline)

@@ -36,7 +36,7 @@
   </tr>
 </table>
 
-<p align="center"><sub>Native app screenshots captured on iPhone 17 Pro Max running iOS 26.6.2, using illustrative demo fixtures. Live monitoring requires a configured backend and connected provider accounts.</sub></p>
+<p align="center"><sub>Native app screenshots captured on iPhone 17 Pro Simulator running iOS 27.2, using illustrative demo fixtures. Live monitoring requires a configured backend and connected provider accounts.</sub></p>
 
 ## From pipeline to pocket
 
@@ -60,6 +60,8 @@ Open **Projects** to see your watchlist and each branch’s latest run. Approval
 Native lists, grouped forms, system colors, and familiar iPhone navigation keep the focus on your builds. Choose **System**, **Light**, or **Dark** in Settings.
 
 Run the [local demo](#try-the-preview) to explore these screens, or follow the [screenshot guide](docs/screenshots.md) to capture the app on a simulator or your iPhone.
+
+The [native polish review](docs/native-polish-review.md) records the readability, layout, feedback, and accessibility work, with repeatable long-text and empty-workspace scenarios.
 
 ## Less checking. More context.
 
@@ -95,9 +97,9 @@ The backend monitors projects while the app is closed and sends updates through 
 
 ## Try the preview
 
-**This is a developer preview in a private repository.** The fntune backend is deployed, with Apple sign-in and Sandbox APNs configured. Physical-iPhone testing verified Apple sign-in, device registration, and real CircleCI builds. A live CircleCI build-start alert passed through the deployed queue and was accepted by APNs about 75 seconds after the build started during that test. APNs acceptance does not confirm that a banner appeared on the phone.
+**This is a developer preview in a private repository.** The fntune backend is deployed with Apple sign-in and separate Sandbox and Production APNs credentials. Physical-iPhone testing verified sign-in, registration, and real CircleCI builds. An internal TestFlight notification was also confirmed on the iPhone and opened the matching run details. Each verification is a point-in-time check; APNs acceptance alone does not establish delivery.
 
-A public TestFlight build is not available yet. The [internal TestFlight guide](docs/testflight.md) covers invitation-only installation, automatic updates, and uploading future builds without connecting an iPhone. Repository access is required for the source checkout below. Run the native interface locally with demo data, or configure your own backend.
+Invitation-only internal TestFlight is available; a public beta is not available yet. The [internal TestFlight guide](docs/testflight.md) covers installation, automatic updates, and uploading future builds without connecting an iPhone. Repository access is required for the source checkout below. Run the native interface locally with demo data, or configure your own backend.
 
 With **Xcode 26+**, an **iOS 26+ Simulator**, and **XcodeGen** installed:
 

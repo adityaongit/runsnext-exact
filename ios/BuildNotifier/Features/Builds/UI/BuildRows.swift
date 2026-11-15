@@ -8,13 +8,15 @@ struct BranchSummaryRow: View {
                 Text(build.branch).font(.body).foregroundStyle(.primary)
                     .fixedSize(horizontal: false, vertical: true)
             } icon: {
-                Image(systemName: "arrow.triangle.branch").foregroundStyle(.secondary)
+                Image(systemName: "arrow.triangle.branch")
+                    .foregroundStyle(Color.secondaryText)
+                    .accessibilityHidden(true)
             }
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) {
-                    StatusLabel(status: build.status, compact: true)
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    StatusLabel(status: build.status, compact: true).fixedSize()
                     Spacer(minLength: 8)
-                    duration
+                    duration.fixedSize()
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     StatusLabel(status: build.status, compact: true)
@@ -23,28 +25,37 @@ struct BranchSummaryRow: View {
             }
         }
         .padding(.vertical, 4)
+        .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
         .accessibilityElement(children: .combine)
     }
 
     private var duration: some View {
-        BuildDurationView(build: build).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+        BuildDurationView(build: build, showsLabel: true)
+            .font(.caption.monospacedDigit())
+            .foregroundStyle(Color.secondaryText)
     }
 }
 
 struct BuildDurationView: View {
     let build: BuildSummary
     var showsAwaitingStart = true
+    var showsLabel = false
 
     var body: some View {
         switch build.duration {
         case .notStarted:
             Text(showsAwaitingStart ? "Awaiting start" : "—").accessibilityLabel(showsAwaitingStart ? "Awaiting start" : "Duration unavailable")
         case .elapsed(let start):
-            Text(start, style: .timer)
+            if showsLabel {
+                Text("Elapsed \(start, style: .timer)")
+            } else {
+                Text(start, style: .timer)
+            }
         case .completed(let duration):
-            Text(duration.formattedDuration).accessibilityLabel("Duration \(duration.formattedDuration)")
+            Text(showsLabel ? "Duration \(duration.formattedDuration)" : duration.formattedDuration)
+                .accessibilityLabel("Duration \(duration.formattedDuration)")
         case .unavailable:
-            Text("—").accessibilityLabel("Duration unavailable")
+            Text(showsLabel ? "Duration unavailable" : "—").accessibilityLabel("Duration unavailable")
         }
     }
 }

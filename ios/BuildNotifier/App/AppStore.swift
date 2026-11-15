@@ -15,6 +15,9 @@ final class AppStore {
     var repositories: [RepositorySummary] = []
     var activity: [ActivityEvent] = []
     var connections: [Connection] = []
+    #if DEBUG
+    var demoDataScenario: DemoDataScenario = .demo
+    #endif
     var projects: [ProjectSummary] = []
     var preferences = NotificationPreferences()
     var watchLimit = WatchlistPolicy.defaultLimit

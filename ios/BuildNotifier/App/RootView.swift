@@ -36,7 +36,10 @@ struct RootView: View {
                 }
             }
         }
-        .tint(Color.blue)
+        #if DEBUG
+        .demoDataControls()
+        #endif
+        .tint(Color.accentColor)
         .preferredColorScheme(selectedAppearance == "dark" ? .dark : selectedAppearance == "light" ? .light : nil)
         .alert("Unable to complete request", isPresented: Binding(get: { store.errorMessage != nil }, set: { if !$0 { store.errorMessage = nil } })) {
             Button("OK") { store.errorMessage = nil }

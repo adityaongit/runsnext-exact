@@ -21,9 +21,12 @@ struct ManageProjectsView: View {
     var body: some View {
         List {
             Section {
-                LabeledContent("Watched projects", value: "\(watchedCount) of \(store.watchLimit)")
+                LabeledContent("Watched projects") {
+                    Text("\(watchedCount) of \(store.watchLimit)").foregroundStyle(Color.secondaryText)
+                }
             } footer: {
                 Text(watchedCount >= store.watchLimit ? "Turn off a project before watching another." : "Choose the projects you want to monitor and receive alerts for.")
+                    .foregroundStyle(Color.secondaryText)
             }
             if let error = store.settingsError {
                 Section { SettingsLoadError(message: error) }
@@ -46,11 +49,11 @@ struct ManageProjectsView: View {
                 ForEach(Provider.allCases) { provider in
                     let providerProjects = filteredProjects.filter { $0.provider == provider }
                     if !providerProjects.isEmpty {
-                        Section(provider.title) {
+                        Section {
                             ForEach(providerProjects) { project in
                                 ProjectWatchToggle(project: project, changingProjectID: $changingProjectID)
                             }
-                        }
+                        } header: { Text(provider.title).foregroundStyle(Color.secondaryText) }
                     }
                 }
             }

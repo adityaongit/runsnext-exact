@@ -13,8 +13,10 @@ struct ActivityView: View {
             if store.isOffline || store.configuration.isDemo {
                 Section {
                     if store.isOffline { FreshnessView(date: store.updatedAt, offline: true) }
-                    if store.configuration.isDemo { Text("Sample activity").font(.subheadline).foregroundStyle(.secondary) }
+                    if store.configuration.isDemo { Text("Sample activity").font(.subheadline).foregroundStyle(Color.secondaryText) }
                 }
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
             }
             if store.activity.isEmpty {
                 ContentUnavailableView("No activity yet", systemImage: "waveform.path", description: Text("Build starts, results, and approvals will appear here after your first sync."))
@@ -27,7 +29,7 @@ struct ActivityView: View {
                         }
                     }
                 } header: {
-                    Text(day, format: .dateTime.weekday(.wide).month(.abbreviated).day())
+                    dayLabel(day).foregroundStyle(Color.secondaryText)
                 }
             }
             if store.nextActivityCursor != nil {
@@ -47,6 +49,7 @@ struct ActivityView: View {
             }
         }
         .listStyle(.insetGrouped)
+        .listSectionSpacing(.compact)
         .navigationTitle("Activity")
         .navigationBarTitleDisplayMode(.large)
         .refreshable { await store.refresh() }
@@ -57,16 +60,22 @@ struct ActivityView: View {
             $0.occurredAt == $1.occurredAt ? $0.id < $1.id : $0.occurredAt > $1.occurredAt
         }
     }
+
+    private func dayLabel(_ day: Date) -> Text {
+        if Calendar.current.isDateInToday(day) { return Text("Today") }
+        if Calendar.current.isDateInYesterday(day) { return Text("Yesterday") }
+        return Text(day, format: .dateTime.weekday(.wide).month(.abbreviated).day())
+    }
 }
 
 private struct ActivityRow: View {
     let event: ActivityEvent
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(event.projectName).font(.headline)
+        VStack(alignment: .leading, spacing: 8) {
+            Text(event.projectName).font(.headline).fixedSize(horizontal: false, vertical: true)
             Label(event.branch, systemImage: "arrow.triangle.branch")
-                .font(.subheadline).foregroundStyle(.secondary)
+                .font(.subheadline).foregroundStyle(Color.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) {
@@ -81,12 +90,13 @@ private struct ActivityRow: View {
             }
         }
         .padding(.vertical, 4)
+        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
         .accessibilityElement(children: .combine)
     }
 
     private var timestamp: some View {
         Text(event.occurredAt, format: .dateTime.hour().minute())
-            .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            .font(.caption.monospacedDigit()).foregroundStyle(Color.secondaryText)
     }
 }
 

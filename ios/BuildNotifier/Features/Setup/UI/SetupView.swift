@@ -18,8 +18,8 @@ struct SetupView: View {
             Form {
                 Section {
                     Label(stepTitle, systemImage: stepSymbol).font(.headline)
-                    Text(stepDescription).foregroundStyle(.secondary)
-                } header: { Text("Step \(step + 1) of 3") }
+                    Text(stepDescription).foregroundStyle(Color.secondaryText)
+                } header: { Text("Step \(step + 1) of 3").foregroundStyle(Color.secondaryText) }
                 if let error = store.settingsError {
                     Section { SettingsLoadError(message: error) }
                 }
@@ -86,29 +86,37 @@ struct SetupView: View {
     }
 
     private var connections: some View {
-        Section("Providers") {
+        Section {
             ForEach(Provider.allCases) { provider in
                 Button { connectionProvider = provider } label: {
                     HStack {
                         Label(provider.title, systemImage: provider.symbol)
                         Spacer()
                         if store.connections.contains(where: { $0.provider == provider }) {
-                            Label("Connected", systemImage: "checkmark").font(.subheadline).foregroundStyle(.secondary)
+                            Label("Connected", systemImage: "checkmark").font(.subheadline).foregroundStyle(Color.secondaryText)
                         }
                     }
                 }
             }
-        }
+        } header: { Text("Providers").foregroundStyle(Color.secondaryText) }
     }
 
     private var projects: some View {
         Group {
             Section {
-                LabeledContent("Selected projects", value: "\(watchedCount) of \(store.watchLimit)")
+                LabeledContent("Selected projects") {
+                    Text("\(watchedCount) of \(store.watchLimit)").foregroundStyle(Color.secondaryText)
+                }
             } footer: {
-                if watchedCount >= store.watchLimit { Text("Turn off a project before selecting another.") }
+                if watchedCount >= store.watchLimit {
+                    Text("Turn off a project before selecting another.").foregroundStyle(Color.secondaryText)
+                }
             }
-            if store.projects.isEmpty {
+            if store.projects.isEmpty && store.isLoadingSettings {
+                Section {
+                    ProgressView("Finding your projects…")
+                }
+            } else if store.projects.isEmpty {
                 Section {
                     ContentUnavailableView("No projects found", systemImage: "folder", description: Text("Check that your provider token can access the projects you want to monitor."))
                     Button("Refresh projects") { Task { await store.loadSettings() } }
@@ -118,11 +126,11 @@ struct SetupView: View {
                 ForEach(Provider.allCases) { provider in
                     let projects = store.projects.filter { $0.provider == provider }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
                     if !projects.isEmpty {
-                        Section(provider.title) {
+                        Section {
                             ForEach(projects) { project in
                                 ProjectWatchToggle(project: project, changingProjectID: $changingProjectID)
                             }
-                        }
+                        } header: { Text(provider.title).foregroundStyle(Color.secondaryText) }
                     }
                 }
             }
@@ -134,6 +142,7 @@ struct SetupView: View {
             NotificationStatusContent()
         } footer: {
             Text("Builds refresh about once a minute. Delivery can be affected by Focus modes and iOS notification settings.")
+                .foregroundStyle(Color.secondaryText)
         }
     }
 }

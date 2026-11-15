@@ -16,23 +16,39 @@ struct DashboardView: View {
 
     var body: some View {
         List {
-            Section {
-                HStack {
-                    FreshnessView(date: store.updatedAt, offline: store.isOffline)
-                    Spacer()
-                    if store.isRefreshing { ProgressView().accessibilityLabel("Refreshing projects") }
+            if !cards.isEmpty || store.updatedAt != nil || store.isOffline {
+                Section {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 12) {
+                            workspaceLabel
+                            Spacer(minLength: 8)
+                            refreshStatus
+                        }
+                        VStack(alignment: .leading, spacing: 8) {
+                            workspaceLabel
+                            refreshStatus
+                        }
+                    }
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+                    .listRowSeparator(.hidden)
                 }
-                if store.connections.contains(where: \.needsReconnect) {
+            }
+            if store.connections.contains(where: \.needsReconnect) {
+                Section {
                     Button { store.selectedTab = 2 } label: {
-                        Label("Reconnect a provider", systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(.orange)
+                        Label {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Connection needs attention")
+                                Text("Reconnect in Settings to resume updates.")
+                                    .font(.subheadline).foregroundStyle(Color.secondaryText)
+                            }
+                        } icon: {
+                            Image(systemName: "exclamationmark.triangle")
+                                .foregroundStyle(.primary)
+                        }
                     }
                 }
-                if filter != .all {
-                    LabeledContent("Showing", value: filter.rawValue)
-                }
-            } footer: {
-                Text(store.configuration.isDemo ? "Sample projects" : "\(cards.count) watched \(cards.count == 1 ? "project" : "projects")")
             }
             if store.isLoadingSettings && cards.isEmpty {
                 Section {
@@ -60,13 +76,24 @@ struct DashboardView: View {
                 }
             } else if visible.isEmpty {
                 Section {
-                    ContentUnavailableView.search(text: search.isEmpty ? filter.rawValue.lowercased() : search)
+                    ContentUnavailableView {
+                        Label("No matching projects", systemImage: "magnifyingglass")
+                    } description: {
+                        Text("Try another project, branch, or run status.")
+                    } actions: {
+                        Button("Clear search and filters") {
+                            search = ""
+                            filter = .all
+                        }
+                        .buttonStyle(.bordered)
+                    }
                 }
             } else {
                 ForEach(visible) { card in ProjectSection(card: card, filter: filter, search: search) }
             }
         }
         .listStyle(.insetGrouped)
+        .listSectionSpacing(.compact)
         .navigationTitle("Projects")
         .navigationBarTitleDisplayMode(.large)
         .toolbar {
@@ -88,6 +115,22 @@ struct DashboardView: View {
         .task { if !store.didLoadSettings { await store.loadSettings() } }
         .refreshable { await store.loadSettings(); await store.refresh() }
     }
+
+    private var workspaceLabel: some View {
+        Text(store.configuration.isDemo ? "Sample projects" : "\(cards.count.formatted()) watched \(cards.count == 1 ? "project" : "projects")")
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(Color.secondaryText)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var refreshStatus: some View {
+        HStack(spacing: 8) {
+            FreshnessView(date: store.updatedAt, offline: store.isOffline)
+            if store.isRefreshing {
+                ProgressView().controlSize(.mini).accessibilityLabel("Refreshing projects")
+            }
+        }
+    }
 }
 
 private struct ProjectSection: View {
@@ -103,10 +146,11 @@ private struct ProjectSection: View {
             NavigationLink(value: AppRoute.project(card.project.id)) {
                 HStack(spacing: 12) {
                     Image(systemName: card.project.provider.symbol)
-                        .font(.title3).foregroundStyle(.secondary).frame(width: 24)
+                        .font(.title3).foregroundStyle(Color.secondaryText).frame(width: 24)
                         .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 5) {
+                    VStack(alignment: .leading, spacing: 8) {
                         Text(card.project.name).font(.headline)
+                            .fixedSize(horizontal: false, vertical: true)
                         ViewThatFits(in: .horizontal) {
                             HStack(spacing: 8) { projectContext }
                             VStack(alignment: .leading, spacing: 4) { projectContext }
@@ -114,6 +158,7 @@ private struct ProjectSection: View {
                     }
                 }
                 .padding(.vertical, 3)
+                .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
                 .accessibilityElement(children: .combine)
                 .accessibilityHint("View all branches and recent runs")
             }
@@ -121,7 +166,7 @@ private struct ProjectSection: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("No runs yet")
                     Text("Recent runs will appear after the next sync.")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                        .font(.subheadline).foregroundStyle(Color.secondaryText)
                 }
                 .padding(.vertical, 4)
             } else {
@@ -139,7 +184,7 @@ private struct ProjectSection: View {
     }
 
     @ViewBuilder private var projectContext: some View {
-        Text(card.project.provider.title).font(.caption).foregroundStyle(.secondary)
+        Text(card.project.provider.title).font(.caption).foregroundStyle(Color.secondaryText)
         if !card.branches.isEmpty { StatusLabel(status: card.aggregateStatus.rawValue, compact: true) }
     }
 }
@@ -148,7 +193,7 @@ private struct ProjectPlaceholder: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Project name").font(.headline)
-            Text("Loading branch status").font(.subheadline).foregroundStyle(.secondary)
+            Text("Loading branch status").font(.subheadline).foregroundStyle(Color.secondaryText)
         }
         .padding(.vertical, 4)
         .redacted(reason: .placeholder)

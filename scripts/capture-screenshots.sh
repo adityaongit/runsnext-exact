@@ -5,7 +5,7 @@ task_repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 task_output="$task_repo_root/docs/images"
 task_runtime=""
 task_device_type=""
-task_settle_seconds=4
+task_settle_seconds=12
 task_device=""
 task_scratch=""
 
@@ -18,7 +18,7 @@ Usage: ./scripts/capture-screenshots.sh [options]
   --output PATH          Destination directory (default: docs/images)
   --runtime IDENTIFIER   Installed iOS 26+ runtime; defaults to the newest available
   --device-type ID       iPhone device type; defaults to iPhone 17 Pro when available
-  --settle-seconds N     Wait after each launch (default: 4; range: 1-30)
+  --settle-seconds N     Wait after each launch (default: 12; range: 1-30)
   --help                Show this help
 
 The script builds and installs the Debug app, captures six PNGs, and deletes only
