@@ -127,12 +127,12 @@ final class MacStore {
             if isSignedIn { accountDidLoad?() }
             refreshVisible(includeWindowContent: openedWindow)
         } else {
-            restore()
+            restoreSession()
         }
     }
 
-    private func restore() {
-        guard restoreTask == nil else { return }
+    func restoreSession() {
+        guard !didRestore, restoreTask == nil else { return }
         isStarting = true
         restoreTask = Task { [weak self] in
             guard let self else { return }
@@ -432,7 +432,7 @@ final class MacStore {
                 applyWorkspace(saved.workspace)
             }
         }
-        if isSignedIn, canRead { accountDidLoad?() }
+        if isSignedIn { accountDidLoad?() }
     }
 
     private func clearAccount() {

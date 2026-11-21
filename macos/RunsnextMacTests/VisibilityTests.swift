@@ -18,6 +18,14 @@ final class VisibilityTests: XCTestCase {
         let client = APIClient(baseURL: URL(string: "https://runsnext.example"), session: session, vault: StubSession())
         let store = MacStore(api: client)
 
+        let restored = expectation(description: "Restored account can register for remote notifications at login")
+        store.accountDidLoad = { restored.fulfill() }
+        store.restoreSession()
+        await fulfillment(of: [restored], timeout: 3)
+        XCTAssertTrue(store.isSignedIn)
+        XCTAssertFalse(store.loadingWorkspace, "Launch at login does not fetch the hidden workspace")
+        store.accountDidLoad = nil
+
         store.updateVisibility(windowVisible: true, popoverVisible: false)
         await fulfillment(of: [started], timeout: 3)
         store.updateVisibility(windowVisible: true, popoverVisible: true)

@@ -43,6 +43,7 @@ final class MacApplication: NSObject, NSApplicationDelegate, NSWindowDelegate, N
             guard let self else { return }
             Task { await self.notifications.inspect(store: self.store) }
         }
+        store.restoreSession()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
