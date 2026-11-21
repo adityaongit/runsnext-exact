@@ -1,3 +1,4 @@
+import RunsnextClient
 import AppIntents
 import SwiftUI
 import WidgetKit
@@ -45,10 +46,9 @@ struct BuildTimelineProvider: AppIntentTimelineProvider {
         .init(date: .now, snapshot: SharedSnapshots.readForCurrentAccount(), repositoryID: configuration.repository?.id)
     }
     func timeline(for configuration: RepositoryIntent, in context: Context) async -> Timeline<BuildEntry> {
-        let fetched = await WidgetFetcher.fetch()
-        let snapshot = WidgetCredentialStore.read() == nil ? .empty : (fetched ?? SharedSnapshots.readForCurrentAccount())
+        let snapshot = SharedSnapshots.readForCurrentAccount()
         let entry = BuildEntry(date: .now, snapshot: snapshot, repositoryID: configuration.repository?.id)
-        return Timeline(entries: [entry], policy: .after(Date().addingTimeInterval(900)))
+        return Timeline(entries: [entry], policy: .never)
     }
 }
 
@@ -80,7 +80,7 @@ struct BuildWidgetView: View {
             }
             Spacer(minLength: 0)
             if entry.snapshot.updatedAt != .distantPast {
-                HStack(spacing: 4) { Text("Synced"); Text(entry.snapshot.updatedAt, style: .relative); Text("ago") }
+                Text("Saved \(entry.snapshot.updatedAt, format: .dateTime.month(.abbreviated).day().hour().minute())")
                     .font(.caption2).foregroundStyle(.secondary)
             }
         }

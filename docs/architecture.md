@@ -1,28 +1,26 @@
 # Architecture and ownership
 
-The native app, widgets, and backend share wire contracts, not provider secrets. The public `BuildNotifierCore` package retains the imported Mac provider models and repository grouping API.
+The backend owns provider credentials and monitoring. The Mac and iPhone apps share account transport, cache, build policies, and wire contracts through `RunsnextClient`. `BuildNotifierCore` supplies provider models and repository grouping.
 
 ## iOS
 
 | Change | Start here |
 | --- | --- |
 | Account startup, foreground entry, sign-out, pending links | `BuildNotifier/App/AppStore.swift` and its focused feature extensions |
-| APNs callbacks and installation identity | `Services/Portable/AppPlatformEvents.swift`, `Services/Portable/InstallationState.swift` |
-| Shared asynchronous read/reload rules | `Services/Portable/AsyncReload.swift` |
-| Account transport, refresh-token rotation, local caching | `Services/Portable/` |
-| Apple authorization and Live Activity observation | `Services/Platform/` |
-| Project grouping, search, branch priority, watch policy | `Features/Projects/Domain/` |
-| Confirmed build/pipeline requests and elapsed duration | `Features/Builds/Domain/` |
+| APNs callbacks, Apple authorization, and Live Activities | `BuildNotifier/App/BuildNotifierApp.swift` and `BuildNotifier/Services/Platform/` |
 | A screen or a reusable feature component | The owning `Features/<Feature>/UI/` folder |
-| API dates, links, summaries/details, widget snapshots, ActivityKit content | `Shared/Contracts/` |
 | Status icons and colors | `Shared/Presentation/BuildStatusPresentation.swift` |
-| Widget fetching or configuration | `BuildNotifierWidgets/` |
+| Widget rendering and App Group persistence | `BuildNotifierWidgets/` and `Shared/Platform/` |
 
 The app composes platform services. UI code calls the application facade rather than reconstructing startup or foreground service sequences. Platform events are typed and retain cold-start links through one installation-state owner. Portable code has no dependency on SwiftUI, ActivityKit, or app screens, so the same sources run in host tests.
 
-Shared build details contain a summary plus jobs and actions, while encoding the existing flat API JSON. Widgets reuse the date/link/summary projection contracts and retain their separate read-only credential. App and widget status rendering deliberately retain their existing surface-specific appearances; status normalization has one source.
+Shared build details contain a summary plus jobs and actions and encode the existing flat API JSON. Widgets read the last saved snapshot from the App Group. The backend continues serving the separate read-only credential for older widgets.
 
 Resource readers share in-flight work. Mutations explicitly invalidate it before asking for fresh data. Account changes invalidate work and select an account-bound cache. Action requests retain immutable parameters and one request identity across retries.
+
+## macOS
+
+The AppKit status item and native workspace window report visibility to the Mac store. The store coalesces reads across visible surfaces and cancels requests when both close. The Mac target owns local push registration, Apple sign-in, and launch at login. Build it with the `RunsnextMac` scheme in the generated Xcode project.
 
 ## Backend
 
@@ -33,11 +31,12 @@ Resource readers share in-flight work. Mutations explicitly invalidate it before
 | Connection ownership, provider credentials, watch selection/discovery | `src/connections.ts` |
 | Provider HTTP formats and typed operations | `src/providers.ts`, `src/providers/contracts.ts` |
 | Action idempotency, outcome classification, reconciliation | `src/actions.ts` |
-| Repository/build summaries and activity pagination | `src/repositories.ts`, `src/activity.ts` |
-| Polling lease, observation acceptance, baseline and terminal-state rules | `src/monitor.ts` |
+| Conditional workspace, repository projection, activity pagination | `src/workspace.ts`, `src/repositories.ts`, `src/activity.ts` |
+| Signed event receipt, project scope, and monitoring mode | `src/webhooks.ts`, `src/webhook-payload.ts` |
+| Observation acceptance, baseline, and terminal-state rules | `src/observations.ts`, `src/monitor.ts` |
 | Notification payloads, transactional outbox, delivery state | `src/notifications.ts` |
 | APNs HTTP/2 and signing | `src/apns.ts` |
-| Dispatch, post-poll publication, maintenance | `src/jobs.ts` |
+| Dispatch, post-commit publication, recovery and retention | `src/jobs.ts` |
 | Vercel queue topics, payloads, retry adapter | `src/queue.ts` |
 | Device/widget/Live Activity registration | `src/registrations.ts` |
 | Optional Vercel browser authorization | `src/vercel-authorization.ts` |

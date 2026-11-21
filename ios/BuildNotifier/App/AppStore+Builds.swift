@@ -1,57 +1,42 @@
+import RunsnextClient
 import SwiftUI
 import WidgetKit
 
 extension AppStore {
-    func refresh() async {
-        guard isSignedIn, !configuration.isDemo else { return }
+    func refresh() async { await loadSettings() }
+
+    func loadActivity() async {
+        guard isSignedIn, isSceneActive, !configuration.isDemo else { return }
         let epoch = accountEpoch
         do {
-            let update = try await dashboardReload.load { [api] in
-                let repositories: Result<RepositoriesResponse, Error>
-                do { repositories = .success(try await api.get("/v1/repositories")) }
-                catch { repositories = .failure(error) }
-                let activity: Result<ActivityResponse, Error>
-                do { activity = .success(try await api.get("/v1/activity")) }
-                catch { activity = .failure(error) }
-                return DashboardUpdate(repositories: repositories, activity: activity)
+            let response = try await activityReload.load { [api] in
+                try await api.get("/v1/activity")
             }
-            guard isCurrentAccount(epoch) else { return }
-            switch update.repositories {
-            case .success(let response):
-                repositories = response.items
-                updatedAt = response.updatedAt
-                isOffline = false
-                publishSnapshot()
-            case .failure(let error):
-                isOffline = true
-                report(error)
-            }
-            guard isCurrentAccount(epoch) else { return }
-            switch update.activity {
-            case .success(let response):
+            guard isCurrentAccount(epoch), isSceneActive else { return }
+            if activity != response.items {
                 activity = response.items
-                nextActivityCursor = response.nextCursor
-            case .failure(let error): report(error)
+                cache?.save(response.items, key: "activity")
             }
-            guard isCurrentAccount(epoch) else { return }
-            saveDashboard()
-            await liveActivities.update(builds: repositories.flatMap(\.builds))
+            nextActivityCursor = response.nextCursor
         } catch { if isCurrentAccount(epoch) { report(error) } }
     }
 
     func loadMoreActivity() async {
-        guard isSignedIn, let cursor = nextActivityCursor else { return }
+        guard isSignedIn, isSceneActive, let cursor = nextActivityCursor else { return }
         let epoch = accountEpoch
         do {
-            let response = try await activityReload.load { [api] in
-                let response: ActivityResponse = try await api.get("/v1/activity?cursor=\(APIClient.component(cursor))")
-                return response
+            let response = try await activityPageReload.load { [api] in
+                try await api.get("/v1/activity?cursor=\(APIClient.component(cursor))")
             }
-            guard isCurrentAccount(epoch), nextActivityCursor == cursor else { return }
+            guard isCurrentAccount(epoch), isSceneActive, nextActivityCursor == cursor else { return }
             let known = Set(activity.map(\.id))
             activity += response.items.filter { !known.contains($0.id) }
             nextActivityCursor = response.nextCursor
         } catch { if isCurrentAccount(epoch) { report(error) } }
+    }
+
+    func buildSummary(_ id: String) -> BuildSummary? {
+        repositories.lazy.flatMap(\.builds).first { $0.id == id }
     }
 
     func detail(_ id: String) async throws -> (BuildDetail, Bool) {
@@ -99,26 +84,15 @@ extension AppStore {
     }
 
     func publishSnapshot() {
-        SharedSnapshots.save(WidgetSnapshot(repositories: .init(items: repositories, updatedAt: updatedAt ?? .now),
-                                           credentialFingerprint: WidgetCredentialStore.read()?.fingerprint))
-        WidgetCenter.shared.reloadAllTimelines()
-    }
-
-    func saveDashboard() {
-        guard let updatedAt else { return }
-        cache?.save(CachedDashboard(repositories: .init(items: repositories, updatedAt: updatedAt), activity: activity), key: "dashboard")
+        guard !configuration.isDemo, let updatedAt else { return }
+        let snapshot = WidgetSnapshot(repositories: .init(items: repositories, updatedAt: updatedAt),
+                                      credentialFingerprint: nil)
+        if SharedSnapshots.save(snapshot) { WidgetCenter.shared.reloadAllTimelines() }
     }
 
     func reloadDashboard() async {
-        dashboardReload.invalidate()
-        activityReload.invalidate()
+        workspaceReload.invalidate()
         await refresh()
+        if selectedTab == 1 { await loadActivity() }
     }
 }
-
-
-struct DashboardUpdate {
-    let repositories: Result<RepositoriesResponse, Error>
-    let activity: Result<ActivityResponse, Error>
-}
-

@@ -1,9 +1,5 @@
 import XCTest
-#if canImport(BuildNotifier)
-@testable import BuildNotifier
-#else
-@testable import BuildNotifierClient
-#endif
+@testable import RunsnextClient
 
 final class AccountCacheTests: XCTestCase {
     private struct CachedValue: Codable, Equatable { let value: String }
@@ -71,6 +67,7 @@ final class PlatformEventTests: XCTestCase {
             default: XCTFail("Unexpected event")
             }
         }
+        events.receivedPushToken(Data([0x01, 0xaf]))
         events.openedBuild("circleci:live-route")
         XCTAssertEqual(received, ["token:01af", "build:circleci:queued-route", "build:circleci:live-route"])
         XCTAssertEqual(installation.consumePendingBuild(), "circleci:live-route")

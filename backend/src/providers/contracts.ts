@@ -12,5 +12,14 @@ export interface ProviderClient {
     projects(access: ProviderAccess): Promise<RemoteProject[]>;
     builds(project: ProviderProject, access: ProviderAccess): Promise<ProviderBuild[]>;
     detail(remoteId: string, project: ProviderProject, access: ProviderAccess): Promise<ProviderBuild>;
+    webhookDetail?(remoteId: string, project: ProviderProject, access: ProviderAccess): Promise<ProviderBuild>;
     action(command: ProviderCommand, project: ProviderProject, access: ProviderAccess): Promise<unknown>;
+}
+
+export function circleProjectMatches(actual: unknown, expected: string) {
+    const normalize = (value: string) => {
+        const slug = value.replace(/^github\//i, 'gh/').replace(/^bitbucket\//i, 'bb/');
+        return /^(gh|bb)\//i.test(slug) ? slug.toLowerCase() : slug;
+    };
+    return typeof actual === 'string' && normalize(actual) === normalize(expected);
 }

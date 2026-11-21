@@ -6,9 +6,16 @@
   "functions": {
     "api/index.ts": { "maxDuration": 300 },
     "api/cron.ts": { "maxDuration": 300 },
+    "api/recovery.ts": { "maxDuration": 120 },
+    "api/retention.ts": { "maxDuration": 120 },
+    "api/queues/event.ts": { "maxDuration": 75, "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "runsnext-provider-events" }] },
     "api/queues/poll.ts": { "maxDuration": 300, "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "build-notifier-polls" }] },
     "api/queues/push.ts": { "maxDuration": 60, "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "build-notifier-pushes" }] }
   },
   "rewrites": [{ "source": "/v1/:path*", "destination": "/api/index" }, { "source": "/health", "destination": "/api/index" }],
-  "crons": [{ "path": "/api/cron", "schedule": "* * * * *" }]
+  "crons": [
+    { "path": "/api/cron", "schedule": "* * * * *" },
+    { "path": "/api/recovery", "schedule": "0 * * * *" },
+    { "path": "/api/retention", "schedule": "0 4 * * *" }
+  ]
 }

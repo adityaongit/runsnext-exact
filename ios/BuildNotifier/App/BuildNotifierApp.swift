@@ -1,3 +1,4 @@
+import RunsnextClient
 import SwiftUI
 import UserNotifications
 
@@ -45,12 +46,7 @@ struct BuildNotifierApp: App {
                     await store.start()
                 }
                 .task(id: scenePhase) {
-                    guard scenePhase == .active else { return }
-                    await store.becameActive()
-                    while !Task.isCancelled {
-                        do { try await Task.sleep(for: .seconds(60)) } catch { return }
-                        await store.refresh()
-                    }
+                    await store.setSceneActive(scenePhase == .active)
                 }
                 .onOpenURL { url in
                     if let id = SafeLink.buildID(url) { store.route(buildID: id) }

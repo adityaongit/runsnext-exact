@@ -1,3 +1,4 @@
+import RunsnextClient
 import Foundation
 
 struct AppConfiguration {

@@ -1,3 +1,4 @@
+import RunsnextClient
 import SwiftUI
 
 struct ConnectionDetailView: View {
@@ -32,6 +33,8 @@ struct ConnectionDetailView: View {
             }
             Section {
                 NavigationLink("Manage projects") { ManageProjectsView() }
+                Button("Refresh projects", systemImage: "arrow.clockwise") { Task { await store.refreshCatalog(current) } }
+                    .disabled(current.needsReconnect)
                 Button("Replace API token") { reconnecting = current }
             }
             .disabled(disconnecting)

@@ -14,6 +14,8 @@ configFiles:
 packages:
   BuildNotifierCore:
     path: ../Packages/BuildNotifierCore
+  RunsnextClient:
+    path: ../Packages/RunsnextClient
 settings:
   base:
     SWIFT_VERSION: '5.9'
@@ -68,6 +70,7 @@ targets:
     dependencies:
       - target: BuildNotifierWidgets
       - package: BuildNotifierCore
+      - package: RunsnextClient
   BuildNotifierWidgets:
     type: app-extension
     platform: iOS
@@ -90,6 +93,7 @@ targets:
         keychain-access-groups: ['$(AppIdentifierPrefix)$(BN_BUNDLE_ID).widget-reader']
     dependencies:
       - package: BuildNotifierCore
+      - package: RunsnextClient
     settings:
       base:
         TARGETED_DEVICE_FAMILY: '1'
@@ -111,6 +115,8 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
     dependencies:
       - target: BuildNotifier
+      - package: BuildNotifierCore
+      - package: RunsnextClient
   BuildNotifierUITests:
     type: bundle.ui-testing
     platform: iOS
@@ -123,6 +129,59 @@ targets:
         TEST_TARGET_NAME: BuildNotifier
     dependencies:
       - target: BuildNotifier
+  RunsnextMac:
+    type: application
+    platform: macOS
+    deploymentTarget: '14.0'
+    sources: [../macos/RunsnextMac]
+    info:
+      path: ../macos/RunsnextMac/Info.plist
+      properties:
+        CFBundleDisplayName: runsnext
+        CFBundleName: runsnext
+        CFBundleShortVersionString: '$(MARKETING_VERSION)'
+        CFBundleVersion: '$(CURRENT_PROJECT_VERSION)'
+        CFBundleURLTypes:
+          - CFBundleURLName: com.buildnotifier.macos
+            CFBundleURLSchemes: [buildnotifier]
+        LSApplicationCategoryType: public.app-category.developer-tools
+        LSUIElement: true
+        BNAPIBaseURL: '$(BN_API_BASE_URL)'
+        BNPrivateKeychainGroup: '$(AppIdentifierPrefix)$(BN_BUNDLE_ID)'
+        BNPushEnvironment: '$(BN_PUSH_ENVIRONMENT)'
+        BNPrivacyURL: '$(BN_PRIVACY_URL)'
+        ITSAppUsesNonExemptEncryption: false
+    entitlements:
+      path: ../macos/RunsnextMac/RunsnextMac.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.network.client: true
+        com.apple.developer.aps-environment: '$(BN_PUSH_ENVIRONMENT)'
+        com.apple.developer.applesignin: [Default]
+        keychain-access-groups: ['$(AppIdentifierPrefix)$(BN_BUNDLE_ID)']
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: '$(BN_BUNDLE_ID)'
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: ''
+        CURRENT_PROJECT_VERSION: '1'
+        ENABLE_HARDENED_RUNTIME: YES
+    dependencies:
+      - package: BuildNotifierCore
+      - package: RunsnextClient
+  RunsnextMacTests:
+    type: bundle.unit-test
+    platform: macOS
+    deploymentTarget: '14.0'
+    sources: [../macos/RunsnextMacTests]
+    settings:
+      base:
+        TARGETED_DEVICE_FAMILY: ''
+        PRODUCT_BUNDLE_IDENTIFIER: '$(BN_BUNDLE_ID).macos.tests'
+        GENERATE_INFOPLIST_FILE: YES
+    dependencies:
+      - target: RunsnextMac
+      - package: RunsnextClient
 schemes:
   BuildNotifier:
     build:
@@ -132,6 +191,17 @@ schemes:
     test:
       config: Debug
       targets: [BuildNotifierTests, BuildNotifierUITests]
+    run:
+      config: Debug
+    archive:
+      config: Release
+  RunsnextMac:
+    build:
+      targets:
+        RunsnextMac: all
+    test:
+      config: Debug
+      targets: [RunsnextMacTests]
     run:
       config: Debug
     archive:

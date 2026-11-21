@@ -19,35 +19,53 @@ export function livePayload(build: Build, timestamp: number) {
     } };
 }
 
-async function outbox(tx: Query, accountId: string, eventId: string | null, target: Registration, kind: Push['target_kind'], payload: PushPayload) {
-    await tx.query('INSERT INTO outbox(id,account_id,event_id,target_id,target_kind,token,environment,payload) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING',
-        [randomUUID(), accountId, eventId, target.id, kind, target.token, target.environment, JSON.stringify(payload)]);
-}
-
-export async function notifyBuild(tx: Query, build: Build, accountId: string, eventId: string | null, preferences: Preferences, observedAt: Date) {
-    if (eventId && wantsAlert(build.status, preferences)) {
+export async function notifyBuilds(tx: Query, changes: { build: Build; eventId: string | null }[], accountId: string,
+    preferences: Preferences | undefined, observedAt: Date): Promise<string[]> {
+    if (!changes.length) return [];
+    const outgoing: { id: string; event_id: string | null; target_id: string; target_kind: Push['target_kind']; token: string;
+        environment: PushEnvironment; payload: PushPayload }[] = [];
+    function add(eventId: string | null, target: Registration, kind: Push['target_kind'], payload: PushPayload) {
+        outgoing.push({ id: randomUUID(), event_id: eventId, target_id: target.id, target_kind: kind,
+            token: target.token, environment: target.environment, payload });
+    }
+    const alerts = changes.filter(({ build, eventId }) => preferences && eventId &&
+        (wantsAlert(build.status, preferences) || (build.provider === 'vercel' && build.status === 'queued' && preferences.started)));
+    if (alerts.length) {
         const devices = await tx.query<Registration>('SELECT id,token,environment FROM devices WHERE account_id=$1', [accountId]);
-        for (const device of devices.rows) {
-            await outbox(tx, accountId, eventId, device, 'device', {
+        for (const { build, eventId } of alerts) for (const device of devices.rows) {
+            add(eventId, device, 'device', {
                 aps: { alert: { title: `${build.projectName}: ${build.status}`, body: build.branch }, sound: 'default', 'thread-id': build.projectId },
                 buildId: build.id, url: `buildnotifier://build?id=${encodeURIComponent(build.id)}`,
             });
         }
     }
-    const activities = await tx.query<Registration>('SELECT id,token,environment FROM live_activities WHERE build_id=$1 AND expires_at>now()', [build.id]);
+    const byId = new Map(changes.map(change => [change.build.id, change]));
+    const activities = await tx.query<Registration & { build_id: string }>(`SELECT id,token,environment,build_id FROM live_activities
+        WHERE account_id=$1 AND build_id=ANY($2::uuid[]) AND expires_at>now()`, [accountId, [...byId.keys()]]);
     for (const activity of activities.rows) {
-        await outbox(tx, accountId, eventId, activity, 'activity', livePayload(build, Math.floor(observedAt.getTime() / 1000)));
+        const { build, eventId } = byId.get(activity.build_id)!;
+        add(eventId, activity, 'activity', livePayload(build, Math.floor(observedAt.getTime() / 1000)));
     }
+    if (!outgoing.length) return [];
+    const rows = await tx.query<{ id: string }>(`INSERT INTO outbox(id,account_id,event_id,target_id,target_kind,token,environment,payload)
+        SELECT id,$1,event_id,target_id,target_kind,token,environment,payload FROM jsonb_to_recordset($2::jsonb)
+        AS jobs(id uuid,event_id uuid,target_id text,target_kind text,token text,environment text,payload jsonb)
+        ON CONFLICT DO NOTHING RETURNING id`, [accountId, JSON.stringify(outgoing)]);
+    return rows.rows.map(row => row.id);
 }
 
 export async function readyPushes(db: Query) {
     return (await db.query<{ id: string }>('SELECT id FROM outbox WHERE delivered_at IS NULL AND attempts<10 AND next_attempt_at<=now() AND (lease_until IS NULL OR lease_until<now()) ORDER BY next_attempt_at LIMIT 500')).rows;
 }
 
-export async function deliverPush(db: Database, id: string, send: PushSender) {
+export async function deliverPush(db: Database, id: string, send: PushSender): Promise<number | undefined> {
     const push = await one<Push>(db, `UPDATE outbox SET lease_until=now()+interval '1 minute',attempts=attempts+1
         WHERE id=$1 AND delivered_at IS NULL AND attempts<10 AND next_attempt_at<=now() AND (lease_until IS NULL OR lease_until<now()) RETURNING *`, [id]);
-    if (!push) return;
+    if (!push) {
+        const pending = await one<{ next_at: Date }>(db, `SELECT GREATEST(next_attempt_at,COALESCE(lease_until,now())) AS next_at
+            FROM outbox WHERE id=$1 AND delivered_at IS NULL AND attempts<10`, [id]);
+        return pending ? Math.max(1, Math.ceil((new Date(pending.next_at).getTime() - Date.now()) / 1000)) : undefined;
+    }
     // Registrations can be removed or rotated after this push was queued.
     const table = push.target_kind === 'activity' ? 'live_activities' : 'devices';
     const target = await one(db, `SELECT id FROM ${table} WHERE id=$1 AND account_id=$2 AND token=$3 AND environment=$4`, [push.target_id, push.account_id, push.token, push.environment]);
@@ -72,5 +90,6 @@ export async function deliverPush(db: Database, id: string, send: PushSender) {
         const delay = Math.min(3600, 30 * 2 ** Math.min(push.attempts, 7));
         await db.query('UPDATE outbox SET lease_until=NULL,last_error=$2,next_attempt_at=$3 WHERE id=$1', [id,
             error instanceof Error ? error.message.slice(0, 120) : 'Delivery failed', new Date(Date.now() + delay * 1000)]);
+        return push.attempts < 10 ? delay : undefined;
     }
 }

@@ -1,0 +1,518 @@
+import AuthenticationServices
+import BuildNotifierCore
+import Foundation
+import Observation
+import RunsnextClient
+
+enum WorkspaceSection: String, CaseIterable, Identifiable {
+    case projects = "Projects"
+    case activity = "Activity"
+    case settings = "Settings"
+
+    var id: Self { self }
+    var symbol: String {
+        switch self {
+        case .projects: "square.grid.2x2"
+        case .activity: "clock"
+        case .settings: "gear"
+        }
+    }
+}
+
+struct MacAction: Identifiable {
+    let id: String
+    let title: String
+    let target: String
+    let path: String
+    let body: [String: Any]
+    let destructive: Bool
+
+    init(_ request: WorkflowActionRequest, target: String) {
+        id = request.id
+        title = request.title
+        self.target = target
+        path = "/v1/builds/\(APIClient.component(request.buildID))/actions"
+        body = request.body
+        destructive = request.action == .cancel
+    }
+
+    init(_ request: PipelineRequest, target: String) {
+        id = request.id
+        title = "Deploy"
+        self.target = target
+        path = "/v1/projects/\(APIClient.component(request.projectID))/deploy"
+        body = request.body
+        destructive = false
+    }
+}
+
+@MainActor
+@Observable
+final class MacStore {
+    let api: APIClient
+    let baseURL: URL?
+    let environment: String
+    let installation = InstallationState()
+
+    var section: WorkspaceSection? = .projects
+    var presentedError: String?
+    private(set) var isSignedIn = false
+    private(set) var isStarting = false
+    private(set) var workspace: WorkspaceResponse?
+    private(set) var cards: [ProjectCardModel] = []
+    private(set) var attention: [BuildSummary] = []
+    private(set) var recent: [BuildSummary] = []
+    private(set) var activity: [ActivityEvent] = []
+    private(set) var activityCursor: String?
+    private(set) var workspaceError: String?
+    private(set) var activityError: String?
+    private(set) var detailError: String?
+    private(set) var selectedBuildID: String?
+    private(set) var selectedDetail: BuildDetail?
+    private(set) var pendingAction: MacAction?
+    private(set) var actionMessage: String?
+    private(set) var performingAction = false
+
+    @ObservationIgnored private var accountSession: AccountSession?
+    @ObservationIgnored private var cache: CacheStore?
+    @ObservationIgnored private var etag: String?
+    @ObservationIgnored private var didRestore = false
+    @ObservationIgnored private var windowVisible = false
+    @ObservationIgnored private var popoverVisible = false
+    @ObservationIgnored private var restoreTask: Task<Void, Never>?
+    @ObservationIgnored private var workspaceTask: Task<Void, Never>?
+    @ObservationIgnored private var workspaceRequestID = UUID()
+    @ObservationIgnored private var workspaceDirty = false
+    @ObservationIgnored private var pendingDetailRefreshID: String?
+    @ObservationIgnored private var pendingActionID: String?
+    @ObservationIgnored var accountDidLoad: (() -> Void)?
+
+    private let workspaceRead = AsyncReload<WorkspaceRead>()
+    private let activityRead = AsyncReload<ActivityResponse>()
+    private let detailRead = AsyncReload<BuildDetail>()
+    private let monitoringRead = AsyncReload<ProjectMonitoring>()
+
+    var loadingWorkspace: Bool { workspaceRead.isLoading }
+    var loadingActivity: Bool { activityRead.isLoading }
+    var loadingDetail: Bool { detailRead.isLoading }
+    var loadingMonitoring: Bool { monitoringRead.isLoading }
+    var canRead: Bool { isSignedIn && (windowVisible || popoverVisible) }
+
+    init(bundle: Bundle = .main, api: APIClient? = nil) {
+        let baseURL = SafeLink.web(bundle.object(forInfoDictionaryKey: "BNAPIBaseURL") as? String)
+        self.baseURL = baseURL
+        environment = bundle.object(forInfoDictionaryKey: "BNPushEnvironment") as? String == "production" ? "production" : "sandbox"
+        self.api = api ?? APIClient(baseURL: baseURL)
+    }
+
+    func updateVisibility(windowVisible: Bool, popoverVisible: Bool) {
+        let openedWindow = !self.windowVisible && windowVisible
+        let openedPopover = !self.popoverVisible && popoverVisible
+        self.windowVisible = windowVisible
+        self.popoverVisible = popoverVisible
+        guard windowVisible || popoverVisible else {
+            cancelWorkspaceRead()
+            activityRead.invalidate()
+            detailRead.invalidate()
+            monitoringRead.invalidate()
+            return
+        }
+        if !windowVisible {
+            activityRead.invalidate()
+            detailRead.invalidate()
+            monitoringRead.invalidate()
+        }
+        guard openedWindow || openedPopover else { return }
+        if didRestore {
+            if isSignedIn { accountDidLoad?() }
+            refreshVisible(includeWindowContent: openedWindow)
+        } else {
+            restore()
+        }
+    }
+
+    private func restore() {
+        guard restoreTask == nil else { return }
+        isStarting = true
+        restoreTask = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                self.didRestore = true
+                self.isStarting = false
+                self.restoreTask = nil
+                self.refreshVisible(includeWindowContent: self.windowVisible)
+            }
+            await self.api.setSessionInvalidationHandler { [weak self] id in
+                guard self?.accountSession?.id == id else { return }
+                self?.clearAccount()
+                self?.presentedError = "Your session expired. Sign in again to continue."
+            }
+            do {
+                if try await self.api.restore() { await self.loadAccount() }
+            } catch { self.report(error) }
+        }
+    }
+
+    func signIn(_ result: Result<ASAuthorization, Error>, nonce: AppleSignInNonce?) async {
+        guard !isStarting, !isSignedIn else { return }
+        isStarting = true
+        defer { isStarting = false }
+        do {
+            let authorization = try result.get()
+            guard let nonce,
+                  let credential = authorization.credential as? ASAuthorizationAppleIDCredential,
+                  let token = credential.identityToken.flatMap({ String(data: $0, encoding: .utf8) }),
+                  let code = credential.authorizationCode.flatMap({ String(data: $0, encoding: .utf8) }) else {
+                throw APIError(code: "apple_sign_in", message: "Apple did not return sign-in credentials. Try again.", status: 0)
+            }
+            try await api.signIn(identityToken: token, nonce: nonce.raw, authorizationCode: code)
+            await loadAccount()
+            refreshVisible(includeWindowContent: windowVisible)
+        } catch let error as ASAuthorizationError where error.code == .canceled {
+            return
+        } catch { report(error) }
+    }
+
+    func signOut() async {
+        guard isSignedIn, !isStarting else { return }
+        isStarting = true
+        defer { isStarting = false }
+        do {
+            let _: EmptyResponse = try await api.mutate("/v1/devices/\(installation.deviceID)", method: "DELETE")
+            try await api.logout()
+            clearAccount()
+        } catch { report(error) }
+    }
+
+    func deleteAccount() async {
+        guard isSignedIn, !isStarting else { return }
+        isStarting = true
+        defer { isStarting = false }
+        do {
+            let _: EmptyResponse = try await api.mutate("/v1/account", method: "DELETE")
+            try? await api.clearSession()
+            clearAccount()
+        } catch { report(error) }
+    }
+
+    func show(section: WorkspaceSection?) {
+        if section != .activity { activityRead.invalidate() }
+        if section != .projects {
+            detailRead.invalidate()
+            selectedBuildID = nil
+            selectedDetail = nil
+        }
+        if section != .settings { monitoringRead.invalidate() }
+        if section == .activity, windowVisible {
+            Task { await loadActivity() }
+        }
+    }
+
+    func openBuild(_ id: String) {
+        section = .projects
+        if id != selectedBuildID {
+            detailRead.invalidate()
+            selectedBuildID = id
+            selectedDetail = nil
+            detailError = nil
+        }
+        if windowVisible, isSignedIn { Task { await loadDetail() } }
+    }
+
+    func closeBuild() {
+        selectedBuildID = nil
+        selectedDetail = nil
+        detailError = nil
+        detailRead.invalidate()
+    }
+
+    func receivedPush(for buildID: String? = nil) {
+        // The OS presents the notification. Fetch only if a visible surface can use the result.
+        if windowVisible, let buildID, buildID == selectedBuildID {
+            pendingDetailRefreshID = buildID
+        }
+        requestWorkspaceUpdate(afterChange: true)
+        if windowVisible, section == .activity {
+            activityRead.invalidate()
+            Task { await loadActivity() }
+        }
+    }
+
+    func refreshVisible(includeWindowContent: Bool = true) {
+        requestWorkspaceUpdate()
+        guard includeWindowContent, windowVisible, isSignedIn else { return }
+        if section == .activity { Task { await loadActivity() } }
+        if selectedBuildID != nil { Task { await loadDetail() } }
+    }
+
+    func requestWorkspaceUpdate(afterChange: Bool = false) {
+        guard canRead else { return }
+        if workspaceTask != nil {
+            workspaceDirty = workspaceDirty || afterChange
+            return
+        }
+        let generation = UUID()
+        workspaceRequestID = generation
+        workspaceTask = Task { [weak self] in
+            guard let self else { return }
+            repeat {
+                self.workspaceDirty = false
+                await self.loadWorkspace()
+                guard self.workspaceRequestID == generation, !Task.isCancelled else { return }
+            } while self.workspaceDirty && self.canRead
+            self.workspaceTask = nil
+        }
+    }
+
+    func loadActivity(more: Bool = false) async {
+        guard windowVisible, isSignedIn, section == .activity,
+              let session = accountSession?.id, !activityRead.isLoading else { return }
+        let cursor = more ? activityCursor : nil
+        if more && cursor == nil { return }
+        activityError = nil
+        do {
+            let page = try await activityRead.load { [api] in
+                let suffix = cursor.map { "?cursor=\(APIClient.component($0))" } ?? ""
+                return try await api.get("/v1/activity" + suffix)
+            }
+            guard accountSession?.id == session, windowVisible else { return }
+            if more {
+                let ids = Set(activity.map(\.id))
+                activity.append(contentsOf: page.items.filter { !ids.contains($0.id) })
+            } else {
+                activity = page.items
+            }
+            activityCursor = page.nextCursor
+        } catch is CancellationError {
+            return
+        } catch {
+            if accountSession?.id == session { activityError = error.localizedDescription }
+        }
+    }
+
+    func loadDetail() async {
+        guard windowVisible, let id = selectedBuildID, let session = accountSession?.id,
+              !detailRead.isLoading else { return }
+        detailError = nil
+        do {
+            let detail = try await detailRead.load { [api] in
+                try await api.get("/v1/builds/\(APIClient.component(id))")
+            }
+            guard accountSession?.id == session, selectedBuildID == id, windowVisible else { return }
+            selectedDetail = detail
+        } catch is CancellationError {
+            return
+        } catch {
+            guard accountSession?.id == session, selectedBuildID == id else { return }
+            if let error = error as? APIError, [403, 404].contains(error.status) { selectedDetail = nil }
+            detailError = error.localizedDescription
+        }
+    }
+
+    func monitor(_ project: ProjectSummary) async throws -> ProjectMonitoring {
+        guard windowVisible, isSignedIn else { throw CancellationError() }
+        return try await monitoringRead.load { [api] in try await api.projectMonitoring(project.id) }
+    }
+
+    func dismissMonitoring() {
+        monitoringRead.invalidate()
+    }
+
+    func connect(_ provider: Provider, token: String, replacing: Connection?) async throws {
+        let payload = ["token": token.trimmingCharacters(in: .whitespacesAndNewlines)]
+        let connection: Connection
+        if let replacing {
+            connection = try await api.mutate("/v1/connections/\(APIClient.component(replacing.id))", method: "PUT", body: payload)
+        } else {
+            connection = try await api.mutate("/v1/connections", body: payload.merging(["provider": provider.rawValue]) { current, _ in current })
+        }
+        do { _ = try await api.refreshCatalog(connection.id) }
+        catch { report(error) }
+        requestWorkspaceUpdate(afterChange: true)
+    }
+
+    func disconnect(_ connection: Connection) async {
+        do {
+            let _: EmptyResponse = try await api.mutate("/v1/connections/\(APIClient.component(connection.id))", method: "DELETE")
+            requestWorkspaceUpdate(afterChange: true)
+        } catch { report(error) }
+    }
+
+    func refreshCatalog(_ connection: Connection) async {
+        do {
+            _ = try await api.refreshCatalog(connection.id)
+            requestWorkspaceUpdate(afterChange: true)
+        } catch { report(error) }
+    }
+
+    func watch(_ project: ProjectSummary, enabled: Bool) async throws {
+        let _: ProjectSummary = try await api.mutate("/v1/projects/\(APIClient.component(project.id))/watch",
+                                                      method: "PUT", body: ["isWatched": enabled])
+        await refreshAfterChange()
+    }
+
+    func refreshProject(_ project: ProjectSummary) async {
+        do {
+            try await api.refreshProject(project.id)
+            requestWorkspaceUpdate(afterChange: true)
+        } catch { report(error) }
+    }
+
+    func savePreferences(_ preferences: NotificationPreferences) async {
+        do {
+            let _: NotificationPreferences = try await api.mutate("/v1/preferences", method: "PUT",
+                body: ["success": preferences.success, "failure": preferences.failure,
+                       "approval": preferences.approval, "started": preferences.started])
+            await refreshAfterChange()
+        } catch { report(error) }
+    }
+
+    private func refreshAfterChange() async {
+        requestWorkspaceUpdate(afterChange: true)
+        await workspaceTask?.value
+    }
+
+    func forgetAction() {
+        guard !performingAction else { return }
+        pendingAction = nil
+        pendingActionID = nil
+        actionMessage = nil
+    }
+
+    func submitAction(_ confirmedAction: MacAction? = nil) async {
+        if let confirmedAction {
+            guard pendingAction == nil, !performingAction else { return }
+            pendingAction = confirmedAction
+        }
+        guard let action = pendingAction, let session = accountSession?.id, !performingAction else { return }
+        performingAction = true
+        actionMessage = nil
+        defer { performingAction = false }
+        do {
+            let result: ActionResponse
+            if let id = pendingActionID {
+                result = try await api.get("/v1/actions/\(APIClient.component(id))")
+            } else {
+                result = try await api.mutate(action.path, body: action.body, idempotencyKey: action.id)
+            }
+            guard accountSession?.id == session else { return }
+            pendingActionID = result.id
+            if result.status == "failed" {
+                pendingAction = nil
+                pendingActionID = nil
+            }
+            try result.requireSuccess()
+            guard result.status == "succeeded" else {
+                actionMessage = "The request is still pending. Check again using the same request."
+                return
+            }
+            pendingAction = nil
+            pendingActionID = nil
+            actionMessage = "\(action.title) accepted."
+            requestWorkspaceUpdate(afterChange: true)
+            detailRead.invalidate()
+            await loadDetail()
+        } catch {
+            guard accountSession?.id == session else { return }
+            actionMessage = error.localizedDescription
+        }
+    }
+
+    func report(_ error: Error) {
+        if !(error is CancellationError) { presentedError = error.localizedDescription }
+    }
+
+    private func loadAccount() async {
+        accountSession = await api.currentSession()
+        isSignedIn = accountSession != nil
+        if let id = accountSession?.accountID {
+            cache = CacheStore(accountID: id)
+            if let saved = cache?.read(CachedWorkspaceSnapshot.self, key: CachedWorkspaceSnapshot.key) {
+                etag = saved.etag
+                applyWorkspace(saved.workspace)
+            }
+        }
+        if isSignedIn, canRead { accountDidLoad?() }
+    }
+
+    private func clearAccount() {
+        accountSession = nil
+        isSignedIn = false
+        workspace = nil
+        cards = []
+        attention = []
+        recent = []
+        etag = nil
+        activity = []
+        activityCursor = nil
+        activityError = nil
+        workspaceError = nil
+        cache?.clear()
+        cache = nil
+        cancelWorkspaceRead()
+        activityRead.invalidate()
+        monitoringRead.invalidate()
+        closeBuild()
+        pendingAction = nil
+        pendingActionID = nil
+        actionMessage = nil
+    }
+
+    private func cancelWorkspaceRead() {
+        workspaceRequestID = UUID()
+        workspaceTask?.cancel()
+        workspaceTask = nil
+        workspaceDirty = false
+        pendingDetailRefreshID = nil
+        workspaceRead.invalidate()
+    }
+
+    private func loadWorkspace() async {
+        guard canRead, let session = accountSession?.id else { return }
+        let revision = etag
+        do {
+            let result = try await workspaceRead.load { [api] in
+                try await api.workspace(ifNoneMatch: revision)
+            }
+            guard canRead, accountSession?.id == session else { return }
+            workspaceError = nil
+            let previous = selectedBuildID.flatMap { id in currentBuild(id)?.updatedAt }
+            switch result {
+            case .unchanged: break
+            case .updated(let update, let etag):
+                self.etag = etag
+                applyWorkspace(update)
+                cache?.save(CachedWorkspaceSnapshot(workspace: update, etag: etag), key: CachedWorkspaceSnapshot.key)
+            }
+            if let selectedBuildID, windowVisible,
+               pendingDetailRefreshID == selectedBuildID || currentBuild(selectedBuildID)?.updatedAt != previous {
+                detailRead.invalidate()
+                Task { await loadDetail() }
+            }
+            pendingDetailRefreshID = nil
+        } catch is CancellationError {
+            return
+        } catch {
+            if accountSession?.id == session { workspaceError = error.localizedDescription }
+        }
+    }
+
+    private func currentBuild(_ id: String) -> BuildSummary? {
+        workspace?.repositories.items.lazy.flatMap(\.builds).first { $0.id == id }
+    }
+
+    private func applyWorkspace(_ workspace: WorkspaceResponse) {
+        self.workspace = workspace
+        cards = ProjectCardModel.watchedProjects(workspace.projects, builds: workspace.repositories.items.flatMap(\.builds))
+        let branches = cards.flatMap { $0.branches }
+        let builds = branches.map { $0.latestBuild }
+        let latest = builds.sorted { lhs, rhs in
+            lhs.updatedAt == rhs.updatedAt ? lhs.id < rhs.id : lhs.updatedAt > rhs.updatedAt
+        }
+        let approval = latest.filter { $0.normalizedStatus == .onHold }
+        let failed = latest.filter { $0.normalizedStatus.isFailure }
+        attention = Array((approval + failed).prefix(5))
+        let attentionIDs = Set(attention.map(\.id))
+        recent = Array(latest.filter { !attentionIDs.contains($0.id) }.prefix(4))
+    }
+}

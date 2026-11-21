@@ -1,9 +1,5 @@
 import XCTest
-#if canImport(BuildNotifier)
-@testable import BuildNotifier
-#else
-@testable import BuildNotifierClient
-#endif
+@testable import RunsnextClient
 
 final class SetupProgressTests: XCTestCase {
     private func withStore(_ body: (SetupProgressStore) throws -> Void) rethrows {

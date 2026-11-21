@@ -1,3 +1,4 @@
+import RunsnextClient
 import SwiftUI
 
 struct BuildDetailView: View {
@@ -49,7 +50,13 @@ struct BuildDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task(id: buildID) { await load(force: true) }
         .onDisappear { reload.invalidate() }
-        .onChange(of: store.updatedAt) { _, _ in Task { await load(force: true) } }
+        .onChange(of: store.buildSummary(buildID)) { _, _ in
+            Task { if store.isSceneActive { await load(force: true) } }
+        }
+        .onChange(of: store.isSceneActive) { _, active in
+            if !active { reload.invalidate() }
+            else if detail == nil { Task { await load() } }
+        }
         .confirmationDialog(pendingAction.map { "\($0.title) this run?" } ?? "Run action", isPresented: Binding(get: { pendingAction != nil }, set: { if !$0 { pendingAction = nil } }), titleVisibility: .visible) {
             if let action = pendingAction {
                 Button(action.title, role: action.action == .cancel ? .destructive : nil) {

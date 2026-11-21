@@ -1,3 +1,4 @@
+import RunsnextClient
 import SwiftUI
 import UserNotifications
 
@@ -29,11 +30,13 @@ extension AppStore {
         notificationRegistration = .registering
         UIApplication.shared.registerForRemoteNotifications()
         deviceRegistration.invalidate()
+        registeredDeviceToken = nil
         await registerDeviceIfAvailable()
     }
 
     func registerDeviceIfAvailable() async {
-        guard isSignedIn, !configuration.isDemo, let token = installation.pushToken else { return }
+        guard isSignedIn, !configuration.isDemo, let token = installation.pushToken,
+              registeredDeviceToken != token else { return }
         let epoch = accountEpoch
         if notificationRegistration != .registered { notificationRegistration = .registering }
         do {
@@ -42,6 +45,7 @@ extension AppStore {
                 return response
             }
             guard isCurrentAccount(epoch) else { return }
+            registeredDeviceToken = token
             notificationRegistration = .registered
         } catch {
             guard isCurrentAccount(epoch), !(error is CancellationError) else { return }
@@ -49,21 +53,4 @@ extension AppStore {
             if (error as? APIError)?.requiresSignIn == true { report(error) }
         }
     }
-
-    func registerWidget() async {
-        guard isSignedIn, !configuration.isDemo, let origin = configuration.baseURL else { return }
-        let epoch = accountEpoch
-        do {
-            let response = try await widgetRegistration.load { [api, installation] in
-                let response: WidgetToken = try await api.mutate("/v1/widgets/token", body: ["deviceId": installation.deviceID])
-                return response
-            }
-            guard isCurrentAccount(epoch) else { return }
-            try WidgetCredentialStore.save(.init(token: response.token, apiOrigin: origin))
-            publishSnapshot()
-        } catch { if isCurrentAccount(epoch) { report(error) } }
-    }
 }
-
-struct WidgetToken: Decodable { let token: String }
-

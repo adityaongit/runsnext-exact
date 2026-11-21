@@ -1,9 +1,5 @@
 import XCTest
-#if canImport(BuildNotifier)
-@testable import BuildNotifier
-#else
-@testable import BuildNotifierClient
-#endif
+@testable import RunsnextClient
 
 final class ContractTests: XCTestCase {
     private func fixture(_ name: String) throws -> Data {
@@ -35,6 +31,17 @@ final class ContractTests: XCTestCase {
         XCTAssertEqual(detail.summary.id, "00000000-0000-4000-8000-000000000003")
         XCTAssertEqual(detail.summary.branch, "feature/checkout")
         XCTAssertEqual(detail.availableActions, ["approve", "cancel"])
+    }
+
+    func testWorkspaceReadsWatchedProjectWithoutRunHistory() throws {
+        let workspace = try APIJSON.decoder().decode(WorkspaceResponse.self, from: fixture("workspace"))
+        let project = try XCTUnwrap(workspace.projects.first)
+        XCTAssertEqual(project.connectionId, workspace.connections.first?.id)
+        XCTAssertTrue(project.isWatched)
+        XCTAssertEqual(project.monitoringMode, .webhook)
+        XCTAssertTrue(workspace.preferences.approval)
+        XCTAssertEqual(workspace.watchLimit, 10)
+        XCTAssertEqual(workspace.repositories.items.first?.builds, [])
     }
 
     func testBuildDetailKeepsTheFlatWireFormatWhenCached() throws {
@@ -156,6 +163,29 @@ final class APIClientTests: XCTestCase {
         _ = try await (first, second)
         XCTAssertEqual(counter.value, 1)
         XCTAssertEqual(try vault.read()?.refreshToken, "new-refresh")
+    }
+
+    func testWorkspacePreservesRevisionWhenRefreshingSession() async throws {
+        let revision = "\"workspace-42\""
+        let requests = LockedCounter()
+        let (client, _) = makeClient { request in
+            if request.url?.path == "/v1/auth/refresh" {
+                return (200, Data(#"{"accessToken":"new-access","refreshToken":"new-refresh"}"#.utf8))
+            }
+            XCTAssertEqual(request.url?.path, "/v1/workspace")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "If-None-Match"), revision)
+            requests.increment()
+            if request.value(forHTTPHeaderField: "Authorization") == "Bearer old-access" {
+                return (401, Data(#"{"error":{"code":"expired","message":"expired"}}"#.utf8))
+            }
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer new-access")
+            return (304, Data())
+        }
+        _ = try await client.restore()
+        guard case .unchanged = try await client.workspace(ifNoneMatch: revision) else {
+            return XCTFail("Expected the account's saved workspace to remain in use")
+        }
+        XCTAssertEqual(requests.value, 2)
     }
 
     func testRejectedRefreshClearsSessionAndDoesNotLoop() async throws {

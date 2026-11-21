@@ -1,3 +1,4 @@
+import RunsnextClient
 import SwiftUI
 
 struct ManageProjectsView: View {
@@ -62,7 +63,14 @@ struct ManageProjectsView: View {
         .searchable(text: $query, prompt: "Search projects or repositories")
         .task { await store.loadSettings() }
         .refreshable { await store.loadSettings() }
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { connectMenu } }
+        .toolbar {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                if !store.configuration.isDemo && !store.connections.isEmpty {
+                    Button("Refresh projects", systemImage: "arrow.clockwise") { Task { await store.refreshCatalogs() } }
+                }
+                connectMenu
+            }
+        }
         .sheet(item: $connectionProvider) { ConnectionView(provider: $0) }
     }
 

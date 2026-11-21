@@ -1,3 +1,4 @@
+import RunsnextClient
 import SwiftUI
 
 struct ProjectWatchToggle: View {

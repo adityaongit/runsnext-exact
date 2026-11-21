@@ -47,11 +47,11 @@ For a local UI preview, add `--demo` to the Debug scheme's launch arguments. Thi
 
 ## Behavior and verification
 
-- Projects groups watched projects into native sections with each branch’s latest run, project/branch search, and status filters. Project details include all observed branches, recent runs, and contextual pipeline actions. It refreshes on foreground entry and every minute while active.
+- Projects groups watched projects and their latest branch runs into native sections. A saved workspace loads immediately. Foreground entry, explicit refreshes, relevant pushes, and completed actions can refresh the workspace.
 - Build details expose jobs, safe HTTPS provider links, approval, retry, cancel, and optional CircleCI `env` deployment parameters. Confirmation always names the project, branch, and environment. Failed or uncertain provider results remain visible and retries preserve the same idempotency key.
 - Repository and build details use a protected local cache with explicit freshness. Saved details cannot be used for actions while offline. Signing out/deleting clears caches, widget credentials, snapshots, and Live Activities.
 - Push registration and notification taps route to authenticated build detail. Cold launch keeps the intended build until sign-in finishes.
-- Widgets support a repository or all watched projects, fetch through a narrowly scoped token on system timelines, and fall back to the last snapshot. Snapshots are bound to the current widget credential so late responses cannot display a previous account's data. The requested refresh is 15 minutes; iOS controls actual scheduling.
+- Widgets display the latest account-scoped snapshot saved by the app and its update time. Updated snapshots request a WidgetKit reload.
 - Live Activities start from an active build's detail, register rotating ActivityKit push tokens, update on backend APNs events, and end on completion. Foregrounding retries token registration after connectivity failures. A stale activity says it is waiting for an update.
 
 Before TestFlight, use a signed physical iPhone to verify Apple sign-in/revocation, both Vercel connection paths, CircleCI actions, denied permissions, token expiry, app-closed APNs delivery, notification cold launch, widget account isolation, Live Activity token rotation/completion, dark mode, large Dynamic Type, VoiceOver, and Reduce Motion. Xcode compilation and host tests do not verify those device/server integrations. Review the privacy manifest and App Store disclosures against the deployed service before release.

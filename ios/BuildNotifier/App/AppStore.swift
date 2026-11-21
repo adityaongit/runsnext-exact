@@ -1,3 +1,4 @@
+import RunsnextClient
 import AuthenticationServices
 import Observation
 import SwiftUI
@@ -36,14 +37,16 @@ final class AppStore {
     var notificationRegistration: NotificationRegistrationState = .idle
     var pendingBuildID: String?
     var nextActivityCursor: String?
-    var isRefreshing: Bool { dashboardReload.isLoading }
+    var isRefreshing: Bool { workspaceReload.isLoading }
     var isLoadingSettings: Bool { workspaceReload.isLoading }
 
-    let dashboardReload = AsyncReload<DashboardUpdate>()
-    let workspaceReload = AsyncReload<WorkspaceUpdate>()
+    let workspaceReload = AsyncReload<WorkspaceRead>()
     let activityReload = AsyncReload<ActivityResponse>()
+    let activityPageReload = AsyncReload<ActivityResponse>()
+    var workspaceETag: String?
+    var isSceneActive = false
+    var registeredDeviceToken: String?
     let deviceRegistration = AsyncReload<EmptyResponse>()
-    let widgetRegistration = AsyncReload<WidgetToken>()
     var installation = InstallationState()
     var didResolveSetup = false
     var setupAccountID: String?
@@ -69,6 +72,7 @@ final class AppStore {
             switch event {
             case .pushTokenChanged:
                 self.deviceRegistration.invalidate()
+                self.registeredDeviceToken = nil
                 Task { await self.registerDeviceIfAvailable() }
             case .pushRegistrationFailed(let error):
                 self.notificationRegistration = .failed(error.localizedDescription)
@@ -76,7 +80,10 @@ final class AppStore {
                 self.installation.pendingBuildID = nil
                 self.route(buildID: id)
             case .buildsChanged:
-                Task { await self.refresh() }
+                Task {
+                    await self.refresh()
+                    if self.selectedTab == 1 { await self.loadActivity() }
+                }
             }
         }
     }
@@ -101,6 +108,10 @@ final class AppStore {
             if isSignedIn {
                 await prepareAccountCache()
                 restoreCachedWorkspace()
+                if didResolveSetup {
+                    isStarting = false
+                    openPendingBuild()
+                }
                 await activateAccount()
             } else {
                 SharedSnapshots.clear()
@@ -108,7 +119,16 @@ final class AppStore {
         } catch { report(error) }
     }
 
-    func becameActive() async {
+    func setSceneActive(_ active: Bool) async {
+        isSceneActive = active
+        if !active {
+            workspaceReload.invalidate()
+            activityReload.invalidate()
+            activityPageReload.invalidate()
+            activation?.cancel()
+            activation = nil
+            return
+        }
         guard didStart, !isStarting, isSignedIn, !configuration.isDemo else { return }
         await activateAccount()
     }
@@ -137,25 +157,25 @@ final class AppStore {
     }
 
     func activateAccount() async {
+        guard isSceneActive else { return }
         if let activation { await activation.value; return }
         let epoch = accountEpoch
         let task = Task { @MainActor [weak self] in
             guard let self else { return }
             await self.refresh()
             guard self.isCurrentAccount(epoch) else { return }
-            await self.loadSettings()
-            guard self.isCurrentAccount(epoch) else { return }
+            guard !Task.isCancelled, self.isSceneActive else { return }
+            if self.selectedTab == 1 { await self.loadActivity() }
+            guard self.isCurrentAccount(epoch), !Task.isCancelled, self.isSceneActive else { return }
             await self.refreshNotificationStatus()
             await self.registerDeviceIfAvailable()
-            guard self.isCurrentAccount(epoch) else { return }
-            if WidgetCredentialStore.read() == nil { await self.registerWidget() }
-            guard self.isCurrentAccount(epoch) else { return }
+            guard self.isCurrentAccount(epoch), !Task.isCancelled, self.isSceneActive else { return }
             self.liveActivities.resume()
             self.openPendingBuild()
         }
         activation = task
         await task.value
-        if epoch == accountEpoch { activation = nil }
+        if epoch == accountEpoch, !task.isCancelled { activation = nil }
     }
 
     func completeSetup() {
@@ -200,11 +220,12 @@ final class AppStore {
         activeSessionID = nil
         activation?.cancel()
         activation = nil
-        dashboardReload.invalidate()
         workspaceReload.invalidate()
         activityReload.invalidate()
+        activityPageReload.invalidate()
         deviceRegistration.invalidate()
-        widgetRegistration.invalidate()
+        registeredDeviceToken = nil
+        workspaceETag = nil
         liveActivities.terminateAccountResources()
         isSignedIn = false
         repositories = []
@@ -259,6 +280,15 @@ final class AppStore {
     }
 
     func restoreCachedWorkspace() {
+        if let saved = cache?.read(CachedWorkspaceSnapshot.self, key: CachedWorkspaceSnapshot.key) {
+            applyWorkspace(saved.workspace)
+            workspaceETag = saved.etag
+            isOffline = true
+            activity = cache?.read([ActivityEvent].self, key: "activity") ?? []
+            publishSnapshot()
+            resolveSetup()
+            return
+        }
         if let saved = cache?.read(CachedDashboard.self, key: "dashboard") {
             repositories = saved.repositories.items
             updatedAt = saved.repositories.updatedAt
@@ -269,7 +299,15 @@ final class AppStore {
             projects = workspace.projects
             connections = workspace.connections
             watchLimit = workspace.watchLimit
+            resolveSetup()
         }
+    }
+
+    func resolveSetup() {
+        guard !didResolveSetup else { return }
+        isSettingUp = setupProgress.resolve(accountID: setupAccountID, hasConnections: !connections.isEmpty,
+                                             hasWatchedProjects: projects.contains(where: \.isWatched)) == .inProgress
+        didResolveSetup = true
     }
 
     func isCurrentAccount(_ epoch: UUID) -> Bool { isSignedIn && epoch == accountEpoch }

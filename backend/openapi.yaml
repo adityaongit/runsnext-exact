@@ -3,7 +3,7 @@
   "info": {
     "title": "Build Notifier API",
     "version": "0.1.0",
-    "description": "Native iPhone API. Account tokens cannot be replaced with widget credentials. ISO8601 dates; nullable optional display fields. APNs ActivityKit content state uses numeric Unix-second updatedAt."
+    "description": "Native Mac and iPhone API. Account tokens cannot be replaced with widget credentials. ISO8601 dates; nullable optional display fields. APNs ActivityKit content state uses numeric Unix-second updatedAt."
   },
   "servers": [
     {
@@ -478,24 +478,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "items": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/Project"
-                      }
-                    },
-                    "watchLimit": {
-                      "type": "integer",
-                      "minimum": 1,
-                      "description": "Maximum watched projects per account, enforced by the watch endpoint."
-                    }
-                  },
-                  "required": [
-                    "items",
-                    "watchLimit"
-                  ]
+                  "$ref": "#/components/schemas/ProjectList"
                 }
               }
             }
@@ -522,6 +505,149 @@
             }
           }
         ]
+      }
+    },
+    "/v1/connections/{id}/projects/refresh": {
+      "post": {
+        "summary": "Refresh the project catalog from the provider for an owned connection",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Refreshed catalog with stable project identifiers and watch selections",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ProjectList" } }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+          }
+        }
+      }
+    },
+    "/v1/workspace": {
+      "get": {
+        "summary": "Read the saved account workspace without contacting providers",
+        "parameters": [
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "description": "The ETag saved with this account's workspace snapshot, if available.",
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current workspace snapshot",
+            "headers": {
+              "ETag": { "schema": { "type": "string" } }
+            },
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Workspace" } }
+            }
+          },
+          "304": {
+            "description": "The account's workspace still matches the supplied validator",
+            "headers": {
+              "ETag": { "schema": { "type": "string" } }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+          }
+        }
+      }
+    },
+    "/v1/projects/{id}/monitoring": {
+      "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+      "get": {
+        "summary": "Read monitoring mode and delivery status for an owned project",
+        "responses": {
+          "200": { "description": "Monitoring status", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProjectMonitoring" } } } },
+          "default": { "description": "Error", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      },
+      "put": {
+        "summary": "Choose a monitoring mode for an owned project",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": {
+            "type": "object", "required": ["mode"], "additionalProperties": false,
+            "properties": { "mode": { "$ref": "#/components/schemas/MonitoringMode" } }
+          } } }
+        },
+        "responses": {
+          "200": { "description": "Monitoring status", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProjectMonitoring" } } } },
+          "409": { "description": "Provider completion is unverified, or legacy monitoring is disabled" },
+          "default": { "description": "Error", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/v1/projects/{id}/hooks": {
+      "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+      "post": {
+        "summary": "Create or rotate a webhook endpoint",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": {
+            "type": "object", "required": ["kind"], "additionalProperties": false,
+            "properties": {
+              "kind": { "$ref": "#/components/schemas/HookKind" },
+              "secret": { "type": "string", "minLength": 16, "maxLength": 512, "description": "Vercel-issued secret, supplied after creating the endpoint in Vercel." }
+            }
+          } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Hook status and one-time CircleCI signing secret",
+            "content": { "application/json": { "schema": {
+              "allOf": [
+                { "$ref": "#/components/schemas/HookStatus" },
+                { "type": "object", "required": ["secret"], "properties": { "secret": { "type": ["string", "null"] } } }
+              ]
+            } } }
+          },
+          "default": { "description": "Error", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/v1/projects/{id}/refresh": {
+      "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+      "post": {
+        "summary": "Read recent runs for one watched project from its provider",
+        "responses": {
+          "204": { "description": "Refresh finished" },
+          "default": { "description": "Error", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/v1/webhooks/{id}": {
+      "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+      "post": {
+        "summary": "Accept a signed provider delivery for a configured endpoint",
+        "security": [],
+        "parameters": [
+          { "name": "Circleci-Signature", "in": "header", "description": "CircleCI HMAC-SHA256 in v1=<hex> format.", "schema": { "type": "string" } },
+          { "name": "X-Vercel-Signature", "in": "header", "description": "Vercel HMAC-SHA1 in hex format.", "schema": { "type": "string" } },
+          { "name": "X-Runsnext-Signature", "in": "header", "description": "Optional CircleCI pipeline signal HMAC-SHA256 in v1=<hex> format.", "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "Exact signed JSON bytes. Native deliveries follow the configured provider's contract.",
+          "content": { "application/json": { "schema": { "type": "object" } } }
+        },
+        "responses": {
+          "202": { "description": "Accepted or already received" },
+          "default": { "description": "Error", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
       }
     },
     "/v1/projects/{id}/watch": {
@@ -1340,6 +1466,63 @@
           "name",
           "isWatched"
         ]
+      },
+      "ProjectList": {
+        "type": "object",
+        "properties": {
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/Project" } },
+          "watchLimit": { "type": "integer", "minimum": 1 }
+        },
+        "required": ["items", "watchLimit"]
+      },
+      "MonitoringMode": {
+        "type": "string",
+        "enum": ["legacy", "webhook", "manual"]
+      },
+      "HookKind": { "type": "string", "enum": ["provider", "circleci-signal"] },
+      "HookStatus": {
+        "type": "object",
+        "required": ["id", "kind", "configured", "verified", "lastDeliveryAt"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "kind": { "$ref": "#/components/schemas/HookKind" },
+          "configured": { "type": "boolean" },
+          "verified": { "type": "boolean" },
+          "lastDeliveryAt": { "type": ["string", "null"], "format": "date-time" }
+        }
+      },
+      "ProjectMonitoring": {
+        "type": "object",
+        "required": ["mode", "hooks"],
+        "properties": {
+          "mode": { "$ref": "#/components/schemas/MonitoringMode" },
+          "hooks": { "type": "array", "items": { "$ref": "#/components/schemas/HookStatus" } }
+        }
+      },
+      "Workspace": {
+        "type": "object",
+        "properties": {
+          "connections": { "type": "array", "items": { "$ref": "#/components/schemas/Connection" } },
+          "projects": {
+            "type": "array",
+            "items": {
+              "allOf": [
+                { "$ref": "#/components/schemas/Project" },
+                {
+                  "properties": { "monitoringMode": { "$ref": "#/components/schemas/MonitoringMode" } },
+                  "required": ["monitoringMode"]
+                }
+              ]
+            }
+          },
+          "preferences": { "$ref": "#/components/schemas/Preferences" },
+          "watchLimit": { "type": "integer", "minimum": 1 },
+          "repositories": {
+            "$ref": "#/components/schemas/Repositories",
+            "description": "The snapshot's updatedAt reflects the latest saved build observation."
+          }
+        },
+        "required": ["connections", "projects", "preferences", "watchLimit", "repositories"]
       },
       "Preferences": {
         "type": "object",

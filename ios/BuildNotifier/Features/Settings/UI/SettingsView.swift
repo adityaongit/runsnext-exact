@@ -1,3 +1,4 @@
+import RunsnextClient
 import SwiftUI
 
 struct SettingsView: View {
@@ -42,6 +43,20 @@ struct SettingsView: View {
                         Text("\(store.projects.filter(\.isWatched).count) watched").foregroundStyle(Color.secondaryText)
                     } label: {
                         Label("Manage projects", systemImage: "square.stack.3d.up")
+                    }
+                }
+                if !store.configuration.isDemo && store.projects.contains(where: \.isWatched) {
+                    NavigationLink {
+                        List(store.projects.filter(\.isWatched)) { project in
+                            NavigationLink {
+                                ProjectMonitoringView(project: project)
+                            } label: {
+                                LabeledContent(project.name, value: project.monitoringMode?.title ?? project.provider.title)
+                            }
+                        }
+                        .navigationTitle("Project monitoring")
+                    } label: {
+                        Label("Project monitoring", systemImage: "antenna.radiowaves.left.and.right")
                     }
                 }
             } header: { Text("Connections").foregroundStyle(Color.secondaryText) }

@@ -4,12 +4,14 @@
 
 - `ios/BuildNotifier/App/`: composition, account lifecycle, navigation, and Debug fixtures.
 - `ios/BuildNotifier/Features/<Feature>/Domain/` and `UI/`: feature policies and SwiftUI screens/components. Keep reused components with their feature, rather than inside their first screen.
-- `ios/BuildNotifier/Services/Portable/`: host-testable transport, session storage, cache, and asynchronous loading. `Services/Platform/` adapts Apple platform services.
+- `ios/BuildNotifier/Services/Platform/`: iPhone Apple platform adapters.
 - `ios/BuildNotifier/UI/`: small components shared across unrelated features.
-- `ios/BuildNotifierWidgets/`: widget rendering and fetching.
-- `ios/Shared/Contracts/`: Foundation wire types, dates, deep links, and widget projections compiled into app, extension, and host tests. `Shared/Presentation/` renders shared status; `Shared/Platform/` adapts ActivityKit and shared persistence.
+- `ios/BuildNotifierWidgets/`: widget rendering from the last saved snapshot.
+- `ios/Shared/`: iOS status presentation, ActivityKit adapters, and App Group persistence.
+- `macos/RunsnextMac/`: SwiftUI workspace, AppKit menu bar, and Mac platform adapters.
+- `Packages/RunsnextClient/`: shared API transport, account state and cache, wire types, and build policies.
 - `Packages/BuildNotifierCore/`: portable Swift models and repository grouping, imported from the macOS app.
-- `backend/`: TypeScript Hono API, PostgreSQL, scheduled polling, queues, and APNs.
+- `backend/`: TypeScript Hono API, PostgreSQL, webhooks, queues, and APNs.
 - `contracts/examples/`: wire-format fixtures shared by backend and iOS tests.
 - `docs/architecture.md`: ownership and dependency map; `docs/untangle-decisions.md`: structural decisions and verification evidence.
 
@@ -35,6 +37,7 @@ npm --prefix backend run check
 npm --prefix backend test
 ./scripts/generate-ios-project.sh
 xcodebuild build-for-testing -project ios/BuildNotifier.xcodeproj -scheme BuildNotifier -destination 'generic/platform=iOS Simulator' -derivedDataPath build/ios CODE_SIGNING_ALLOWED=NO
+xcodebuild test -project ios/BuildNotifier.xcodeproj -scheme RunsnextMac -destination 'platform=macOS' -derivedDataPath build/macos CODE_SIGNING_ALLOWED=NO
 ```
 
 Use an installed iPhone simulator to run the iOS test scheme. Physical-device APNs, Apple sign-in, widgets, and Live Activity checks require the configured developer team and service credentials; compilation alone does not verify them.

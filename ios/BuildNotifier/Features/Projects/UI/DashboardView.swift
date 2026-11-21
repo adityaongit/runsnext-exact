@@ -1,3 +1,4 @@
+import RunsnextClient
 import SwiftUI
 
 struct DashboardView: View {
@@ -112,8 +113,7 @@ struct DashboardView: View {
             }
         }
         .searchable(text: $search, prompt: "Project or branch")
-        .task { if !store.didLoadSettings { await store.loadSettings() } }
-        .refreshable { await store.loadSettings(); await store.refresh() }
+        .refreshable { await store.refresh() }
     }
 
     private var workspaceLabel: some View {

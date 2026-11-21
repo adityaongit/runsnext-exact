@@ -1,3 +1,4 @@
+import RunsnextClient
 import SwiftUI
 
 struct ActivityView: View {
@@ -52,7 +53,8 @@ struct ActivityView: View {
         .listSectionSpacing(.compact)
         .navigationTitle("Activity")
         .navigationBarTitleDisplayMode(.large)
-        .refreshable { await store.refresh() }
+        .task { await store.loadActivity() }
+        .refreshable { await store.loadActivity() }
     }
 
     private func events(on day: Date) -> [ActivityEvent] {

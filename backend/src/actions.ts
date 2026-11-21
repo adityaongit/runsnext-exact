@@ -77,7 +77,9 @@ export class Actions {
     }
 
     private find(accountId: string, key: string) {
-        return one<StoredAction>(this.db, 'SELECT id,status,request_hash FROM actions WHERE account_id=$1 AND idempotency_key=$2', [accountId, key]);
+        return one<StoredAction>(this.db, `SELECT id,request_hash,
+            CASE WHEN status='pending' AND created_at<now()-interval '5 minutes' THEN 'uncertain' ELSE status END AS status
+            FROM actions WHERE account_id=$1 AND idempotency_key=$2`, [accountId, key]);
     }
 
     private repeated(action: StoredAction, requestHash: string): ActionResult {

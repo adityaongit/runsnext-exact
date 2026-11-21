@@ -1,3 +1,4 @@
+import RunsnextClient
 import SwiftUI
 
 struct ProjectDetailView: View {
@@ -47,6 +48,18 @@ struct ProjectDetailView: View {
                     .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
                 } footer: {
                     FreshnessView(date: store.updatedAt, offline: store.isOffline)
+                }
+                if project.isWatched && !store.configuration.isDemo {
+                    Section {
+                        Button("Refresh project", systemImage: "arrow.clockwise") {
+                            Task { await store.refreshProject(projectID) }
+                        }
+                        NavigationLink {
+                            ProjectMonitoringView(project: project)
+                        } label: {
+                            LabeledContent("Monitoring", value: project.monitoringMode?.title ?? "Set up")
+                        }
+                    }
                 }
                 if !card.branches.isEmpty && !isFiltering {
                     Section {

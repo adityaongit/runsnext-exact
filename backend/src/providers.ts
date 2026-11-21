@@ -1,14 +1,15 @@
 import type { Job, Provider, ProviderBuild, Status, WorkflowAction } from './types.js';
 import { activeStatuses, ApiError, ProviderError, terminal } from './types.js';
 import type { ProviderAccess, ProviderClient, ProviderCommand, ProviderProject, RemoteProject } from './providers/contracts.js';
+import { circleProjectMatches } from './providers/contracts.js';
 
 type Json = Record<string, any>;
 export function normalizeStatus(value: string): Status {
     switch (value?.toLowerCase()) {
         case 'blocked': case 'queued': case 'not_run': case 'not_running': case 'on_hold': case 'created': return 'queued';
-        case 'running': case 'building': case 'initializing': return 'running';
+        case 'running': case 'building': case 'initializing': case 'failing': return 'running';
         case 'success': case 'ready': case 'fixed': return 'success';
-        case 'failed': case 'error': case 'errored': case 'timedout': case 'infrastructure_fail': return 'failed';
+        case 'failed': case 'error': case 'errored': case 'timedout': case 'infrastructure_fail': case 'unauthorized': return 'failed';
         case 'on-hold': case 'approval': return 'approval';
         case 'canceled': case 'cancelled': case 'not_run_cancelled': return 'canceled';
         default: return 'unknown';
@@ -91,8 +92,12 @@ export class HTTPProviders implements ProviderClient {
         }
         return projects;
     }
-    private async workflow(remoteId: string, project: ProviderProject, token: string, pipeline?: Json, summary?: Json): Promise<ProviderBuild> {
+    private async workflow(remoteId: string, project: ProviderProject, token: string, pipeline?: Json, summary?: Json,
+        verifyProject = false): Promise<ProviderBuild> {
         const workflow = summary ?? await this.request('circleci', token, `/api/v2/workflow/${component(remoteId)}`);
+        if (verifyProject && (workflow.id !== remoteId || !circleProjectMatches(workflow.project_slug, project.metadata.slug ?? project.remoteId))) {
+            throw new ApiError(403, 'wrong_webhook_project', 'The workflow belongs to a different provider project.');
+        }
         pipeline ??= await this.request('circleci', token, `/api/v2/pipeline/${component(workflow.pipeline_id)}`);
         const jobs = summary && terminal(normalizeStatus(workflow.status)) ? [] : circleJobs((await this.request('circleci', token, `/api/v2/workflow/${component(remoteId)}/job`)).items);
         const baseStatus = normalizeStatus(workflow.status);
@@ -135,6 +140,10 @@ export class HTTPProviders implements ProviderClient {
         if (provider === 'circleci') return this.workflow(remoteId, project, token);
         const deployment = await this.request('vercel', token, `/v13/deployments/${component(remoteId)}${query({ teamId: project.metadata.teamId })}`);
         return this.deployment(deployment, project);
+    }
+    async webhookDetail(remoteId: string, project: ProviderProject, { provider, token }: ProviderAccess) {
+        if (provider !== 'circleci') throw new ApiError(422, 'unsupported_signal', 'This provider does not support a workflow signal.');
+        return this.workflow(remoteId, project, token, undefined, undefined, true);
     }
     async action(command: ProviderCommand, project: ProviderProject, { provider, token }: ProviderAccess) {
         if (provider !== 'circleci') throw new ApiError(422, 'unsupported_action', 'Open the Vercel dashboard to manage this deployment.');

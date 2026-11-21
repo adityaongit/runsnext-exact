@@ -1,3 +1,4 @@
+import RunsnextClient
 import SwiftUI
 
 struct SetupView: View {
@@ -119,7 +120,7 @@ struct SetupView: View {
             } else if store.projects.isEmpty {
                 Section {
                     ContentUnavailableView("No projects found", systemImage: "folder", description: Text("Check that your provider token can access the projects you want to monitor."))
-                    Button("Refresh projects") { Task { await store.loadSettings() } }
+                    Button("Refresh projects") { Task { await store.refreshCatalogs() } }
                         .disabled(store.isLoadingSettings)
                 }
             } else {
