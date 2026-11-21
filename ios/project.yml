@@ -1,4 +1,4 @@
-name: BuildNotifier
+name: Runsnext
 options:
   bundleIdPrefix: com.buildnotifier
   deploymentTarget:
@@ -36,6 +36,7 @@ targets:
       path: BuildNotifier/Info.plist
       properties:
         CFBundleDisplayName: runsnext
+        CFBundleName: runsnext
         CFBundleShortVersionString: '$(MARKETING_VERSION)'
         CFBundleVersion: '$(CURRENT_PROJECT_VERSION)'
         CFBundleURLTypes:
@@ -79,6 +80,7 @@ targets:
       path: BuildNotifierWidgets/Info.plist
       properties:
         CFBundleDisplayName: runsnext
+        CFBundleName: runsnext
         CFBundleShortVersionString: '$(MARKETING_VERSION)'
         CFBundleVersion: '$(CURRENT_PROJECT_VERSION)'
         NSExtension:
@@ -183,7 +185,7 @@ targets:
       - target: RunsnextMac
       - package: RunsnextClient
 schemes:
-  BuildNotifier:
+  RunsnextiOS:
     build:
       targets:
         BuildNotifier: all

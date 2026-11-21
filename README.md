@@ -106,13 +106,13 @@ Invitation-only internal TestFlight is available; a public beta is not available
 With **Xcode 26+**, an **iOS 26+ Simulator**, and **XcodeGen** installed:
 
 ```sh
-git clone https://github.com/fntune/build-notifier-ios.git
-cd build-notifier-ios
+git clone https://github.com/fntune/runsnext.git
+cd runsnext
 ./scripts/generate-ios-project.sh
-open ios/BuildNotifier.xcodeproj
+open ios/Runsnext.xcodeproj
 ```
 
-In Xcode, choose the **BuildNotifier** scheme and an iPhone simulator. Under **Product → Scheme → Edit Scheme → Run → Arguments**, add `--demo` to the launch arguments, then run. Demo mode uses illustrative fixtures, requires no account or backend, and cannot perform provider actions. It is available only in Debug builds.
+In Xcode, choose the **RunsnextiOS** scheme and an iPhone simulator. Under **Product → Scheme → Edit Scheme → Run → Arguments**, add `--demo` to the launch arguments, then run. Demo mode uses illustrative fixtures, requires no account or backend, and cannot perform provider actions. It is available only in Debug builds.
 
 Choose **RunsnextMac → My Mac** to build the menu-bar app. For a connected app, follow [app configuration](ios/README.md#open-and-configure) and [backend provisioning](backend/README.md#provisioning-and-release). For signing and distribution, follow the [TestFlight guide](docs/testflight.md).
 
@@ -154,8 +154,8 @@ npm --prefix backend run check
 npm --prefix backend test
 ./scripts/generate-ios-project.sh
 xcodebuild build-for-testing \
-  -project ios/BuildNotifier.xcodeproj \
-  -scheme BuildNotifier \
+  -project ios/Runsnext.xcodeproj \
+  -scheme RunsnextiOS \
   -destination 'generic/platform=iOS Simulator' \
   -derivedDataPath build/ios \
   CODE_SIGNING_ALLOWED=NO

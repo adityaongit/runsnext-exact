@@ -3,7 +3,7 @@ set -euo pipefail
 
 usage() {
     cat <<'USAGE'
-Build, install, and launch Build Notifier on one physical iPhone.
+Build, install, and launch runsnext on one physical iPhone.
 
 Usage: ./scripts/install-on-iphone.sh --device IPHONE_UDID [--team TEAM_ID] [--demo]
 
@@ -61,7 +61,7 @@ xcrun --find devicectl >/dev/null 2>&1 || fail 'Xcode with devicectl is required
 repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_dir"
 umask 077
-install_tmp="$(mktemp -d "${TMPDIR:-/tmp}/build-notifier-install.XXXXXX")"
+install_tmp="$(mktemp -d "${TMPDIR:-/tmp}/runsnext-install.XXXXXX")"
 trap 'rm -rf "$install_tmp"' EXIT
 
 # xcdevice exposes the Xcode destination UDID and availability consistently
@@ -87,13 +87,13 @@ if not device.get("available", False):
              "and resolve the connection issue in Xcode's device window.")
 version = re.match(r"\d+", device.get("operatingSystemVersion", ""))
 if not version or int(version.group()) < 26:
-    sys.exit("Error: Build Notifier requires iOS 26 or newer on the selected iPhone.")
+    sys.exit("Error: runsnext requires iOS 26 or newer on the selected iPhone.")
 PY
 
 ./scripts/generate-ios-project.sh
 build_args=(
-    -project "$repo_dir/ios/BuildNotifier.xcodeproj"
-    -scheme BuildNotifier
+    -project "$repo_dir/ios/Runsnext.xcodeproj"
+    -scheme RunsnextiOS
     -configuration Debug
     -destination "platform=iOS,id=$device_id"
     -destination-timeout 30
@@ -151,7 +151,7 @@ fi
 if ! xcrun devicectl "${launch_args[@]}"; then
     fail 'The app installed, but launch failed. Unlock the phone and resolve any Developer Mode or developer trust prompt, then rerun the script.'
 fi
-printf 'Installed and launched Build Notifier on the selected iPhone.\n'
+printf 'Installed and launched runsnext on the selected iPhone.\n'
 if [[ "$demo" == true ]]; then
     printf 'This launch uses sample builds. A later launch from the Home Screen uses the configured backend.\n'
 fi

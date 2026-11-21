@@ -35,8 +35,8 @@ jobs:
       - name: Compile app, widget, and tests
         run: >-
           xcodebuild build-for-testing
-          -project ios/BuildNotifier.xcodeproj
-          -scheme BuildNotifier
+          -project ios/Runsnext.xcodeproj
+          -scheme RunsnextiOS
           -configuration Debug
           -destination 'generic/platform=iOS Simulator'
           -derivedDataPath build/ios
@@ -58,8 +58,8 @@ jobs:
       - name: Run iOS unit and native UI tests
         run: >-
           xcodebuild test-without-building
-          -project ios/BuildNotifier.xcodeproj
-          -scheme BuildNotifier
+          -project ios/Runsnext.xcodeproj
+          -scheme RunsnextiOS
           -destination 'platform=iOS Simulator,id=${{ steps.simulator.outputs.id }}'
           -derivedDataPath build/ios
           -parallel-testing-enabled NO
@@ -75,7 +75,7 @@ jobs:
       - name: Build and test the Mac app
         run: >-
           xcodebuild test
-          -project ios/BuildNotifier.xcodeproj
+          -project ios/Runsnext.xcodeproj
           -scheme RunsnextMac
           -destination 'platform=macOS'
           -derivedDataPath build/macos

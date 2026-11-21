@@ -81,8 +81,8 @@ if [[ -z "$upload_archive" ]]; then
     ./scripts/generate-ios-project.sh
     printf 'Archiving Release build %s…\n' "$build_number"
     xcrun xcodebuild archive \
-        -project "$repo_dir/ios/BuildNotifier.xcodeproj" \
-        -scheme BuildNotifier \
+        -project "$repo_dir/ios/Runsnext.xcodeproj" \
+        -scheme RunsnextiOS \
         -configuration Release \
         -destination 'generic/platform=iOS' \
         -archivePath "$archive_path" \

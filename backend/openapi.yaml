@@ -1,7 +1,7 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "Build Notifier API",
+    "title": "Runsnext API",
     "version": "0.1.0",
     "description": "Native Mac and iPhone API. Account tokens cannot be replaced with widget credentials. ISO8601 dates; nullable optional display fields. APNs ActivityKit content state uses numeric Unix-second updatedAt."
   },

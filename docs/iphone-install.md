@@ -1,6 +1,6 @@
 # Install on your iPhone
 
-Build Notifier can be installed directly from this repository as a signed development build. It requires **iOS 26 or later**, **Xcode 26 or later**, and a Mac with enough space for a device build. This does not require a Simulator runtime.
+runsnext can be installed directly from this repository as a signed development build. It requires **iOS 26 or later**, **Xcode 26 or later**, and a Mac with enough space for a device build. This does not require a Simulator runtime.
 
 ## Prepare the phone and signing
 

@@ -1,6 +1,6 @@
 # BuildNotifierCore
 
-Portable Swift models, provider status normalization, workflow timing, production-branch matching, and repository grouping shared by Build Notifier clients. The package supports macOS 14+ and iOS 26+ and has no network or persistence dependencies.
+Portable Swift models, provider status normalization, workflow timing, production-branch matching, and repository grouping shared by runsnext clients. The package supports macOS 14+ and iOS 26+ and has no network or persistence dependencies.
 
 ## Provenance
 

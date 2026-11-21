@@ -8,7 +8,7 @@ Requirements: Xcode 26 or newer, an iOS 26+ Simulator runtime or physical iPhone
 
 ```sh
 ./scripts/generate-ios-project.sh
-open ios/BuildNotifier.xcodeproj
+open ios/Runsnext.xcodeproj
 ```
 
 Copy `ios/Config/Local.xcconfig.example` to `ios/Config/Local.xcconfig` and set:
@@ -32,12 +32,12 @@ Sign-in sends an Apple identity token with a SHA-256 nonce and authorization cod
 swift test --package-path ios
 
 # Compile the app, extension, and XCTest bundle without signing.
-xcodebuild -project ios/BuildNotifier.xcodeproj -scheme BuildNotifier \
+xcodebuild -project ios/Runsnext.xcodeproj -scheme RunsnextiOS \
   -destination 'generic/platform=iOS Simulator' \
   -derivedDataPath ios/DerivedData CODE_SIGNING_ALLOWED=NO build-for-testing
 
 # Run tests after installing a matching Simulator runtime.
-xcodebuild -project ios/BuildNotifier.xcodeproj -scheme BuildNotifier \
+xcodebuild -project ios/Runsnext.xcodeproj -scheme RunsnextiOS \
   -destination 'platform=iOS Simulator,name=iPhone 17' test
 ```
 

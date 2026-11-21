@@ -36,8 +36,8 @@ swift test --package-path ios
 npm --prefix backend run check
 npm --prefix backend test
 ./scripts/generate-ios-project.sh
-xcodebuild build-for-testing -project ios/BuildNotifier.xcodeproj -scheme BuildNotifier -destination 'generic/platform=iOS Simulator' -derivedDataPath build/ios CODE_SIGNING_ALLOWED=NO
-xcodebuild test -project ios/BuildNotifier.xcodeproj -scheme RunsnextMac -destination 'platform=macOS' -derivedDataPath build/macos CODE_SIGNING_ALLOWED=NO
+xcodebuild build-for-testing -project ios/Runsnext.xcodeproj -scheme RunsnextiOS -destination 'generic/platform=iOS Simulator' -derivedDataPath build/ios CODE_SIGNING_ALLOWED=NO
+xcodebuild test -project ios/Runsnext.xcodeproj -scheme RunsnextMac -destination 'platform=macOS' -derivedDataPath build/macos CODE_SIGNING_ALLOWED=NO
 ```
 
 Use an installed iPhone simulator to run the iOS test scheme. Physical-device APNs, Apple sign-in, widgets, and Live Activity checks require the configured developer team and service credentials; compilation alone does not verify them.

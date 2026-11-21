@@ -2,7 +2,7 @@
 import PackageDescription
 
 let package = Package(
-    name: "BuildNotifierClientTests",
+    name: "RunsnextiOSClientTests",
     platforms: [.macOS(.v14)],
     dependencies: [.package(path: "../Packages/RunsnextClient")],
     targets: [

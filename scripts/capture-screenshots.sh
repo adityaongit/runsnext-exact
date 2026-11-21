@@ -68,7 +68,7 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-task_scratch="$(mktemp -d "${TMPDIR:-/tmp}/build-notifier-captures.XXXXXX")"
+task_scratch="$(mktemp -d "${TMPDIR:-/tmp}/runsnext-captures.XXXXXX")"
 xcrun simctl list runtimes --json > "$task_scratch/runtimes.json"
 xcrun simctl list devicetypes --json > "$task_scratch/device-types.json"
 
@@ -118,8 +118,8 @@ echo "Capturing $task_device_name on $task_runtime_name."
 cd "$task_repo_root"
 ./scripts/generate-ios-project.sh
 xcodebuild build \
-  -project ios/BuildNotifier.xcodeproj \
-  -scheme BuildNotifier \
+  -project ios/Runsnext.xcodeproj \
+  -scheme RunsnextiOS \
   -configuration Debug \
   -destination 'generic/platform=iOS Simulator' \
   -derivedDataPath build/screenshots \
