@@ -26,8 +26,11 @@ struct MacAction: Identifiable {
     let path: String
     let body: [String: Any]
     let destructive: Bool
+    /// The approval job a confirmation names, when the action approves one.
+    var jobName: String?
 
-    init(_ request: WorkflowActionRequest, target: String, titleOverride: String? = nil) {
+    init(_ request: WorkflowActionRequest, target: String, titleOverride: String? = nil, jobName: String? = nil) {
+        self.jobName = jobName
         id = request.id
         title = titleOverride ?? request.title
         self.target = target
@@ -64,6 +67,8 @@ final class MacStore {
     private(set) var repoCards: [MergedRepoCardModel] = []
     private(set) var deployHolds: [DeployHoldModel] = []
     private(set) var armedBuildIDs: Set<String> = []
+    /// The signed-in person's logins, so rows can leave out their own name.
+    private(set) var viewerLogins: Set<String> = []
     private(set) var attention: [BuildSummary] = []
     private(set) var recent: [BuildSummary] = []
     private(set) var activity: [ActivityEvent] = []
@@ -91,6 +96,19 @@ final class MacStore {
     @ObservationIgnored private var pendingActionID: String?
     @ObservationIgnored var accountDidLoad: (() -> Void)?
     @ObservationIgnored var presentationDidChange: ((WorkspacePresentation) -> Void)?
+    @ObservationIgnored var menuBarIconStyleDidChange: (() -> Void)?
+    @ObservationIgnored private let defaults: UserDefaults
+    #if DEBUG
+    @ObservationIgnored private var demoDataScenario: DemoDataScenario?
+    #endif
+
+    var menuBarIconStyle: MenuBarIconStyle {
+        didSet {
+            guard menuBarIconStyle != oldValue else { return }
+            defaults.set(menuBarIconStyle.rawValue, forKey: MenuBarIconStyle.preferenceKey)
+            menuBarIconStyleDidChange?()
+        }
+    }
 
     private let workspaceRead = AsyncReload<WorkspaceRead>()
     private let activityRead = AsyncReload<ActivityResponse>()
@@ -103,11 +121,13 @@ final class MacStore {
     var loadingMonitoring: Bool { monitoringRead.isLoading }
     var canRead: Bool { isSignedIn && (windowVisible || popoverVisible) }
 
-    init(bundle: Bundle = .main, api: APIClient? = nil) {
+    init(bundle: Bundle = .main, api: APIClient? = nil, defaults: UserDefaults = .standard) {
         let baseURL = SafeLink.web(bundle.object(forInfoDictionaryKey: "BNAPIBaseURL") as? String)
         self.baseURL = baseURL
         environment = bundle.object(forInfoDictionaryKey: "BNPushEnvironment") as? String == "production" ? "production" : "sandbox"
         self.api = api ?? APIClient(baseURL: baseURL)
+        self.defaults = defaults
+        menuBarIconStyle = MenuBarIconStyle.saved(in: defaults)
     }
 
     func updateVisibility(windowVisible: Bool, popoverVisible: Bool) {
@@ -138,6 +158,12 @@ final class MacStore {
 
     func restoreSession() {
         guard !didRestore, restoreTask == nil else { return }
+        #if DEBUG
+        if let scenario = Self.demoScenario {
+            installDemoFixtures(scenario)
+            return
+        }
+        #endif
         isStarting = true
         restoreTask = Task { [weak self] in
             guard let self else { return }
@@ -383,7 +409,17 @@ final class MacStore {
     func prepareApprovalAction(for build: BuildSummary, title: String = "Approve") async -> MacAction? {
         guard isSignedIn else { return nil }
         do {
-            let detail: BuildDetail = try await api.get("/v1/builds/\(APIClient.component(build.id))")
+            let detail: BuildDetail
+            #if DEBUG
+            if let demoDataScenario {
+                guard let demo = DemoData.detail(build.id, scenario: demoDataScenario) else { return nil }
+                detail = demo
+            } else {
+                detail = try await api.get("/v1/builds/\(APIClient.component(build.id))")
+            }
+            #else
+            detail = try await api.get("/v1/builds/\(APIClient.component(build.id))")
+            #endif
             guard let gate = detail.jobs.first(where: { $0.status == "approval" && $0.approvalRequestId != nil }),
                   let approvalID = gate.approvalRequestId else {
                 presentedError = "No pending approval gate was found for \(build.projectName) · \(build.branch)."
@@ -391,7 +427,7 @@ final class MacStore {
             }
             let request = WorkflowActionRequest(buildID: build.id, action: .approve(approvalID))
             let target = [build.projectName, build.branch, gate.name].joined(separator: " · ")
-            return MacAction(request, target: target, titleOverride: title)
+            return MacAction(request, target: target, titleOverride: title, jobName: gate.name)
         } catch {
             report(error)
             return nil
@@ -431,6 +467,13 @@ final class MacStore {
             guard pendingAction == nil, !performingAction else { return }
             pendingAction = confirmedAction
         }
+        #if DEBUG
+        if demoDataScenario != nil {
+            pendingAction = nil
+            actionMessage = "This is a preview. Nothing was sent."
+            return
+        }
+        #endif
         guard let action = pendingAction, let session = accountSession?.id, !performingAction else { return }
         performingAction = true
         actionMessage = nil
@@ -491,6 +534,7 @@ final class MacStore {
         repoCards = []
         deployHolds = []
         armedBuildIDs = []
+        viewerLogins = []
         attention = []
         recent = []
         presentationDidChange?(presentation)
@@ -558,6 +602,7 @@ final class MacStore {
         let builds = workspace.repositories.items.flatMap(\.builds)
         let armed = overrideArmed ?? workspace.armedBuildIDSet
         armedBuildIDs = armed
+        viewerLogins = workspace.viewerLogins
         cards = ProjectCardModel.watchedProjects(workspace.projects, builds: builds)
         let next = WorkspacePresentation.build(projects: workspace.projects, builds: builds, armedBuildIDs: armed)
         presentation = next
@@ -568,3 +613,36 @@ final class MacStore {
         presentationDidChange?(next)
     }
 }
+
+#if DEBUG
+extension MacStore {
+    /// `--demo` shows fixtures instead of an account, like the iPhone app. `--demo-data worst` picks a scenario.
+    static var demoScenario: DemoDataScenario? {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard arguments.contains("--demo") else { return nil }
+        if let index = arguments.firstIndex(of: "--demo-data"), arguments.indices.contains(index + 1),
+           let scenario = DemoDataScenario(argument: arguments[index + 1]) {
+            return scenario
+        }
+        return .demo
+    }
+
+    func installDemoFixtures(_ scenario: DemoDataScenario) {
+        let dataset = DemoData.dataset(scenario)
+        let workspace = WorkspaceResponse(
+            connections: dataset.connections,
+            projects: dataset.projects,
+            preferences: NotificationPreferences(),
+            watchLimit: 25,
+            repositories: RepositoriesResponse(items: dataset.repositories, updatedAt: .now)
+        )
+        demoDataScenario = scenario
+        didRestore = true
+        isSignedIn = true
+        isStarting = false
+        actionMessage = nil
+        applyWorkspace(workspace)
+        activity = dataset.activity
+    }
+}
+#endif
