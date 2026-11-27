@@ -1783,6 +1783,13 @@
               }
             ]
           },
+          "jobs": {
+            "description": "The workflow's jobs as last read from the provider. CircleCI approval jobs carry approvalRequestId whatever their state. Vercel deployments send an empty list.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Job"
+            }
+          },
           "finishedAt": {
             "anyOf": [
               {

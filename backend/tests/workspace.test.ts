@@ -66,6 +66,24 @@ async function insertBuilds(builds: Build[]) {
 }
 
 describe('workspace projection', () => {
+    it('carries each run\'s jobs so the apps can name the approval gate and offer auto-approve', async () => {
+        const owner = await account();
+        const projectId = await project(await connection(owner.id), 'Gated');
+        const gated: Build = {
+            ...build(projectId, 'approval', 1, '2026-01-01T00:00:00.000Z'),
+            jobs: [
+                { id: 'job-build', name: 'build', status: 'success' },
+                { id: 'job-gate', name: 'hold-for-deploy', status: 'approval', approvalRequestId: 'approval-7' },
+            ],
+            availableActions: ['approve', 'cancel'],
+        };
+        await insertBuilds([gated]);
+        const builds = (await workspace(db, owner.id)).data?.repositories.items.flatMap(item => item.builds) ?? [];
+        expect(builds).toHaveLength(1);
+        expect(builds[0]?.jobs).toEqual(gated.jobs);
+        expect(builds[0]?.availableActions).toEqual(['approve', 'cancel']);
+    });
+
     it('backfills existing accounts and returns the cached account catalog without discovering anything', async () => {
         const owner = await account(), other = await account();
         const saved = await connection(owner.id), hidden = await connection(other.id);

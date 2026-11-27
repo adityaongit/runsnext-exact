@@ -15,7 +15,12 @@
           "commit": "a1b2c3d4",
           "author": "Example Developer",
           "startedAt": "2026-10-16T08:00:00.000Z",
-          "updatedAt": "2026-10-16T08:02:00.000Z"
+          "updatedAt": "2026-10-16T08:02:00.000Z",
+          "jobs": [
+            { "id": "job-1", "name": "build", "status": "success" },
+            { "id": "job-2", "name": "hold-for-deploy", "status": "approval", "approvalRequestId": "approval-42" }
+          ],
+          "availableActions": ["approve", "cancel"]
         },
         {
           "id": "00000000-0000-4000-8000-000000000005",
@@ -27,7 +32,9 @@
           "updatedAt": "2026-10-16T08:02:01Z",
           "url": "https://example.vercel.app",
           "previewUrl": "https://mobile-api-git-feature-checkout.vercel.app",
-          "environment": "preview"
+          "environment": "preview",
+          "jobs": [],
+          "availableActions": []
         }
       ]
     }

@@ -10,6 +10,11 @@ public struct WorkspaceResponse: Codable {
 
     public var armedBuildIDSet: Set<String> { Set(armedBuildIds ?? []) }
 
+    /// The signed-in person's logins, lowercased. A CircleCI connection's label is the login
+    /// CircleCI returned for its token, the same value the server matches for "My builds only".
+    /// CircleCI and Vercel both report GitHub logins as authors, so one set covers both.
+    public var viewerLogins: Set<String> { connections.viewerLogins }
+
     public init(connections: [Connection], projects: [ProjectSummary], preferences: NotificationPreferences,
                 watchLimit: Int, repositories: RepositoriesResponse, armedBuildIds: [String]? = nil) {
         self.connections = connections
@@ -18,6 +23,13 @@ public struct WorkspaceResponse: Codable {
         self.watchLimit = watchLimit
         self.repositories = repositories
         self.armedBuildIds = armedBuildIds
+    }
+}
+
+extension Array where Element == Connection {
+    /// The signed-in person's logins, lowercased. See `WorkspaceResponse.viewerLogins`.
+    public var viewerLogins: Set<String> {
+        Set(filter { $0.provider == .circleci }.map { $0.label.lowercased() })
     }
 }
 

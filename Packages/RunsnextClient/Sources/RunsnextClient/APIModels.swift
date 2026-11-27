@@ -36,6 +36,9 @@ public struct BuildSummary: Codable, Identifiable, Hashable {
     public let url: String?
     public let environment: String?
     public let autoApproveArmed: Bool?
+    /// The workflow's jobs as the server last read them. CircleCI runs carry them, Vercel
+    /// deployments send an empty list, and caches written by older builds have none.
+    public let jobs: [BuildJob]?
 
     public var normalizedStatus: BuildStatus { BuildStatus(from: status) }
     public var isActive: Bool { normalizedStatus.isRunning || normalizedStatus.isPending }
@@ -85,7 +88,8 @@ public struct BuildSummary: Codable, Identifiable, Hashable {
         pullRequestTitle: String? = nil,
         pullRequestUrl: String? = nil,
         previewUrl: String? = nil,
-        autoApproveArmed: Bool? = nil
+        autoApproveArmed: Bool? = nil,
+        jobs: [BuildJob]? = nil
     ) {
         self.id = id
         self.projectId = projectId
@@ -108,6 +112,29 @@ public struct BuildSummary: Codable, Identifiable, Hashable {
         self.url = url
         self.environment = environment
         self.autoApproveArmed = autoApproveArmed
+        self.jobs = jobs
+    }
+}
+
+extension BuildSummary {
+    /// The approval gate the run is stopped at. Its name is what a person approves or rejects.
+    public var openApprovalJob: BuildJob? {
+        jobs?.first { $0.isApprovalGate && BuildStatus(from: $0.status).isPending }
+    }
+
+    /// Whether arming auto-approve can do anything: a CircleCI run still in progress with an
+    /// approval gate that is open or still ahead. When the jobs are unknown (an older cache),
+    /// any active CircleCI run qualifies, as before.
+    public var canArmAutoApprove: Bool {
+        guard provider == .circleci, isActive else { return false }
+        guard let jobs else { return true }
+        return jobs.contains { $0.isApprovalGate && !BuildStatus(from: $0.status).isTerminal }
+    }
+
+    /// The author, unless it is one of the viewer's own logins.
+    public func author(excluding logins: Set<String>) -> String? {
+        guard let author, !logins.contains(author.lowercased()) else { return nil }
+        return author
     }
 }
 
@@ -139,7 +166,7 @@ public struct BuildDetail: Codable {
     }
 }
 
-public struct BuildJob: Codable, Identifiable {
+public struct BuildJob: Codable, Identifiable, Hashable {
     public let id: String
     public let name: String
     public let status: String
@@ -151,6 +178,9 @@ public struct BuildJob: Codable, Identifiable {
         self.status = status
         self.approvalRequestId = approvalRequestId
     }
+
+    /// CircleCI approval jobs carry a request id whatever their state; other jobs never do.
+    public var isApprovalGate: Bool { approvalRequestId != nil }
 }
 
 public struct RepositorySummary: Codable, Identifiable, Equatable {

@@ -31,7 +31,9 @@ struct BuildDetailView: View {
                         } header: { Text("Workflow jobs").foregroundStyle(Color.secondaryText) }
                     }
                     metadata(detail)
-                    if detail.summary.provider == .circleci && detail.summary.isActive && !store.configuration.isDemo {
+                    if detail.summary.isActive && !store.configuration.isDemo
+                        && (detail.summary.canArmAutoApprove || detail.summary.autoApproveArmed == true
+                            || store.armedBuildIDs.contains(detail.summary.id)) {
                         autoApproveSection(detail)
                     }
                     if detail.summary.isActive { liveActivity(detail) }

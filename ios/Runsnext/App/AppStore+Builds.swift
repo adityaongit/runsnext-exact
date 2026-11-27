@@ -35,6 +35,9 @@ extension AppStore {
         } catch { if isCurrentAccount(epoch) { report(error) } }
     }
 
+    /// The signed-in person's logins, so dashboard rows can leave out their own name.
+    var viewerLogins: Set<String> { connections.viewerLogins }
+
     func buildSummary(_ id: String) -> BuildSummary? {
         repositories.lazy.flatMap(\.builds).first { $0.id == id }
     }

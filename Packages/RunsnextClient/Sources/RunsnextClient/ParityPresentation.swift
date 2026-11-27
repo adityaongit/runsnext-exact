@@ -62,6 +62,12 @@ public struct MergedBranchRow: Identifiable, Equatable {
         circleCIBuild?.author ?? vercelDeployments.compactMap(\.author).first
     }
 
+    /// The author, unless it is one of the viewer's own logins.
+    public func author(excluding logins: Set<String>) -> String? {
+        guard let author, !logins.contains(author.lowercased()) else { return nil }
+        return author
+    }
+
     public var previewURL: URL? {
         vercelDeployments.compactMap(\.safePreviewURL).first
     }

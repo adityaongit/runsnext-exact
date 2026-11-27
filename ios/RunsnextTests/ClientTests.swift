@@ -23,6 +23,72 @@ final class ContractTests: XCTestCase {
         XCTAssertTrue(builds[1].normalizedStatus.isSuccess)
     }
 
+    func testRepositoryContractNamesTheOpenApprovalGate() throws {
+        let response = try APIJSON.decoder().decode(RepositoriesResponse.self, from: fixture("repositories"))
+        let builds = try XCTUnwrap(response.items.first?.builds)
+        XCTAssertEqual(builds[0].openApprovalJob?.name, "hold-for-deploy")
+        XCTAssertEqual(builds[0].openApprovalJob?.approvalRequestId, "approval-42")
+        XCTAssertTrue(builds[0].canArmAutoApprove)
+        XCTAssertEqual(builds[1].jobs, [])
+        XCTAssertNil(builds[1].openApprovalJob)
+        XCTAssertFalse(builds[1].canArmAutoApprove)
+    }
+
+    func testAutoApproveIsOfferedOnlyWhileAGateIsStillAhead() {
+        func run(_ status: String, jobs: [BuildJob]?, provider: Provider = .circleci) -> BuildSummary {
+            BuildSummary(id: "run", projectId: "project", provider: provider, projectName: "API", branch: "main", status: status,
+                         commit: nil, author: nil, startedAt: nil, finishedAt: nil, updatedAt: Date(timeIntervalSince1970: 0),
+                         url: nil, environment: nil, jobs: jobs)
+        }
+        let build = BuildJob(id: "1", name: "build", status: "running", approvalRequestId: nil)
+        func gate(_ status: String) -> BuildJob { BuildJob(id: "2", name: "hold", status: status, approvalRequestId: "request") }
+
+        XCTAssertTrue(run("running", jobs: [build, gate("queued")]).canArmAutoApprove, "a gate the run has not reached yet")
+        XCTAssertTrue(run("approval", jobs: [build, gate("approval")]).canArmAutoApprove, "the gate the run is stopped at")
+        XCTAssertFalse(run("running", jobs: [build, gate("success")]).canArmAutoApprove, "the gate was already approved")
+        XCTAssertFalse(run("running", jobs: [build]).canArmAutoApprove, "the workflow has no gate")
+        XCTAssertFalse(run("success", jobs: [gate("approval")]).canArmAutoApprove, "the run has finished")
+        XCTAssertFalse(run("running", jobs: [], provider: .vercel).canArmAutoApprove, "Vercel has no gates")
+        XCTAssertTrue(run("running", jobs: nil).canArmAutoApprove, "unknown jobs keep the earlier behaviour")
+        XCTAssertNil(run("running", jobs: [build, gate("queued")]).openApprovalJob, "not stopped at the gate yet")
+    }
+
+    func testBuildSummaryKeepsJobsWhenCached() throws {
+        let response = try APIJSON.decoder().decode(RepositoriesResponse.self, from: fixture("repositories"))
+        let encoded = try APIJSON.encoder().encode(response)
+        let cached = try APIJSON.decoder().decode(RepositoriesResponse.self, from: encoded)
+        XCTAssertEqual(cached, response)
+        XCTAssertEqual(cached.items.first?.builds.first?.openApprovalJob?.name, "hold-for-deploy")
+    }
+
+    func testBothAppsNameTheGateAndWarnWhenAHoldIsSuperseded() throws {
+        let build = BuildSummary(
+            id: "b1", projectId: "p1", provider: .circleci, projectName: "payments-api", branch: "develop",
+            status: "approval", commit: nil, author: nil, startedAt: nil, finishedAt: nil, updatedAt: Date(),
+            url: nil, environment: nil, workflowName: "devnet-manual-deploy"
+        )
+        let hold = DeployHoldModel(build: build, environment: .devnet, isSuperseded: true)
+        let copy = ActionPromptCopy.deployHold(hold, gate: "approve-devnet-deploy")
+        XCTAssertEqual(copy.title, "Deploy develop to devnet?")
+        XCTAssertTrue(copy.message.hasPrefix("This approves approve-devnet-deploy for develop in payments-api."))
+        XCTAssertTrue(copy.message.contains("ships older code"))
+        XCTAssertEqual(ActionPromptCopy.approve(build, gate: nil).title, "Approve devnet-manual-deploy?")
+        XCTAssertEqual(RunCopy.approvalSubtitle(build), "develop • devnet-manual-deploy")
+    }
+
+    func testViewerLoginsComeFromCircleCIConnectionsAndHideTheViewersOwnName() throws {
+        let workspace = try APIJSON.decoder().decode(WorkspaceResponse.self, from: fixture("workspace"))
+        XCTAssertEqual(workspace.viewerLogins, ["example"])
+
+        let mine = BuildSummary(id: "run", projectId: "project", provider: .circleci, projectName: "API", branch: "main",
+                                status: "success", commit: nil, author: "Example", startedAt: nil, finishedAt: nil,
+                                updatedAt: Date(timeIntervalSince1970: 0), url: nil, environment: nil)
+        let row = MergedBranchRow(branch: "main", circleCIBuild: mine, vercelDeployments: [], deployBadges: [], isAutoApproveArmed: false)
+        XCTAssertNil(row.author(excluding: workspace.viewerLogins))
+        XCTAssertEqual(row.author(excluding: ["someone-else"]), "Example")
+        XCTAssertNil(mine.author(excluding: workspace.viewerLogins))
+    }
+
     func testBuildContractIncludesActionScopedApprovalIdentifier() throws {
         let detail = try APIJSON.decoder().decode(BuildDetail.self, from: fixture("build-detail"))
         XCTAssertEqual(detail.jobs[1].approvalRequestId, "approval-42")
