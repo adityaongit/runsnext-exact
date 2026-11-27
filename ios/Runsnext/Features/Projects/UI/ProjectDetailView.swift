@@ -1,8 +1,12 @@
 import RunsnextClient
+import RunsnextDesign
 import SwiftUI
 
+/// One project: its summary and pipeline settings, the newest run on each branch drawn like the
+/// dashboard's rows, then every recent run with branch and status filters.
 struct ProjectDetailView: View {
     @Environment(AppStore.self) private var store
+    @Environment(\.scenePhase) private var scenePhase
     let projectID: String
     @State private var search = ""
     @State private var filter = BuildFilter.all
@@ -43,24 +47,13 @@ struct ProjectDetailView: View {
         List {
             if let project, let card {
                 Section {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text(project.name)
-                            .font(.title2.weight(.semibold))
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityAddTraits(.isHeader)
-                        if let repository = project.repository, !repository.isEmpty {
-                            Text(repository)
-                                .font(.subheadline).foregroundStyle(Color.secondaryText)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .textSelection(.enabled)
-                        }
-                        ViewThatFits(in: .horizontal) {
-                            HStack(spacing: 16) { projectContext(project, card: card) }
-                            VStack(alignment: .leading, spacing: 8) { projectContext(project, card: card) }
-                        }
-                    }
-                    .padding(.vertical, 8)
-                    .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
+                    RepositorySummary(
+                        title: mergedCard?.title ?? project.name,
+                        providers: mergedCard?.providersLabel ?? project.provider.title,
+                        repository: project.repository,
+                        status: card.branches.isEmpty ? nil : card.aggregateStatus
+                    )
+                    .runRowInsets()
                 } footer: {
                     FreshnessView(date: store.updatedAt, offline: store.isOffline)
                 }
@@ -87,49 +80,36 @@ struct ProjectDetailView: View {
                             LabeledContent("Monitoring", value: project.monitoringMode?.title ?? "Set up")
                         }
                     }
+                    .font(RunType.rowBody)
                 }
                 if let merged = mergedCard, !merged.branches.isEmpty && !isFiltering {
-                    Section {
+                    Section(RunCopy.branches) {
                         ForEach(merged.branches) { row in
                             if let primary = row.primaryBuild {
                                 NavigationLink(value: AppRoute.build(primary.id)) {
-                                    MergedBranchSummaryRow(row: row)
+                                    DashboardBranchRow(row: row, viewerLogins: store.viewerLogins)
                                 }
+                                .runRowInsets()
+                                .armedRowBackground(row.isAutoApproveArmed)
                             }
                         }
-                    } header: {
-                        Text("Branches").foregroundStyle(Color.secondaryText)
-                    } footer: {
-                        Text("Latest run per branch across \(merged.providersLabel), with approvals and active runs first.")
-                            .foregroundStyle(Color.secondaryText)
                     }
                 } else if !card.branches.isEmpty && !isFiltering {
-                    Section {
+                    Section(RunCopy.branches) {
                         ForEach(card.branches) { item in
                             NavigationLink(value: AppRoute.build(item.latestBuild.id)) {
-                                BranchSummaryRow(build: item.latestBuild)
+                                historyRow(item.latestBuild)
                             }
+                            .runRowInsets()
                         }
-                    } header: {
-                        Text("Branches").foregroundStyle(Color.secondaryText)
-                    } footer: {
-                        Text("Latest run per branch, with approvals and active runs first.")
-                            .foregroundStyle(Color.secondaryText)
                     }
                 }
                 Section {
-                    Picker("Branch", selection: $branch) {
-                        Text("All branches").tag("")
-                        ForEach(card.branches) { Text($0.name).tag($0.name) }
-                    }
-                    .pickerStyle(.menu)
-                    Picker("Status", selection: $filter) {
-                        ForEach(BuildFilter.allCases) { Text($0.rawValue).tag($0) }
-                    }
-                    .pickerStyle(.menu)
+                    RunFilterBar(branch: $branch, filter: $filter, branches: card.branches.map(\.name))
+                        .runActionRow()
                     if runs.isEmpty {
                         ContentUnavailableView {
-                            Label(card.builds.isEmpty ? "No runs yet" : "No matching runs", systemImage: "arrow.triangle.branch")
+                            Label(card.builds.isEmpty ? RunCopy.noRunsYet : "No matching runs", systemImage: "arrow.triangle.branch")
                         } description: {
                             Text(card.builds.isEmpty ? "Recent runs will appear after this project syncs." : "Try another branch, status, or search.")
                         } actions: {
@@ -139,12 +119,13 @@ struct ProjectDetailView: View {
                         }
                     } else {
                         ForEach(runs) { build in
-                            NavigationLink(value: AppRoute.build(build.id)) { BuildRow(build: build) }
+                            NavigationLink(value: AppRoute.build(build.id)) { historyRow(build) }
+                                .runRowInsets()
                         }
                     }
                 } header: {
                     HStack {
-                        Text("Recent runs").foregroundStyle(Color.secondaryText)
+                        Text(RunCopy.recentRuns)
                         Spacer()
                         if isFiltering {
                             Button("Reset", action: clearFilters)
@@ -183,18 +164,64 @@ struct ProjectDetailView: View {
         .refreshable { await store.refresh() }
     }
 
-    @ViewBuilder private func projectContext(_ project: ProjectSummary, card: ProjectCardModel) -> some View {
-        Label(project.provider.title, systemImage: project.provider.symbol)
-            .font(.subheadline).foregroundStyle(Color.secondaryText)
-        if !card.branches.isEmpty {
-            StatusLabel(status: card.aggregateStatus.rawValue)
-        }
+    private func historyRow(_ build: BuildSummary) -> some View {
+        BuildHistoryRow(build: build, isArmed: store.armedBuildIDs.contains(build.id) || build.autoApproveArmed == true,
+                        viewerLogins: store.viewerLogins, animated: scenePhase == .active)
     }
 
     private func clearFilters() {
         search = ""
         branch = ""
         filter = .all
+    }
+}
+
+/// The branch and status filters as two menus on one row. Each menu is at least 44 points tall;
+/// at accessibility text sizes they stack.
+private struct RunFilterBar: View {
+    @Binding var branch: String
+    @Binding var filter: BuildFilter
+    let branches: [String]
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+            : AnyLayout(HStackLayout(spacing: 8))
+        layout {
+            Menu {
+                Picker("Branch", selection: $branch) {
+                    Text("All branches").tag("")
+                    ForEach(branches, id: \.self) { Text($0).tag($0) }
+                }
+            } label: {
+                chip(branch.isEmpty ? "All branches" : branch, systemImage: "arrow.triangle.branch")
+            }
+            .accessibilityLabel("Branch, \(branch.isEmpty ? "all branches" : branch)")
+            Menu {
+                Picker("Status", selection: $filter) {
+                    ForEach(BuildFilter.allCases) { Text($0 == .all ? "All statuses" : $0.rawValue).tag($0) }
+                }
+            } label: {
+                chip(filter == .all ? "All statuses" : filter.rawValue, systemImage: "line.3.horizontal.decrease")
+            }
+            .accessibilityLabel("Status, \(filter == .all ? "all statuses" : filter.rawValue)")
+            if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
+        }
+    }
+
+    private func chip(_ title: String, systemImage: String) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: systemImage).font(RunType.smallGlyph)
+            Text(title).font(RunType.rowMeta.weight(.medium)).lineLimit(1).truncationMode(.middle)
+            Image(systemName: "chevron.up.chevron.down").font(RunType.smallGlyph)
+        }
+        .foregroundStyle(Palette.accent)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(Capsule().fill(Palette.accentSoft))
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
     }
 }
 

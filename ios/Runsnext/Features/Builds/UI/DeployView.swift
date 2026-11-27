@@ -1,6 +1,9 @@
 import RunsnextClient
+import RunsnextDesign
 import SwiftUI
 
+/// Starts a pipeline on a branch after a review. The Mac workspace's sheet asks the same
+/// questions in the same words, from `PipelineCopy`.
 struct DeployView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -27,16 +30,16 @@ struct DeployView: View {
         NavigationStack {
             Form {
                 Section {
-                    Picker("Project", selection: $projectID) {
+                    Picker(PipelineCopy.projectField, selection: $projectID) {
                         Text("Choose a project").tag("")
                         ForEach(projects) { project in
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(project.name).foregroundStyle(.primary)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(project.name).font(RunType.rowTitle).foregroundStyle(Palette.text)
                                 if let repository = project.repository, !repository.isEmpty {
-                                    Text(repository).font(.subheadline).foregroundStyle(Color.secondaryText)
+                                    Text(repository).font(RunType.rowMeta).foregroundStyle(Palette.textSecondary)
                                 }
                                 if let connection = connectionLabel(for: project) {
-                                    Text(connection).font(.caption).foregroundStyle(Color.secondaryText)
+                                    Text(connection).font(RunType.rowMeta).foregroundStyle(Palette.textMuted)
                                 }
                             }
                             .fixedSize(horizontal: false, vertical: true)
@@ -45,23 +48,24 @@ struct DeployView: View {
                         }
                     }
                     .pickerStyle(.navigationLink)
-                    TextField("Branch name", text: $branch)
+                    TextField(PipelineCopy.branchField, text: $branch)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .focused($focusedField, equals: .branch)
                         .submitLabel(.next)
                         .onSubmit { focusedField = .environment }
-                        .accessibilityLabel("Branch name")
+                        .accessibilityLabel(PipelineCopy.branchField)
                 } header: {
-                    Text("Pipeline").foregroundStyle(Color.secondaryText)
+                    Text("Pipeline")
                 } footer: {
-                    Text("Run a pipeline using this branch’s CircleCI configuration and your connected account.")
+                    Text(PipelineCopy.pipelineHelp)
                         .foregroundStyle(Color.secondaryText)
                 }
+                .font(RunType.rowBody)
                 .disabled(deploying || request != nil)
 
                 Section {
-                    TextField("Environment (optional)", text: $environment)
+                    TextField(PipelineCopy.environmentField, text: $environment)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .focused($focusedField, equals: .environment)
@@ -69,21 +73,23 @@ struct DeployView: View {
                         .onSubmit { focusedField = nil }
                         .accessibilityLabel("Environment, optional")
                 } footer: {
-                    Text("Only set this if the pipeline accepts an env parameter. Leave it blank to use the provider default.")
+                    Text(PipelineCopy.environmentHelp)
                         .foregroundStyle(Color.secondaryText)
                 }
+                .font(RunType.rowBody)
                 .disabled(deploying || request != nil)
 
                 if projects.isEmpty {
                     Section {
                         Text("Watch a CircleCI project in Manage projects to run its pipeline.")
-                            .foregroundStyle(Color.secondaryText)
+                            .font(RunType.rowBody)
+                            .foregroundStyle(Palette.textSecondary)
                     }
                 }
                 if let error {
                     Section {
-                        Text(error).foregroundStyle(Color.secondaryText)
-                    } header: { Text("Request not confirmed").foregroundStyle(Color.secondaryText) }
+                        Text(error).font(RunType.rowBody).foregroundStyle(Palette.textSecondary)
+                    } header: { Text("Request not confirmed") }
                 }
                 Section {
                     Button {
@@ -92,22 +98,24 @@ struct DeployView: View {
                     } label: {
                         HStack(spacing: 8) {
                             if deploying { ProgressView() }
-                            Label(deploying ? "Requesting pipeline…" : request != nil ? "Retry pipeline request" : "Review pipeline", systemImage: "play")
+                            Label(deploying ? PipelineCopy.requesting : request != nil ? PipelineCopy.retryRequest : PipelineCopy.review, systemImage: "play")
                         }
                     }
+                    .font(RunType.rowBody.weight(.semibold))
                     .disabled(!canReview)
                 } footer: {
                     if request != nil {
-                        Text("Retrying reuses the original request ID to prevent a duplicate pipeline.")
+                        Text(PipelineCopy.retryHelp)
                             .foregroundStyle(Color.secondaryText)
                     } else {
-                        Text("You’ll review the project and branch before confirming.")
+                        Text(PipelineCopy.reviewHelp)
                             .foregroundStyle(Color.secondaryText)
                     }
                 }
             }
             .scrollDismissesKeyboard(.interactively)
-            .navigationTitle("Run pipeline")
+            .listSectionSpacing(.compact)
+            .navigationTitle(PipelineCopy.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -116,8 +124,8 @@ struct DeployView: View {
             }
             .interactiveDismissDisabled(deploying)
             .task { await store.loadSettings() }
-            .confirmationDialog("Run this pipeline?", isPresented: $confirming, titleVisibility: .visible) {
-                Button(request != nil ? "Retry pipeline request" : "Run pipeline") { Task { await deploy() } }
+            .confirmationDialog(PipelineCopy.confirmTitle, isPresented: $confirming, titleVisibility: .visible) {
+                Button(request != nil ? PipelineCopy.retryRequest : PipelineCopy.title) { Task { await deploy() } }
             } message: {
                 Text(confirmationSummary)
             }
@@ -129,14 +137,9 @@ struct DeployView: View {
     }
 
     private var confirmationSummary: String {
-        var details = ["Project: \(project?.name ?? "")"]
-        if let project {
-            if let repository = project.repository, !repository.isEmpty { details.append("Repository: \(repository)") }
-            if let connection = connectionLabel(for: project) { details.append("Connection: \(connection)") }
-        }
-        details.append("Branch: \(branch)")
-        details.append("Environment: \(environment.isEmpty ? "provider default" : environment)")
-        return details.joined(separator: "\n")
+        guard let project else { return "" }
+        return ActionPromptCopy.runPipeline(project: project, connection: connectionLabel(for: project),
+                                            branch: branch, environment: environment).message
     }
 
     private func deploy() async {

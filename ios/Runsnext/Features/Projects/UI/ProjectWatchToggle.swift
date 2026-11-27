@@ -1,4 +1,5 @@
 import RunsnextClient
+import RunsnextDesign
 import SwiftUI
 
 struct ProjectWatchToggle: View {
@@ -20,10 +21,14 @@ struct ProjectWatchToggle: View {
             }
         })) {
             HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 2) {
                     Text(project.name)
+                        .font(RunType.rowTitle)
+                        .foregroundStyle(Palette.text)
                     if let repository = project.repository {
-                        Text(repository).font(.caption).foregroundStyle(Color.secondaryText)
+                        Text(repository)
+                            .font(RunType.rowMeta)
+                            .foregroundStyle(Palette.textMuted)
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)
