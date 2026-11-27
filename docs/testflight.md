@@ -24,7 +24,7 @@ Choose a build number that has never been uploaded for the current marketing ver
 
 This regenerates the Xcode project, archives Release for a generic iOS device, validates the archive, and uploads using automatic App Store Connect signing. Xcode can create or update signing assets through the logged-in account. The helper passes no API key or password, and preserves the explicit build number during export. No connected iPhone is needed.
 
-The upload is marked **TestFlight internal testing only**. That binary cannot later be distributed to external testers or the App Store. A public or external release needs a separate upload with the appropriate export settings. [Apple's distribution guide](https://developer.apple.com/documentation/Xcode/distributing-your-app-for-beta-testing-and-releases)
+By default the upload is marked **TestFlight internal testing only**, and that binary cannot later be distributed to external testers or the App Store. Add `--external` to upload a build that can join external TestFlight groups after beta review and be submitted to the App Store. [Apple's distribution guide](https://developer.apple.com/documentation/Xcode/distributing-your-app-for-beta-testing-and-releases)
 
 To review the archive before uploading:
 
