@@ -82,6 +82,8 @@ final class ContractTests: XCTestCase {
         XCTAssertEqual(RunCopy.statusTitle("infrastructure_fail"), "Infrastructure failed")
         XCTAssertEqual(RunCopy.statusTitle("not_run"), "Not run")
         XCTAssertEqual(RunCopy.statusTitle("something-new"), "Unknown status")
+        XCTAssertEqual(RunCopy.openPullRequest(1207), "Open pull request #1207")
+        XCTAssertEqual(RunCopy.openPullRequest(nil), "Open pull request")
 
         let calendar = Calendar(identifier: .gregorian)
         XCTAssertEqual(RunCopy.dayTitle(Date(), calendar: calendar), "Today")

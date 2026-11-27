@@ -132,7 +132,7 @@ struct BuildDetailView: View {
                 informationRow("Workflow") { Text(workflow).textSelection(.enabled) }
             }
             if let buildNumber = detail.summary.buildNumber {
-                informationRow("Pipeline") { Text("#\(buildNumber)").monospacedDigit() }
+                informationRow("Pipeline") { Text(verbatim: "#" + String(buildNumber)).monospacedDigit() }
             }
             if let environment = detail.summary.environment {
                 informationRow("Environment") { Text(environment).textSelection(.enabled) }
@@ -161,7 +161,7 @@ struct BuildDetailView: View {
             .font(RunType.rowBody)
             .runActionRow()
             if let prURL = detail.summary.safePullRequestURL {
-                let title = detail.summary.pullRequestNumber.map { "Open pull request #\($0)" } ?? "Open pull request"
+                let title = RunCopy.openPullRequest(detail.summary.pullRequestNumber)
                 Link(destination: prURL) { Label(title, systemImage: "arrow.triangle.pull") }
                     .font(RunType.rowBody)
                     .runActionRow()

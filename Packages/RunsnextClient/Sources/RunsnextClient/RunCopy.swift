@@ -17,6 +17,11 @@ public enum RunCopy {
     public static let cancelWorkflow = "Cancel workflow"
     public static let rejectAndCancel = "Reject and cancel workflow"
 
+    /// The link to a run's pull request; the number is written without digit grouping.
+    public static func openPullRequest(_ number: Int?) -> String {
+        number.map { "Open pull request #" + String($0) } ?? "Open pull request"
+    }
+
     public static func showAllBranches(_ count: Int) -> String {
         "Show all \(count.formatted()) branches"
     }
