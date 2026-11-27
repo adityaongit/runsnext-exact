@@ -61,7 +61,7 @@ Every action requires an `Idempotency-Key`. Reusing a key with the same input re
 
 Activity events and push outbox data are retained for 30 days. Completed builds older than 30 days and action records older than 30 days are removed during maintenance. APNs delivery retries with persisted backoff, gives up after ten attempts, and discards invalid/rotated registrations. Monitor unsent outbox rows with `attempts >= 10`, project `last_error`/`failure_count`, stale project leases, and `actions.status='uncertain'` in operational dashboards. APNs is at-least-once: a crash after successful send but before marking delivery can resend; stable APNs IDs/collapse IDs limit visible duplication.
 
-Live Activity registration accepts a device ActivityKit push token for an owned build. Updates use the agreed numeric Unix-second content state `{status,branch,projectName,updatedAt}` and end on completion. Expired registrations are removed after eight hours. Notification links use `buildnotifier://build?id=...` and also include `buildId` directly.
+Live Activity registration accepts a device ActivityKit push token for an owned build. Updates use the agreed numeric Unix-second content state `{status,branch,projectName,updatedAt}` and end on completion. Expired registrations are removed after eight hours. Notification links use `runsnext://build?id=...` and also include `buildId` directly. Both apps still accept the older `buildnotifier://` links.
 
 Current widgets display an account-scoped snapshot saved by the iPhone app. The separate 90-day read-only credential contract remains available for earlier iPhone builds. `POST /v1/widgets/token` issues or rotates a credential for `GET /v1/widgets/summary`. Device unregistration and account deletion revoke it.
 

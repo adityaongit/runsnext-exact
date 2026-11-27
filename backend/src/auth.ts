@@ -7,7 +7,11 @@ import { required } from './environment.js';
 import { ApiError } from './types.js';
 
 const appleKeys = createRemoteJWKSet(new URL('https://appleid.apple.com/auth/keys'));
-const issuer = 'build-notifier';
+const issuer = 'runsnext';
+const audience = 'runsnext';
+// Access tokens live 15 minutes. Tokens signed before the rename still verify until they expire.
+const acceptedIssuers = [issuer, 'build-notifier'];
+const acceptedAudiences = [audience, 'build-notifier-ios'];
 const signingKey = () => {
     const key = Buffer.from(required('SESSION_SIGNING_KEY'), 'base64');
     if (key.length < 32) throw new Error('SESSION_SIGNING_KEY must contain at least 32 random bytes');
@@ -48,7 +52,7 @@ async function issue(db: Query, accountId: string, sessionId = randomUUID()) {
     await db.query('INSERT INTO sessions(id,account_id,refresh_hash,expires_at) VALUES($1,$2,$3,$4)',
         [sessionId, accountId, hash(refreshToken), new Date(Date.now() + 30 * 86400000)]);
     const accessToken = await new SignJWT({ sid: sessionId }).setProtectedHeader({ alg: 'HS256' })
-        .setIssuer(issuer).setAudience('build-notifier-ios').setSubject(accountId).setIssuedAt().setExpirationTime('15m').sign(signingKey());
+        .setIssuer(issuer).setAudience(audience).setSubject(accountId).setIssuedAt().setExpirationTime('15m').sign(signingKey());
     return { accessToken, refreshToken };
 }
 export async function login(db: Database, identityToken: string, identity: { subject: string; expiresAt: Date }, appleRefresh?: string) {
@@ -76,7 +80,7 @@ export async function authenticate(db: Database, token: string) {
     const key = signingKey();
     let payload: JWTPayload;
     try {
-        ({ payload } = await jwtVerify(token, key, { issuer, audience: 'build-notifier-ios', algorithms: ['HS256'] }));
+        ({ payload } = await jwtVerify(token, key, { issuer: acceptedIssuers, audience: acceptedAudiences, algorithms: ['HS256'] }));
     } catch {
         throw new ApiError(401, 'session_expired', 'Please sign in again.');
     }

@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
+import { SignJWT } from 'jose';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import type { Database } from '../src/storage.js';
@@ -61,6 +62,18 @@ function request(app: ReturnType<typeof createApp>, token: string, path: string,
     return app.request(path, { method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...headers }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
 }
 describe('credentials and sessions', () => {
+    it('accepts access tokens signed before the runsnext rename until they expire', async () => {
+        const owner = await account();
+        const session = await one<{ id: string }>(db, 'SELECT id FROM sessions WHERE account_id=$1', [owner.id]);
+        const legacy = await new SignJWT({ sid: session!.id }).setProtectedHeader({ alg: 'HS256' })
+            .setIssuer('build-notifier').setAudience('build-notifier-ios').setSubject(owner.id)
+            .setIssuedAt().setExpirationTime('15m').sign(Buffer.from(process.env.SESSION_SIGNING_KEY!, 'base64'));
+        expect(await authenticate(db, legacy)).toBe(owner.id);
+        const foreign = await new SignJWT({ sid: session!.id }).setProtectedHeader({ alg: 'HS256' })
+            .setIssuer('someone-else').setAudience('runsnext').setSubject(owner.id)
+            .setIssuedAt().setExpirationTime('15m').sign(Buffer.from(process.env.SESSION_SIGNING_KEY!, 'base64'));
+        await expect(authenticate(db, foreign)).rejects.toMatchObject({ code: 'session_expired' });
+    });
     it('encrypts credentials with identity-bound authenticated encryption', () => {
         const value = encrypt('secret', 'owner-1');
         expect(value).not.toContain('secret');

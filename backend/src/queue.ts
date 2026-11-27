@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { Enqueue, WorkKind } from './jobs.js';
 import { RetryWork } from './jobs.js';
 
-const topics: Record<WorkKind, string> = { poll: 'build-notifier-polls', push: 'build-notifier-pushes', event: 'runsnext-provider-events' };
+const topics: Record<WorkKind, string> = { poll: 'runsnext-polls', push: 'runsnext-pushes', event: 'runsnext-provider-events' };
 const messageSchema = z.object({ id: z.string().uuid() });
 
 export const enqueue: Enqueue = async (kind, id, key, delaySeconds) => {
