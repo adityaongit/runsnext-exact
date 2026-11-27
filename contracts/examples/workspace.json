@@ -19,7 +19,7 @@
       "followMode": "all"
     }
   ],
-  "preferences": { "success": false, "failure": true, "approval": true, "started": false },
+  "preferences": { "success": false, "failure": true, "approval": true, "started": false, "productionBranches": ["main", "release/*"] },
   "armedBuildIds": [],
   "watchLimit": 10,
   "repositories": {
