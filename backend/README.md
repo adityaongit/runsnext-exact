@@ -73,7 +73,7 @@ Current widgets display an account-scoped snapshot saved by the iPhone app. The 
 4. Set the iOS backend URL, bundle ID, team, App Group and shared Keychain identifiers consistently. Vercel API tokens work without an integration. For optional browser authorization, register the Vercel integration and callback, then enable the client flag described in [iOS configuration](../ios/README.md#open-and-configure).
 5. Link the staging Vercel project locally and pull its environment before testing queue publishing (`vercel link`, `vercel env pull .env.local`). `vercel.json` registers the event, poll, and push consumers and the maintenance schedules. The queue SDK validates platform delivery.
 6. Deploy staging, verify `/health`, complete real Apple login, both provider connections, project watching, actions against a disposable project, and notifications/Live Activities on a physical phone. Confirm invalid credentials show reconnect state and account deletion removes data.
-7. Review the [rate limits](#rate-limits) for the expected testers, costs, database backups, privacy/support pages, and APNs monitoring. Then distribute via TestFlight.
+7. Review the [rate limits](#rate-limits) for the expected testers, costs, database backups, the [privacy and support pages](#public-pages), and APNs monitoring. Then distribute via TestFlight.
 
 The local tests and type checks are complete; live Apple/Vercel/Neon/APNs integration and physical-device delivery require the owner's service registrations and credentials.
 
@@ -91,6 +91,10 @@ The API counts requests in fixed windows stored in the `rate_limits` table, beca
 Values must be positive whole numbers; an invalid value fails the request rather than silently using the default. Testers behind one office network share its address, so raise the sign-in and session limits if many people sign in at once. A request over the limit receives `429` with a `Retry-After` header in seconds and `{"error":{"code":"rate_limited","message":"…"}}`. The apps show that message and do not retry on their own. A provider's own `429` keeps the `provider_unavailable` code and also carries `Retry-After`.
 
 Counter rows hold an HMAC digest of the policy and its subject, keyed from `CREDENTIAL_ENCRYPTION_KEY`, never the raw address or account ID. Account deletion removes that account's counters, and the daily retention job deletes every counter whose window has ended.
+
+## Public pages
+
+`public/` is Vercel's static output for this project. `/` serves `public/index.html`; `vercel.json` rewrites `/privacy` and `/support` to `public/privacy.html` and `public/support.html`. Set the apps' `BN_PRIVACY_URL` and `BN_SUPPORT_URL` to `PUBLIC_BASE_URL/privacy` and `PUBLIC_BASE_URL/support`, and use the same URLs in App Store Connect. The privacy page describes what this code stores and sends; update it in the same change whenever data handling changes. `tests/public-pages.test.ts` checks the rewrites and page basics, fails when `src/` reaches a host or SDK the page does not name, and pins the stated retention periods to the jobs and schema that enforce them. Static serving itself is Vercel's and is not exercised by the tests. [App Store privacy answers](../docs/app-store-privacy.md) are derived from the same facts.
 
 ## Reference contracts
 
