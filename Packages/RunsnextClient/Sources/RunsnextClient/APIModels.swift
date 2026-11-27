@@ -319,13 +319,18 @@ public struct APIError: LocalizedError, Equatable {
     public let code: String
     public let message: String
     public let status: Int
+    /// Seconds the server asked the app to wait (`Retry-After`), when it said.
+    public let retryAfter: Int?
     public var errorDescription: String? { message }
     public var requiresSignIn: Bool { status == 401 }
+    /// The server refused the request for now. Show the message; the person decides when to try again.
+    public var isRateLimited: Bool { status == 429 }
 
-    public init(code: String, message: String, status: Int) {
+    public init(code: String, message: String, status: Int, retryAfter: Int? = nil) {
         self.code = code
         self.message = message
         self.status = status
+        self.retryAfter = retryAfter
     }
 }
 

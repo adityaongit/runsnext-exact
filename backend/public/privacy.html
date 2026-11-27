@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>runsnext privacy policy</title>
+<style>:root{color-scheme:light dark;--text:#1d1d1f;--muted:#5f6368;--line:#d9dce1;--link:#0a66d8;--bg:#ffffff}
+@media (prefers-color-scheme:dark){:root{--text:#edf1f7;--muted:#aab4c2;--line:#2d333c;--link:#6cb2ff;--bg:#101318}}
+body{font:17px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif;margin:0 auto;max-width:42rem;padding:3rem 1.25rem 4rem;background:var(--bg);color:var(--text)}
+h1{font-size:2rem;line-height:1.2;margin:0 0 .25rem}h2{font-size:1.2rem;margin:2.25rem 0 .5rem}
+p,li{color:var(--text)}.meta,footer{color:var(--muted);font-size:.95rem}a{color:var(--link)}
+ul{padding-left:1.25rem}li{margin:.3rem 0}table{border-collapse:collapse;width:100%;font-size:.95rem}
+th,td{text-align:left;vertical-align:top;padding:.5rem .5rem .5rem 0;border-bottom:1px solid var(--line)}
+footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line)}</style>
+<main>
+<h1>Privacy policy</h1>
+<p class="meta">runsnext for iPhone and Mac. Last updated 28 November 2026.</p>
+
+<p>runsnext follows your CircleCI builds and Vercel deployments. It shows them in the app, in widgets and in Live Activities, sends build alerts, and lets you approve, retry, cancel or start runs. This page describes what the app and its server store, why, for how long, and who else handles it.</p>
+
+<h2>What runsnext stores and why</h2>
+<ul>
+<li><strong>Your Apple account identifier.</strong> You sign in with Apple. Apple gives runsnext an identifier that is unique to this app, and the server stores it to recognize your account. runsnext does not ask Apple for your name or email address and does not store them. The server also keeps the Sign in with Apple authorization token, encrypted, so that it can revoke the authorization with Apple when you delete your account.</li>
+<li><strong>Your CircleCI and Vercel tokens.</strong> When you connect a provider, the server stores its API token encrypted at rest (AES-256-GCM, bound to your account and that connection), together with the provider account name that identifies the connection. The token is used only to call CircleCI or Vercel for you. It is never sent back to the apps and never appears in notifications or widgets.</li>
+<li><strong>Project and build information.</strong> For the projects your tokens can reach, the server stores project names and repository links. For the projects you watch, it stores build and deployment details: branch, first line of the commit message, the commit author's username or name, pull request number, title and link, workflow and job names and statuses, deployment environment, preview link and times. It also keeps the history of status changes shown under Activity, the approve, retry, cancel and deploy requests you make with their outcomes, webhook signing secrets you set up (encrypted), and webhook deliveries from CircleCI and Vercel.</li>
+<li><strong>Device push tokens.</strong> To send build alerts, the server stores each device's Apple push token, a random installation ID the app creates, whether the build is a development or release build, and your alert settings.</li>
+<li><strong>Live Activity tokens.</strong> When you start a Live Activity for a build, the server stores its push token and that build so it can update the activity on your Lock Screen.</li>
+<li><strong>Sign-in sessions and widget credentials.</strong> The server stores only one-way digests of session and widget tokens, never the tokens themselves.</li>
+<li><strong>Request counters.</strong> To stop abuse, the server counts requests per network address and per account over short periods. It stores a keyed one-way digest of the address or account, not the address or account itself.</li>
+</ul>
+<p>The server's own error logs record the request path and the kind of error only. They do not record tokens, provider responses or request bodies.</p>
+
+<h2>What stays on your device</h2>
+<p>The apps keep your sign-in session in the Keychain, a copy of your latest builds and activity so they open quickly, a snapshot for the widgets, and your app settings. Signing out or deleting your account clears them from that device.</p>
+
+<h2>What runsnext does not do</h2>
+<p>runsnext shows no ads, does not track you across other companies' apps or websites, does not sell or share your data for advertising, and includes no analytics or advertising SDK.</p>
+
+<h2>Who else handles your data</h2>
+<ul>
+<li><strong>Vercel</strong> hosts the runsnext server, its queues and scheduled jobs. The server runs in Vercel's iad1 region in the United States. Vercel receives each request, including your network address, to deliver it to the server. If you connect Vercel, the server also calls the Vercel API with your token for your projects and deployments.</li>
+<li><strong>Neon</strong> hosts the server's Postgres database, where everything listed above is stored.</li>
+<li><strong>Apple</strong> provides Sign in with Apple. The Apple Push Notification service delivers build alerts and Live Activity updates. An alert contains the project name, the build status, the branch and an internal build ID.</li>
+<li><strong>CircleCI</strong> receives requests the server makes with your CircleCI token: reading projects, pipelines, workflows and jobs, and the approvals, retries, cancellations and pipeline starts you ask for.</li>
+<li><strong>Sentry</strong> receives crash reports and error diagnostics from the apps, so that problems can be found and fixed. These reports do not include your account identifier or any token.</li>
+</ul>
+
+<h2>How long data is kept</h2>
+<table>
+<tr><th>Data</th><th>Kept</th></tr>
+<tr><td>Account, provider connections and tokens, watched projects, alert settings, device registrations</td><td>Until you remove them or delete your account</td></tr>
+<tr><td>Activity history, queued alerts, action records, webhook deliveries, finished builds</td><td>30 days, then deleted by a daily clean-up job</td></tr>
+<tr><td>Live Activity registrations</td><td>Until the activity ends, and at most 8 hours</td></tr>
+<tr><td>Sign-in sessions</td><td>30 days after the last refresh</td></tr>
+<tr><td>Widget credentials</td><td>90 days</td></tr>
+<tr><td>Request counters</td><td>Deleted by the daily clean-up job once their counting period has ended</td></tr>
+</table>
+
+<h2>Deleting your data</h2>
+<p>Delete your account in the app: on iPhone, go to Settings, then Account, then <strong>Delete account</strong>; on Mac, open Settings and choose <strong>Delete Account…</strong>. The server first revokes the app's Sign in with Apple authorization with Apple. It then deletes your account and everything linked to it: provider tokens and connections, projects, builds, activity, action records, webhook setup, device and Live Activity registrations, widget credentials, sessions, alert settings and request counters. If Apple cannot be reached, nothing is deleted and you can try again. Your CircleCI and Vercel accounts are not changed; you can also revoke the token in that provider's settings.</p>
+<p>Disconnecting a provider deletes its saved token and the projects and builds stored for it. Deleted data can remain in the database provider's point-in-time recovery history until that history expires.</p>
+
+<h2>Changes</h2>
+<p>This page changes whenever what runsnext stores or sends changes. The date at the top shows the latest version.</p>
+
+<h2>Questions</h2>
+<p>See <a href="/support">runsnext support</a>.</p>
+</main>
+<footer><a href="/">runsnext</a> · <a href="/support">Support</a> · <a href="/privacy">Privacy</a></footer>
+</html>

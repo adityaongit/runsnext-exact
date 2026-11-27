@@ -1,16 +1,18 @@
 import XCTest
 @testable import RunsnextClient
 
+private func contractFixture(_ name: String) throws -> Data {
+    #if canImport(Runsnext)
+    let bundle = Bundle(for: ContractTests.self)
+    let url = try XCTUnwrap(bundle.url(forResource: name, withExtension: "json", subdirectory: "examples"))
+    #else
+    let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("contracts/examples/\(name).json")
+    #endif
+    return try Data(contentsOf: url)
+}
+
 final class ContractTests: XCTestCase {
-    private func fixture(_ name: String) throws -> Data {
-        #if canImport(Runsnext)
-        let bundle = Bundle(for: Self.self)
-        let url = try XCTUnwrap(bundle.url(forResource: name, withExtension: "json", subdirectory: "examples"))
-        #else
-        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("contracts/examples/\(name).json")
-        #endif
-        return try Data(contentsOf: url)
-    }
+    private func fixture(_ name: String) throws -> Data { try contractFixture(name) }
 
     func testRepositoryContractDecodesFractionalAndWholeSecondsWithMissingOptionalFields() throws {
         let response = try APIJSON.decoder().decode(RepositoriesResponse.self, from: fixture("repositories"))
@@ -182,15 +184,18 @@ final class InMemorySessionVault: SessionStorage, @unchecked Sendable {
 final class MockURLProtocol: URLProtocol {
     static let lock = NSLock()
     static var handler: ((URLRequest) throws -> (Int, Data))?
+    static var headers: [String: String] = [:]
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         do {
             Self.lock.lock()
             let handler = Self.handler
+            let headers = Self.headers
             Self.lock.unlock()
             let (status, data) = try XCTUnwrap(handler)(request)
-            let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
+            let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil,
+                                           headerFields: headers.merging(["Content-Type": "application/json"]) { current, _ in current })!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: data)
             client?.urlProtocolDidFinishLoading(self)
@@ -203,6 +208,7 @@ final class APIClientTests: XCTestCase {
     private func makeClient(handler: @escaping (URLRequest) throws -> (Int, Data)) -> (APIClient, InMemorySessionVault) {
         MockURLProtocol.lock.lock()
         MockURLProtocol.handler = handler
+        MockURLProtocol.headers = [:]
         MockURLProtocol.lock.unlock()
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [MockURLProtocol.self]
@@ -252,6 +258,56 @@ final class APIClientTests: XCTestCase {
             return XCTFail("Expected the account's saved workspace to remain in use")
         }
         XCTAssertEqual(requests.value, 2)
+    }
+
+    private func respond(with headers: [String: String]) {
+        MockURLProtocol.lock.lock()
+        MockURLProtocol.headers = headers
+        MockURLProtocol.lock.unlock()
+    }
+
+    func testRateLimitedResponseCarriesServerMessageAndIsNotRetried() async throws {
+        let requests = LockedCounter()
+        let body = try contractFixture("rate-limited")
+        let (client, vault) = makeClient { request in
+            requests.increment()
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Idempotency-Key"), "request-429")
+            return (429, body)
+        }
+        respond(with: ["Retry-After": "30"])
+        _ = try await client.restore()
+        do {
+            let _: ActionResponse = try await client.mutate("/v1/builds/build-1/actions", body: ["action": "retry"], idempotencyKey: "request-429")
+            XCTFail("Expected the rate limit to reach the caller")
+        } catch let error as APIError {
+            XCTAssertEqual(error, APIError(code: "rate_limited", message: "Too many changes in a short time. Try again in 30 seconds.", status: 429, retryAfter: 30))
+            XCTAssertEqual(error.localizedDescription, "Too many changes in a short time. Try again in 30 seconds.")
+            XCTAssertTrue(error.isRateLimited)
+            XCTAssertFalse(error.requiresSignIn)
+        }
+        XCTAssertEqual(requests.value, 1)
+        XCTAssertEqual(try vault.read()?.refreshToken, "old-refresh")
+    }
+
+    func testRateLimitedRefreshKeepsSessionAndUsesSharedWordsWithoutServerMessage() async throws {
+        let requests = LockedCounter()
+        let (client, vault) = makeClient { request in
+            requests.increment()
+            if request.url?.path == "/v1/auth/refresh" { return (429, Data("Too Many Requests".utf8)) }
+            return (401, Data(#"{"error":{"code":"session_expired","message":"Please sign in again."}}"#.utf8))
+        }
+        _ = try await client.restore()
+        do {
+            let _: ItemList<Connection> = try await client.get("/v1/connections")
+            XCTFail("Expected the rate limit to reach the caller")
+        } catch let error as APIError {
+            XCTAssertEqual(error.status, 429)
+            XCTAssertEqual(error.code, "http_429")
+            XCTAssertEqual(error.message, RunCopy.rateLimited)
+            XCTAssertNil(error.retryAfter)
+        }
+        XCTAssertEqual(requests.value, 2)
+        XCTAssertEqual(try vault.read()?.refreshToken, "old-refresh")
     }
 
     func testRejectedRefreshClearsSessionAndDoesNotLoop() async throws {

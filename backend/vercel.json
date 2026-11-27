@@ -12,7 +12,10 @@
     "api/queues/poll.ts": { "maxDuration": 300, "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "runsnext-polls" }, { "type": "queue/v2beta", "topic": "build-notifier-polls" }] },
     "api/queues/push.ts": { "maxDuration": 60, "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "runsnext-pushes" }, { "type": "queue/v2beta", "topic": "build-notifier-pushes" }] }
   },
-  "rewrites": [{ "source": "/v1/:path*", "destination": "/api/index" }, { "source": "/health", "destination": "/api/index" }],
+  "rewrites": [
+    { "source": "/v1/:path*", "destination": "/api/index" }, { "source": "/health", "destination": "/api/index" },
+    { "source": "/privacy", "destination": "/privacy.html" }, { "source": "/support", "destination": "/support.html" }
+  ],
   "crons": [
     { "path": "/api/cron", "schedule": "* * * * *" },
     { "path": "/api/recovery", "schedule": "0 * * * *" },

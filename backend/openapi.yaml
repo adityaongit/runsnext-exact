@@ -69,6 +69,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": {
             "description": "Error",
             "content": {
@@ -124,6 +125,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": {
             "description": "Error",
             "content": {
@@ -163,6 +165,7 @@
           "204": {
             "description": "Success"
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": {
             "description": "Error",
             "content": {
@@ -202,6 +205,7 @@
           "204": {
             "description": "Success"
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": {
             "description": "Error",
             "content": {
@@ -265,6 +269,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": {
             "description": "Error",
             "content": {
@@ -307,6 +312,7 @@
           "204": {
             "description": "Success"
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": {
             "description": "Error",
             "content": {
@@ -376,6 +382,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": {
             "description": "Error",
             "content": {
@@ -411,6 +418,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": {
             "description": "Error",
             "content": {
@@ -431,6 +439,7 @@
           "302": {
             "description": "Success"
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": {
             "description": "Error",
             "content": {
@@ -525,6 +534,7 @@
               "application/json": { "schema": { "$ref": "#/components/schemas/ProjectList" } }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": {
             "description": "Error",
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
@@ -587,6 +597,7 @@
         "responses": {
           "200": { "description": "Monitoring status", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProjectMonitoring" } } } },
           "409": { "description": "Provider completion is unverified, or legacy monitoring is disabled" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "description": "Error", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       }
@@ -615,6 +626,7 @@
               ]
             } } }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "description": "Error", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       }
@@ -625,6 +637,7 @@
         "summary": "Read recent runs for one watched project from its provider",
         "responses": {
           "204": { "description": "Refresh finished" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "description": "Error", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       }
@@ -664,6 +677,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": {
             "description": "Error",
             "content": {
@@ -802,6 +816,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": {
             "description": "Error",
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
@@ -812,6 +827,7 @@
         "summary": "Disarm server-side auto-approval for a workflow",
         "responses": {
           "204": { "description": "Auto-approve disarmed" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": {
             "description": "Error",
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
@@ -833,6 +849,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": {
             "description": "Error",
             "content": {
@@ -918,6 +935,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": {
             "description": "Error",
             "content": {
@@ -1113,6 +1131,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": {
             "description": "Error",
             "content": {
@@ -1143,6 +1162,7 @@
           "204": {
             "description": "Success"
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": {
             "description": "Error",
             "content": {
@@ -1188,6 +1208,7 @@
           "204": {
             "description": "Success"
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": {
             "description": "Error",
             "content": {
@@ -1218,6 +1239,7 @@
           "204": {
             "description": "Success"
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": {
             "description": "Error",
             "content": {
@@ -1272,6 +1294,7 @@
           "204": {
             "description": "Success"
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": {
             "description": "Error",
             "content": {
@@ -1317,6 +1340,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": {
             "description": "Error",
             "content": {
@@ -1382,6 +1406,15 @@
     }
   },
   "components": {
+    "responses": {
+      "RateLimited": {
+        "description": "Too many requests in the current window. The error code is rate_limited; wait the Retry-After seconds before trying again.",
+        "headers": {
+          "Retry-After": { "description": "Seconds until the current window ends.", "schema": { "type": "integer", "minimum": 1 } }
+        },
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      }
+    },
     "securitySchemes": {
       "accountBearer": {
         "type": "http",

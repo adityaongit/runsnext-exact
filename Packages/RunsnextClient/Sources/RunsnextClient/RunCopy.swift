@@ -7,6 +7,8 @@ public enum RunCopy {
     public static let heldFor = "held for"
     public static let superseded = "Superseded"
     public static let noCommitMessage = "No commit message"
+    /// Shown for a 429 that arrives without the API's own message, such as one from the hosting edge.
+    public static let rateLimited = "Too many requests right now. Wait a moment, then try again."
 
     public static func supersededHelp(branch: String) -> String {
         "A newer \(branch) build exists. Deploying this hold ships older code."
