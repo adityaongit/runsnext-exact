@@ -23,6 +23,28 @@ public enum RunCopy {
     public static func approvalSubtitle(_ build: BuildSummary) -> String {
         [build.branch, build.openApprovalJob?.name ?? build.workflowName].compactMap { $0 }.joined(separator: " • ")
     }
+
+    public static let deploysSection = "Deploys"
+    public static let productionBranches = "Production branches"
+    public static let productionBranchesPlaceholder = "main, master"
+    public static let productionBranchesHelp =
+        "build-and-deploy runs on these branches count as production, not devnet. Separate patterns with commas; * matches any text."
+    public static let productionBranchesUnsupported = "Update the runsnext server to change production branches."
+    public static let saveProductionBranches = "Save"
+    public static let savingProductionBranches = "Saving production branches"
+
+    /// The same words the server uses when it rejects the patterns.
+    public static func productionBranchProblem(_ problem: ProductionBranches.Problem) -> String {
+        switch problem {
+        case .empty: "Add at least one production branch, such as main."
+        case .tooMany: "Use \(ProductionBranches.maxCount) production branch patterns or fewer."
+        case .tooLong: "Keep each production branch pattern to \(ProductionBranches.maxLength) characters or fewer."
+        case .blank: "A production branch pattern is empty."
+        case .invalidCharacter(let pattern): "\"\(pattern)\" can't contain spaces or any of these characters: ~ ^ : ? [ \\"
+        case .multipleWildcards(let pattern): "\"\(pattern)\" has more than one *. Use a single * per pattern."
+        case .duplicate(let pattern): "\"\(pattern)\" is listed twice."
+        }
+    }
 }
 
 /// What a confirmation says before anything is sent: it names the run, the gate and the environment.

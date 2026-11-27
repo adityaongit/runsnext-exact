@@ -21,7 +21,8 @@ struct DashboardView: View {
         WorkspacePresentation.build(
             projects: store.projects,
             builds: store.repositories.flatMap(\.builds),
-            armedBuildIDs: store.armedBuildIDs
+            armedBuildIDs: store.armedBuildIDs,
+            productionBranches: store.preferences.effectiveProductionBranches
         )
     }
 

@@ -101,6 +101,103 @@ final class MacStoreTests: XCTestCase {
         try await store.setFollowMode(circleProject, followMode: .mine)
         XCTAssertTrue(requests.contains { $0.method == "PUT" && $0.path == "/v1/projects/p1/watch" })
     }
+
+    func testSavingProductionBranchesSendsOnlyThePatternsAndTurnsAReleaseHoldIntoProduction() async throws {
+        var branches = #"["main","master"]"#
+        var sentBodies: [[String: Any]] = []
+        func workspaceJSON() -> String {
+            """
+            {
+              "connections": [{ "id": "c1", "provider": "circleci", "label": "octocat", "needsReconnect": false }],
+              "projects": [{ "id": "p1", "connectionId": "c1", "provider": "circleci", "name": "api", "repository": "https://github.com/org/api", "isWatched": true, "monitoringMode": "webhook", "followMode": "all" }],
+              "preferences": { "success": true, "failure": true, "approval": true, "started": false, "productionBranches": \(branches) },
+              "armedBuildIds": [],
+              "watchLimit": 10,
+              "repositories": { "items": [{ "id": "repo-1", "name": "api", "repository": "https://github.com/org/api", "builds": [
+                { "id": "b-release", "projectId": "p1", "provider": "circleci", "projectName": "api", "branch": "release/3",
+                  "status": "approval", "workflowName": "build-and-deploy", "updatedAt": "2026-10-16T08:02:00Z" }
+              ] }], "updatedAt": "2026-10-16T08:03:00Z" }
+            }
+            """
+        }
+        MacMockURLProtocol.handler = { request in
+            let path = request.url?.path ?? ""
+            if path == "/v1/workspace" { return (200, Data(workspaceJSON().utf8)) }
+            if path == "/v1/preferences", request.httpMethod == "PUT" {
+                let body = try XCTUnwrap(JSONSerialization.jsonObject(with: Self.body(of: request)) as? [String: Any])
+                sentBodies.append(body)
+                let patterns = try XCTUnwrap(body["productionBranches"] as? [String])
+                if patterns.contains("bad branch") {
+                    return (400, Data(#"{"error":{"code":"invalid_production_branches","message":"\"bad branch\" can't contain spaces or any of these characters: ~ ^ : ? [ \\"}}"#.utf8))
+                }
+                branches = String(decoding: try JSONSerialization.data(withJSONObject: patterns), as: UTF8.self)
+                return (200, Data(#"{"success":true,"failure":true,"approval":true,"started":false,"productionBranches":\#(branches)}"#.utf8))
+            }
+            return (404, Data(#"{"error":{"code":"not_found","message":"Not found"}}"#.utf8))
+        }
+        defer { MacMockURLProtocol.handler = nil }
+
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MacMockURLProtocol.self]
+        let client = APIClient(baseURL: URL(string: "https://runsnext.example"), session: URLSession(configuration: config), vault: MacStubSession())
+        let store = MacStore(api: client)
+        let loaded = expectation(description: "Workspace presentation loaded")
+        store.presentationDidChange = { presentation in
+            if !presentation.repoCards.isEmpty { loaded.fulfill() }
+        }
+        store.updateVisibility(windowVisible: true, popoverVisible: false)
+        await fulfillment(of: [loaded], timeout: 3)
+        store.presentationDidChange = nil
+
+        XCTAssertEqual(store.deployHolds.map(\.id), ["b-release"])
+        XCTAssertEqual(store.workspace?.supportsProductionBranches, true)
+
+        do {
+            try await store.saveProductionBranches(["main", "bad branch"])
+            XCTFail("The server rejected the patterns")
+        } catch {
+            XCTAssertEqual(error.localizedDescription, #""bad branch" can't contain spaces or any of these characters: ~ ^ : ? [ \"#)
+        }
+        XCTAssertEqual(store.workspace?.productionBranches, ["main", "master"])
+
+        try await store.saveProductionBranches(["main", "release/*"])
+        XCTAssertEqual(sentBodies.last?.keys.sorted(), ["productionBranches"])
+        XCTAssertEqual(store.workspace?.productionBranches, ["main", "release/*"])
+        XCTAssertEqual(store.deployHolds.map(\.id), [])
+        XCTAssertEqual(store.attention.map(\.id), ["b-release"])
+    }
+
+    #if DEBUG
+    func testDemoSavesProductionBranchesLocallyAndRedrawsTheDevnetBadge() async throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "production-branches-\(UUID().uuidString)"))
+        let store = MacStore(defaults: defaults)
+        store.installDemoFixtures(.team)
+        func ledgerBadges() -> [DeployBadgeModel]? {
+            store.repoCards.flatMap(\.branches).first { $0.branch == "feat/ledger-export" }?.deployBadges
+        }
+        XCTAssertEqual(store.workspace?.productionBranches, ProductionBranches.defaults)
+        XCTAssertEqual(ledgerBadges(), [DeployBadgeModel(environment: .devnet, isDeploying: true)])
+
+        try await store.saveProductionBranches(["main", "feat/*"])
+        XCTAssertEqual(store.workspace?.productionBranches, ["main", "feat/*"])
+        XCTAssertEqual(ledgerBadges(), [])
+    }
+    #endif
+
+    private static func body(of request: URLRequest) throws -> Data {
+        if let data = request.httpBody { return data }
+        let stream = try XCTUnwrap(request.httpBodyStream)
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        while stream.hasBytesAvailable {
+            let count = stream.read(&buffer, maxLength: buffer.count)
+            guard count > 0 else { break }
+            data.append(buffer, count: count)
+        }
+        return data
+    }
 }
 
 private struct MacStubSession: SessionStorage {

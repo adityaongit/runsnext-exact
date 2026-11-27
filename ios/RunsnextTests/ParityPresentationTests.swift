@@ -54,7 +54,7 @@ final class ParityPresentationTests: XCTestCase {
                   started: 210, environment: "preview", previewURL: "https://app-git-feat-pay.vercel.app"),
             build(id: "d2", projectId: "v1", provider: .vercel, projectName: "app-web", branch: "docs-only", status: "success",
                   started: 150, environment: "preview"),
-        ], armedBuildIDs: ["b1"])
+        ], armedBuildIDs: ["b1"], productionBranches: ProductionBranches.defaults)
 
         XCTAssertEqual(presentation.repoCards.count, 1)
         let card = presentation.repoCards[0]
@@ -76,7 +76,7 @@ final class ParityPresentationTests: XCTestCase {
             build(id: "newer-on-a", projectId: "c1", branch: "feat/a", status: "running", started: 200, workflowName: "test"),
             build(id: "regular-approval", projectId: "c1", branch: "release", status: "approval", started: 150, workflowName: "release-pipeline"),
             build(id: "live-devnet", projectId: "c1", branch: "feat/live", status: "success", started: 300, workflowName: "devnet-manual-deploy"),
-        ])
+        ], productionBranches: ProductionBranches.defaults)
 
         XCTAssertEqual(presentation.deployHolds.count, 1)
         XCTAssertEqual(presentation.deployHolds[0].build.id, "hold-old")
@@ -88,6 +88,49 @@ final class ParityPresentationTests: XCTestCase {
 
         let liveRow = presentation.repoCards[0].branches.first { $0.branch == "feat/live" }
         XCTAssertEqual(liveRow?.deployBadges, [DeployBadgeModel(environment: .devnet, isDeploying: false)])
+    }
+
+    func testBuildAndDeployOnACustomProductionBranchIsNeitherADevnetBadgeNorAHold() {
+        let circle = project(id: "c1", provider: .circleci, name: "api")
+        let builds = [
+            build(id: "release-hold", projectId: "c1", branch: "release/2.4", status: "approval", started: 400, workflowName: "build-and-deploy"),
+            build(id: "trunk-live", projectId: "c1", branch: "Trunk", status: "success", started: 300, workflowName: "build-and-deploy"),
+            build(id: "feature-live", projectId: "c1", branch: "feat/x", status: "success", started: 200, workflowName: "build-and-deploy"),
+            build(id: "main-hold", projectId: "c1", branch: "main", status: "approval", started: 100, workflowName: "build-and-deploy"),
+        ]
+
+        // With the defaults, release/2.4 and trunk are devnet deploys; main is production.
+        let defaults = WorkspacePresentation.build(projects: [circle], builds: builds, productionBranches: ProductionBranches.defaults)
+        XCTAssertEqual(defaults.deployHolds.map(\.build.id), ["release-hold"])
+        XCTAssertEqual(defaults.attentionRuns.map(\.id), ["main-hold"])
+        XCTAssertEqual(defaults.repoCards[0].branches.first { $0.branch == "Trunk" }?.deployBadges,
+                       [DeployBadgeModel(environment: .devnet, isDeploying: false)])
+
+        // With trunk and release/* as production, those runs ship to production and main is a devnet deploy.
+        let custom = WorkspacePresentation.build(projects: [circle], builds: builds, productionBranches: ["trunk", "release/*"])
+        XCTAssertEqual(custom.deployHolds.map(\.build.id), ["main-hold"])
+        XCTAssertEqual(custom.deployHolds.first?.environment, .devnet)
+        XCTAssertEqual(custom.attentionRuns.map(\.id), ["release-hold"])
+        let badges = Dictionary(uniqueKeysWithValues: custom.repoCards[0].branches.map { ($0.branch, $0.deployBadges) })
+        XCTAssertEqual(badges["Trunk"], [])
+        XCTAssertEqual(badges["release/2.4"], [])
+        XCTAssertEqual(badges["feat/x"], [DeployBadgeModel(environment: .devnet, isDeploying: false)])
+    }
+
+    func testProductionBranchesOnlyChangeBuildAndDeployRuns() {
+        let manual = build(id: "m", projectId: "c1", branch: "main", status: "approval", workflowName: "devnet-manual-deploy")
+        let sigma = build(id: "s", projectId: "c1", branch: "release/1", status: "approval", workflowName: "sigma-manual-deploy")
+        let explicit = build(id: "e", projectId: "c1", branch: "release/1", status: "approval", workflowName: "build-and-deploy",
+                             environment: "devnet")
+        let wildcard = ["*"]
+        XCTAssertEqual(manual.deployEnvironment(productionBranches: wildcard), .devnet)
+        XCTAssertEqual(sigma.deployEnvironment(productionBranches: wildcard), .sigma)
+        XCTAssertNil(explicit.deployEnvironment(productionBranches: ["release/*"]))
+        XCTAssertFalse(explicit.isDeployHold(productionBranches: ["release/*"]))
+        XCTAssertEqual(explicit.deployEnvironment(productionBranches: ["main"]), .devnet)
+        XCTAssertTrue(explicit.isDeployHold(productionBranches: ["main"]))
+        XCTAssertNil(build(id: "v", projectId: "v1", provider: .vercel, branch: "feat", workflowName: "build-and-deploy")
+            .deployEnvironment(productionBranches: []))
     }
 
     func testSafeLinkAcceptsBothRunsnextAndLegacyBuildNotifierSchemes() {

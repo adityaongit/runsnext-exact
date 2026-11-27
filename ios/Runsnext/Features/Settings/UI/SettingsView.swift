@@ -77,6 +77,7 @@ struct SettingsView: View {
                     }
                 }
             } header: { Text("Notifications").foregroundStyle(Color.secondaryText) }
+            ProductionBranchesSection()
             Section {
                 Picker("Theme", selection: $appearance) {
                     Text("System").tag("system")

@@ -17,12 +17,25 @@ import { activityPage } from './activity.js';
 import { Registrations } from './registrations.js';
 import { VercelAuthorization } from './vercel-authorization.js';
 import { clientAddress, consumeRateLimit, forgetAccountRateLimits, type RateLimitName } from './rate-limits.js';
-import { ApiError, ProviderError, type Preferences } from './types.js';
+import { ApiError, ProviderError } from './types.js';
+import { productionBranchProblem } from './production-branches.js';
 
 type Env = { Variables: { accountId: string } };
 const UUID = z.string().uuid();
 const providerSchema = z.enum(['circleci', 'vercel']);
-const preferencesSchema = z.object({ success: z.boolean(), failure: z.boolean(), approval: z.boolean(), started: z.boolean() }).strict();
+const alertKeys = ['success', 'failure', 'approval', 'started'] as const;
+// Older apps replace the four alert switches; newer ones may send productionBranches alone.
+// A field left out keeps its stored value, so neither kind of client erases the other's setting.
+const preferencesSchema = z.object({
+    success: z.boolean().optional(), failure: z.boolean().optional(),
+    approval: z.boolean().optional(), started: z.boolean().optional(),
+    productionBranches: z.array(z.string().trim()).optional(),
+}).strict().refine(value => {
+    const alerts = alertKeys.filter(key => value[key] !== undefined).length;
+    return (alerts === 0 || alerts === alertKeys.length) && (alerts > 0 || value.productionBranches !== undefined);
+});
+// The stored alert switches with the production branch patterns, as GET and PUT return them.
+const preferencesView = `preferences || jsonb_build_object('productionBranches',to_jsonb(production_branches))`;
 const registrationSchema = z.object({ token: z.string().regex(/^[0-9a-f]{32,512}$/i), environment: z.enum(['sandbox', 'production']) });
 async function json<T>(c: Context, schema: z.ZodType<T>): Promise<T> {
     try { return schema.parse(await c.req.json()); }
@@ -198,11 +211,18 @@ export function createApp(deps: AppDependencies) {
         return c.json(action);
     });
     app.get('/v1/activity', requireSession, async c => c.json(await activityPage(db, c.get('accountId'), c.req.query('cursor'))));
-    app.get('/v1/preferences', requireSession, async c => c.json((await one<{ preferences: Preferences }>(db, 'SELECT preferences FROM accounts WHERE id=$1', [c.get('accountId')]))!.preferences));
+    app.get('/v1/preferences', requireSession, async c => c.json((await one<{ preferences: unknown }>(db,
+        `SELECT ${preferencesView} AS preferences FROM accounts WHERE id=$1`, [c.get('accountId')]))!.preferences));
     app.put('/v1/preferences', requireSession, writeLimit, async c => {
-        const preferences = await json(c, preferencesSchema);
-        await db.query('UPDATE accounts SET preferences=$2 WHERE id=$1', [c.get('accountId'), JSON.stringify(preferences)]);
-        return c.json(preferences);
+        const { productionBranches, ...input } = await json(c, preferencesSchema);
+        const problem = productionBranches && productionBranchProblem(productionBranches);
+        if (problem) throw new ApiError(400, 'invalid_production_branches', problem);
+        const alerts = input.success === undefined ? null
+            : JSON.stringify({ success: input.success, failure: input.failure, approval: input.approval, started: input.started });
+        const saved = await one<{ preferences: unknown }>(db, `UPDATE accounts
+            SET preferences=COALESCE($2::jsonb,preferences),production_branches=COALESCE($3::text[],production_branches)
+            WHERE id=$1 RETURNING ${preferencesView} AS preferences`, [c.get('accountId'), alerts, productionBranches ?? null]);
+        return c.json(saved!.preferences);
     });
     app.put('/v1/devices', requireSession, writeLimit, async c => {
         const input = await json(c, registrationSchema.extend({ deviceId: z.string().min(1).max(128) }));

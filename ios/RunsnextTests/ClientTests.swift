@@ -108,6 +108,8 @@ final class ContractTests: XCTestCase {
         XCTAssertTrue(project.isWatched)
         XCTAssertEqual(project.monitoringMode, .webhook)
         XCTAssertTrue(workspace.preferences.approval)
+        XCTAssertEqual(workspace.productionBranches, ["main", "release/*"])
+        XCTAssertTrue(workspace.supportsProductionBranches)
         XCTAssertEqual(workspace.watchLimit, 10)
         XCTAssertEqual(workspace.repositories.items.first?.builds, [])
     }

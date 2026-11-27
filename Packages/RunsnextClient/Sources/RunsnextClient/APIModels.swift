@@ -46,14 +46,16 @@ public struct BuildSummary: Codable, Identifiable, Hashable {
     public var safePullRequestURL: URL? { SafeLink.web(pullRequestUrl) }
     public var safePreviewURL: URL? { SafeLink.web(previewUrl) }
 
-    public var deployEnvironment: DeployEnvironment? {
+    /// The environment this run deploys to. `build-and-deploy` on a production branch ships to
+    /// production, so it is not a devnet deploy whatever else the run says.
+    public func deployEnvironment(productionBranches: [String]) -> DeployEnvironment? {
         guard provider == .circleci else { return nil }
         if let workflowName = workflowName?.lowercased() {
-            for env in DeployEnvironment.allCases where env.deployWorkflows.contains(workflowName) {
-                if workflowName == "build-and-deploy",
-                   ProductionBranchMatcher.isProduction(branch: branch, patterns: ["main", "master"]) {
-                    continue
-                }
+            if workflowName == "build-and-deploy",
+               ProductionBranchMatcher.isProduction(branch: branch, patterns: productionBranches) {
+                return nil
+            }
+            if let env = DeployEnvironment.allCases.first(where: { $0.deployWorkflows.contains(workflowName) }) {
                 return env
             }
         }
@@ -63,8 +65,8 @@ public struct BuildSummary: Codable, Identifiable, Hashable {
         return nil
     }
 
-    public var isDeployHold: Bool {
-        provider == .circleci && normalizedStatus.isPending && deployEnvironment != nil
+    public func isDeployHold(productionBranches: [String]) -> Bool {
+        provider == .circleci && normalizedStatus.isPending && deployEnvironment(productionBranches: productionBranches) != nil
     }
 
     public init(
@@ -284,12 +286,18 @@ public struct NotificationPreferences: Codable, Equatable {
     public var failure = true
     public var approval = true
     public var started = false
+    /// Absent from servers that predate the setting.
+    public var productionBranches: [String]?
 
-    public init(success: Bool = true, failure: Bool = true, approval: Bool = true, started: Bool = false) {
+    public var effectiveProductionBranches: [String] { productionBranches ?? ProductionBranches.defaults }
+
+    public init(success: Bool = true, failure: Bool = true, approval: Bool = true, started: Bool = false,
+                productionBranches: [String]? = nil) {
         self.success = success
         self.failure = failure
         self.approval = approval
         self.started = started
+        self.productionBranches = productionBranches
     }
 }
 

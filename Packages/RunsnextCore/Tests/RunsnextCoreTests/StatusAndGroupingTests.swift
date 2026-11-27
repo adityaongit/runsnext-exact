@@ -112,6 +112,21 @@ final class StatusAndGroupingTests: XCTestCase {
         XCTAssertFalse(ProductionBranchMatcher.isProduction(branch: nil, patterns: ["*"]))
     }
 
+    func testBuildAndDeployFollowsTheProductionPatternsItIsGiven() throws {
+        func deploy(_ branch: String, workflow: String = "build-and-deploy") throws -> Build {
+            let object: [String: Any] = [
+                "build_num": 1, "branch": branch, "username": "Acme", "reponame": "API", "status": "success",
+                "workflows": ["workflow_id": "workflow-1", "workflow_name": workflow]
+            ]
+            return try JSONDecoder().decode(Build.self, from: JSONSerialization.data(withJSONObject: object))
+        }
+        XCTAssertNil(DeployEnvironment.target(of: try deploy("main"), productionBranches: ["main", "master"]))
+        XCTAssertEqual(DeployEnvironment.target(of: try deploy("main"), productionBranches: ["trunk", "release/*"]), .devnet)
+        XCTAssertNil(DeployEnvironment.target(of: try deploy("Release/2.4"), productionBranches: ["trunk", "release/*"]))
+        XCTAssertEqual(DeployEnvironment.target(of: try deploy("release/2.4", workflow: "sigma-manual-deploy"),
+                                                productionBranches: ["release/*"]), .sigma)
+    }
+
     private func makeBuild(branch: String, number: Int = 1, start: String = "2026-10-16T10:00:00Z") throws -> Build {
         let object: [String: Any] = [
             "build_num": number, "branch": branch, "username": "Acme", "reponame": "API",

@@ -1119,7 +1119,8 @@
         }
       },
       "put": {
-        "summary": "Replace notification preferences",
+        "summary": "Update notification preferences and production branches",
+        "description": "Send all four alert switches to replace them, productionBranches to replace the patterns, or both. A field left out keeps its saved value. Invalid patterns return 400 with code invalid_production_branches and a message naming the problem.",
         "responses": {
           "200": {
             "description": "Success",
@@ -1148,7 +1149,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Preferences"
+                "$ref": "#/components/schemas/PreferencesUpdate"
               }
             }
           }
@@ -1623,6 +1624,9 @@
           },
           "started": {
             "type": "boolean"
+          },
+          "productionBranches": {
+            "$ref": "#/components/schemas/ProductionBranches"
           }
         },
         "required": [
@@ -1630,6 +1634,30 @@
           "failure",
           "approval",
           "started"
+        ]
+      },
+      "ProductionBranches": {
+        "type": "array",
+        "description": "Branch patterns whose build-and-deploy runs are production deploys, not devnet. Matched case-insensitively; each is an exact branch name or holds one * that stands for any run of characters. Servers before this field omit it; clients then use main and master.",
+        "items": { "type": "string", "minLength": 1, "maxLength": 250, "pattern": "^[^\\s~^:?[\\\\*]*(\\*[^\\s~^:?[\\\\*]*)?$" },
+        "minItems": 1,
+        "maxItems": 20,
+        "uniqueItems": true,
+        "default": ["main", "master"]
+      },
+      "PreferencesUpdate": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "success": { "type": "boolean" },
+          "failure": { "type": "boolean" },
+          "approval": { "type": "boolean" },
+          "started": { "type": "boolean" },
+          "productionBranches": { "$ref": "#/components/schemas/ProductionBranches" }
+        },
+        "anyOf": [
+          { "required": ["success", "failure", "approval", "started"] },
+          { "required": ["productionBranches"] }
         ]
       },
       "Job": {
