@@ -604,7 +604,8 @@ final class MacStore {
         armedBuildIDs = armed
         viewerLogins = workspace.viewerLogins
         cards = ProjectCardModel.watchedProjects(workspace.projects, builds: builds)
-        let next = WorkspacePresentation.build(projects: workspace.projects, builds: builds, armedBuildIDs: armed)
+        let next = WorkspacePresentation.build(projects: workspace.projects, builds: builds, armedBuildIDs: armed,
+                                               productionBranches: workspace.productionBranches)
         presentation = next
         repoCards = next.repoCards
         deployHolds = next.deployHolds

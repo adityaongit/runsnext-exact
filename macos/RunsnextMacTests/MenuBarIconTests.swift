@@ -10,7 +10,8 @@ final class MenuBarIconTests: XCTestCase {
         // and one running build (API feat/faster-pipelines).
         let dataset = DemoData.dataset(.demo)
         let presentation = WorkspacePresentation.build(projects: dataset.projects,
-                                                       builds: dataset.repositories.flatMap(\.builds))
+                                                       builds: dataset.repositories.flatMap(\.builds),
+                                                       productionBranches: ProductionBranches.defaults)
 
         XCTAssertEqual(MenuBarStatus(presentation), MenuBarStatus(approvals: 1, failures: 1, running: 1))
     }
