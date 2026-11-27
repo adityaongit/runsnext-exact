@@ -30,6 +30,20 @@ struct MacSettingsView: View {
                 Section { ProgressView("Loading account settings").controlSize(.small) }
             }
             Section("This Mac") {
+                Picker("Menu bar icon", selection: Binding(get: { store.menuBarIconStyle },
+                                                           set: { store.menuBarIconStyle = $0 })) {
+                    ForEach(MenuBarIconStyle.allCases) { style in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(style.title)
+                            Text(style.detail)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .tag(style)
+                    }
+                }
+                .pickerStyle(.radioGroup)
                 LabeledContent("Build alerts") {
                     Text(notifications.status).foregroundStyle(.secondary)
                 }
