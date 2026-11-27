@@ -1,0 +1,363 @@
+import Foundation
+import RunsnextCore
+
+public struct DeployBadgeModel: Identifiable, Equatable, Hashable {
+    public let environment: DeployEnvironment
+    public let isDeploying: Bool
+
+    public var id: DeployEnvironment { environment }
+
+    public init(environment: DeployEnvironment, isDeploying: Bool) {
+        self.environment = environment
+        self.isDeploying = isDeploying
+    }
+}
+
+public struct DeployHoldModel: Identifiable, Equatable {
+    public let build: BuildSummary
+    public let environment: DeployEnvironment
+    public let isSuperseded: Bool
+
+    public var id: String { build.id }
+
+    public init(build: BuildSummary, environment: DeployEnvironment, isSuperseded: Bool) {
+        self.build = build
+        self.environment = environment
+        self.isSuperseded = isSuperseded
+    }
+}
+
+public struct MergedBranchRow: Identifiable, Equatable {
+    public let branch: String
+    public let circleCIBuild: BuildSummary?
+    public let vercelDeployments: [BuildSummary]
+    public let deployBadges: [DeployBadgeModel]
+    public let isAutoApproveArmed: Bool
+
+    public var id: String { branch }
+    public var primaryBuild: BuildSummary? { circleCIBuild ?? vercelDeployments.first }
+    public var allBuilds: [BuildSummary] { (circleCIBuild.map { [$0] } ?? []) + vercelDeployments }
+
+    public var lastRunAt: Date {
+        allBuilds.map { $0.startedAt ?? $0.updatedAt }.max() ?? .distantPast
+    }
+
+    public var pullRequestNumber: Int? {
+        circleCIBuild?.pullRequestNumber ?? vercelDeployments.compactMap(\.pullRequestNumber).first
+    }
+
+    public var pullRequestTitle: String? {
+        circleCIBuild?.pullRequestTitle ?? vercelDeployments.compactMap(\.pullRequestTitle).first
+    }
+
+    public var pullRequestURL: URL? {
+        circleCIBuild?.safePullRequestURL ?? vercelDeployments.compactMap(\.safePullRequestURL).first
+    }
+
+    public var commitSubject: String? {
+        pullRequestTitle ?? circleCIBuild?.commitMessage ?? vercelDeployments.compactMap(\.commitMessage).first
+    }
+
+    public var author: String? {
+        circleCIBuild?.author ?? vercelDeployments.compactMap(\.author).first
+    }
+
+    public var previewURL: URL? {
+        vercelDeployments.compactMap(\.safePreviewURL).first
+    }
+
+    public var aggregateStatus: BuildStatus {
+        let statuses = allBuilds.map(\.normalizedStatus)
+        if statuses.contains(where: \.isPending) { return .onHold }
+        if statuses.contains(where: \.isRunning) { return .running }
+        if statuses.contains(where: \.isFailure) { return .failed }
+        if statuses.contains(where: \.isSuccess) { return .success }
+        if statuses.contains(.canceled) { return .canceled }
+        return .unknown
+    }
+
+    fileprivate var attentionPriority: Int {
+        if aggregateStatus.isPending { return 0 }
+        if aggregateStatus.isRunning { return 1 }
+        return 2
+    }
+}
+
+public struct MergedRepoCardModel: Identifiable, Equatable {
+    public let id: String
+    public let title: String
+    public let repository: String?
+    public let circleCIProject: ProjectSummary?
+    public let vercelProjects: [ProjectSummary]
+    public let builds: [BuildSummary]
+    public let branches: [MergedBranchRow]
+
+    public var projects: [ProjectSummary] {
+        (circleCIProject.map { [$0] } ?? []) + vercelProjects
+    }
+
+    public var primaryProject: ProjectSummary {
+        circleCIProject ?? vercelProjects[0]
+    }
+
+    public var providersLabel: String {
+        var names: [String] = []
+        if circleCIProject != nil { names.append(Provider.circleci.title) }
+        if !vercelProjects.isEmpty { names.append(Provider.vercel.title) }
+        return names.joined(separator: " + ")
+    }
+
+    public var aggregateStatus: BuildStatus {
+        let statuses = branches.map(\.aggregateStatus)
+        if statuses.contains(where: \.isPending) { return .onHold }
+        if statuses.contains(where: \.isRunning) { return .running }
+        if statuses.contains(where: \.isFailure) { return .failed }
+        if statuses.contains(where: \.isSuccess) { return .success }
+        if statuses.contains(.canceled) { return .canceled }
+        return .unknown
+    }
+
+    public func matches(search: String, filter: BuildFilter = .all) -> Bool {
+        if branches.isEmpty { return filter == .all && matchesRepo(search: search) }
+        return !matchingBranches(search: search, filter: filter).isEmpty
+    }
+
+    public func matchingBranches(search: String, filter: BuildFilter = .all) -> [MergedBranchRow] {
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        let repoMatches = matchesRepo(search: query)
+        return branches.filter { row in
+            let matchesFilter = filter == .all || row.allBuilds.contains { filter.includes($0) }
+            guard matchesFilter else { return false }
+            if repoMatches { return true }
+            return row.branch.localizedCaseInsensitiveContains(query)
+                || (row.commitSubject?.localizedCaseInsensitiveContains(query) ?? false)
+                || (row.author?.localizedCaseInsensitiveContains(query) ?? false)
+        }
+    }
+
+    private func matchesRepo(search: String) -> Bool {
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return true }
+        let fields = [title, repository ?? "", providersLabel] + projects.map(\.name)
+        return fields.contains { $0.localizedCaseInsensitiveContains(query) }
+    }
+}
+
+public struct WorkspacePresentation: Equatable {
+    public static let empty = WorkspacePresentation(repoCards: [], deployHolds: [], attentionRuns: [], recentRuns: [])
+
+    public let repoCards: [MergedRepoCardModel]
+    public let deployHolds: [DeployHoldModel]
+    public let attentionRuns: [BuildSummary]
+    public let recentRuns: [BuildSummary]
+
+    public init(
+        repoCards: [MergedRepoCardModel],
+        deployHolds: [DeployHoldModel],
+        attentionRuns: [BuildSummary],
+        recentRuns: [BuildSummary]
+    ) {
+        self.repoCards = repoCards
+        self.deployHolds = deployHolds
+        self.attentionRuns = attentionRuns
+        self.recentRuns = recentRuns
+    }
+
+    public var hasPendingApproval: Bool {
+        attentionRuns.contains { $0.normalizedStatus.isPending }
+    }
+
+    public var hasActiveBuilds: Bool {
+        repoCards.contains { card in
+            card.branches.contains { row in
+                row.allBuilds.contains { $0.normalizedStatus.isRunning }
+            }
+        }
+    }
+
+    public static func build(
+        projects: [ProjectSummary],
+        builds: [BuildSummary],
+        armedBuildIDs: Set<String> = []
+    ) -> WorkspacePresentation {
+        let watched = projects.filter(\.isWatched)
+        let buildsByProject = Dictionary(grouping: builds, by: \.projectId)
+
+        var groups: [String: [ProjectSummary]] = [:]
+        var order: [String] = []
+        for project in watched {
+            let key = normalizedRepoKey(project.repository) ?? "project:\(project.id)"
+            if groups[key] == nil { order.append(key) }
+            groups[key, default: []].append(project)
+        }
+
+        var cards: [MergedRepoCardModel] = []
+        var rawHolds: [DeployHoldModel] = []
+        var latestBranchBuilds: [BuildSummary] = []
+
+        for key in order {
+            let members = groups[key] ?? []
+            let circleProjects = members.filter { $0.provider == .circleci }
+            let vercelProjects = members.filter { $0.provider == .vercel }
+            // If multiple CircleCI projects share a repo URL (e.g. separate connections), keep each separate;
+            // otherwise merge CircleCI + Vercel into one unified repository card.
+            let cardClusters: [(id: String, circle: ProjectSummary?, vercel: [ProjectSummary])]
+            if circleProjects.count > 1 {
+                cardClusters = circleProjects.enumerated().map { idx, circle in
+                    ("\(key):\(circle.id)", circle, idx == 0 ? vercelProjects : [])
+                }
+            } else {
+                cardClusters = [(key, circleProjects.first, vercelProjects)]
+            }
+
+            for cluster in cardClusters {
+                let clusterProjects = (cluster.circle.map { [$0] } ?? []) + cluster.vercel
+                let clusterBuilds = clusterProjects.flatMap { project in
+                    (buildsByProject[project.id] ?? []).filter { $0.provider == project.provider }
+                }.sorted(by: latestFirst)
+
+                let circleBuilds = clusterBuilds.filter { $0.provider == .circleci }
+                let vercelBuilds = clusterBuilds.filter { $0.provider == .vercel }
+
+                // Compute live/deploying branch badges per DeployEnvironment for this repo.
+                var badgesByBranch: [String: [DeployBadgeModel]] = [:]
+                for env in DeployEnvironment.allCases {
+                    let envBuilds = circleBuilds.filter { $0.deployEnvironment == env }
+                    if let active = envBuilds.first(where: { $0.normalizedStatus.isRunning }) {
+                        badgesByBranch[active.branch, default: []].append(DeployBadgeModel(environment: env, isDeploying: true))
+                    } else if let live = envBuilds.first(where: { $0.normalizedStatus.isSuccess }) {
+                        badgesByBranch[live.branch, default: []].append(DeployBadgeModel(environment: env, isDeploying: false))
+                    }
+                }
+
+                // Detect quiet deploy holds and check whether a newer build exists on the same branch.
+                let latestCircleByBranch = Dictionary(grouping: circleBuilds, by: \.branch).mapValues { $0[0] }
+                for build in circleBuilds where build.isDeployHold {
+                    guard let env = build.deployEnvironment else { continue }
+                    let newest = latestCircleByBranch[build.branch]
+                    let isSuperseded = newest != nil && newest?.id != build.id &&
+                        ((newest!.startedAt ?? newest!.updatedAt) > (build.startedAt ?? build.updatedAt))
+                    rawHolds.append(DeployHoldModel(build: build, environment: env, isSuperseded: isSuperseded))
+                }
+
+                // Group branches across both CircleCI and Vercel.
+                let allBranchNames = Set(circleBuilds.map(\.branch)).union(vercelBuilds.map(\.branch))
+                let vercelByBranch = Dictionary(grouping: vercelBuilds, by: \.branch)
+                let rows: [MergedBranchRow] = allBranchNames.map { branch in
+                    let circleBuild = latestCircleByBranch[branch]
+                    // Keep newest Vercel deployment per (projectId, environment) on this branch.
+                    let branchVercel = deduplicateVercel(vercelByBranch[branch] ?? [])
+                    let armed = circleBuild.map { armedBuildIDs.contains($0.id) || $0.autoApproveArmed == true } ?? false
+                    return MergedBranchRow(
+                        branch: branch,
+                        circleCIBuild: circleBuild,
+                        vercelDeployments: branchVercel,
+                        deployBadges: badgesByBranch[branch] ?? [],
+                        isAutoApproveArmed: armed
+                    )
+                }.sorted { lhs, rhs in
+                    if lhs.attentionPriority != rhs.attentionPriority { return lhs.attentionPriority < rhs.attentionPriority }
+                    if lhs.lastRunAt != rhs.lastRunAt { return lhs.lastRunAt > rhs.lastRunAt }
+                    return lhs.branch < rhs.branch
+                }
+
+                for row in rows {
+                    latestBranchBuilds.append(contentsOf: row.allBuilds)
+                }
+
+                let title = cluster.circle?.name ?? cluster.vercel.first?.name ?? ""
+                let repository = cluster.circle?.repository ?? cluster.vercel.first?.repository
+                cards.append(MergedRepoCardModel(
+                    id: cluster.id,
+                    title: title,
+                    repository: repository,
+                    circleCIProject: cluster.circle,
+                    vercelProjects: cluster.vercel,
+                    builds: clusterBuilds,
+                    branches: rows
+                ))
+            }
+        }
+
+        cards.sort { lhs, rhs in
+            let comparison = lhs.title.localizedCaseInsensitiveCompare(rhs.title)
+            return comparison == .orderedSame ? lhs.id < rhs.id : comparison == .orderedAscending
+        }
+
+        // Deduplicate deploy holds to the newest per (projectId, branch, environment).
+        let deployHolds = deduplicateDeployHolds(rawHolds)
+        let deployHoldIDs = Set(deployHolds.map(\.id))
+
+        let attention = latestBranchBuilds.filter { build in
+            guard !deployHoldIDs.contains(build.id) else { return false }
+            return build.normalizedStatus.isPending || build.normalizedStatus.isFailure
+        }.sorted { left, right in
+            let leftPending = left.normalizedStatus.isPending
+            let rightPending = right.normalizedStatus.isPending
+            if leftPending != rightPending { return leftPending }
+            return left.updatedAt == right.updatedAt ? left.id < right.id : left.updatedAt > right.updatedAt
+        }
+
+        let attentionIDs = Set(attention.map(\.id)).union(deployHoldIDs)
+        let recent = latestBranchBuilds
+            .filter { !attentionIDs.contains($0.id) }
+            .sorted { lhs, rhs in
+                lhs.updatedAt == rhs.updatedAt ? lhs.id < rhs.id : lhs.updatedAt > rhs.updatedAt
+            }
+
+        return WorkspacePresentation(
+            repoCards: cards,
+            deployHolds: deployHolds,
+            attentionRuns: attention,
+            recentRuns: recent
+        )
+    }
+
+    public static func normalizedRepoKey(_ repository: String?) -> String? {
+        guard let raw = repository?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return nil }
+        var normalized = raw.lowercased()
+        if normalized.hasSuffix(".git") { normalized = String(normalized.dropLast(4)) }
+        while normalized.hasSuffix("/") { normalized = String(normalized.dropLast()) }
+        if let range = normalized.range(of: "://") {
+            normalized = String(normalized[range.upperBound...])
+        }
+        return normalized.isEmpty ? nil : normalized
+    }
+
+    private static func deduplicateVercel(_ deployments: [BuildSummary]) -> [BuildSummary] {
+        var seen = Set<String>()
+        var kept: [BuildSummary] = []
+        for deployment in deployments.sorted(by: latestFirst) {
+            let key = "\(deployment.projectId)#\(deployment.environment ?? "preview")"
+            if seen.insert(key).inserted { kept.append(deployment) }
+        }
+        return kept
+    }
+
+    private static func deduplicateDeployHolds(_ holds: [DeployHoldModel]) -> [DeployHoldModel] {
+        var newestByKey: [String: DeployHoldModel] = [:]
+        for hold in holds {
+            let key = "\(hold.build.projectId)#\(hold.build.branch)#\(hold.environment.rawValue)"
+            if let existing = newestByKey[key] {
+                let lhsDate = hold.build.startedAt ?? hold.build.updatedAt
+                let rhsDate = existing.build.startedAt ?? existing.build.updatedAt
+                if lhsDate > rhsDate || (lhsDate == rhsDate && hold.build.id > existing.build.id) {
+                    newestByKey[key] = hold
+                }
+            } else {
+                newestByKey[key] = hold
+            }
+        }
+        return newestByKey.values.sorted { lhs, rhs in
+            let lDate = lhs.build.startedAt ?? lhs.build.updatedAt
+            let rDate = rhs.build.startedAt ?? rhs.build.updatedAt
+            return lDate == rDate ? lhs.id < rhs.id : lDate > rDate
+        }
+    }
+
+    private static func latestFirst(_ lhs: BuildSummary, _ rhs: BuildSummary) -> Bool {
+        let leftDate = lhs.startedAt ?? lhs.updatedAt
+        let rightDate = rhs.startedAt ?? rhs.updatedAt
+        return leftDate == rightDate ? lhs.id < rhs.id : leftDate > rightDate
+    }
+}

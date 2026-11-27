@@ -1,6 +1,6 @@
 name: Runsnext
 options:
-  bundleIdPrefix: com.buildnotifier
+  bundleIdPrefix: com.fntune.runsnext
   deploymentTarget:
     iOS: '26.0'
   createIntermediateGroups: true
@@ -12,8 +12,8 @@ configFiles:
   Debug: Config/Debug.xcconfig
   Release: Config/Release.xcconfig
 packages:
-  BuildNotifierCore:
-    path: ../Packages/BuildNotifierCore
+  RunsnextCore:
+    path: ../Packages/RunsnextCore
   RunsnextClient:
     path: ../Packages/RunsnextClient
 settings:
@@ -21,27 +21,27 @@ settings:
     SWIFT_VERSION: '5.9'
     TARGETED_DEVICE_FAMILY: '1'
     CODE_SIGN_STYLE: Automatic
-    CURRENT_PROJECT_VERSION: '3'
+    CURRENT_PROJECT_VERSION: '4'
     MARKETING_VERSION: '0.1.0'
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     GENERATE_INFOPLIST_FILE: NO
     ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
     DEVELOPMENT_TEAM: '$(BN_DEVELOPMENT_TEAM)'
 targets:
-  BuildNotifier:
+  Runsnext:
     type: application
     platform: iOS
-    sources: [BuildNotifier, Shared]
+    sources: [Runsnext, Shared]
     info:
-      path: BuildNotifier/Info.plist
+      path: Runsnext/Info.plist
       properties:
         CFBundleDisplayName: runsnext
         CFBundleName: runsnext
         CFBundleShortVersionString: '$(MARKETING_VERSION)'
         CFBundleVersion: '$(CURRENT_PROJECT_VERSION)'
         CFBundleURLTypes:
-          - CFBundleURLName: com.buildnotifier.ios
-            CFBundleURLSchemes: [buildnotifier]
+          - CFBundleURLName: com.fntune.runsnext.ios
+            CFBundleURLSchemes: [runsnext, buildnotifier]
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UIApplicationSceneManifest:
@@ -57,7 +57,7 @@ targets:
         BNSupportURL: '$(BN_SUPPORT_URL)'
         ITSAppUsesNonExemptEncryption: false
     entitlements:
-      path: BuildNotifier/BuildNotifier.entitlements
+      path: Runsnext/Runsnext.entitlements
       properties:
         aps-environment: '$(BN_PUSH_ENVIRONMENT)'
         com.apple.developer.applesignin: [Default]
@@ -69,15 +69,15 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: '$(BN_BUNDLE_ID)'
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     dependencies:
-      - target: BuildNotifierWidgets
-      - package: BuildNotifierCore
+      - target: RunsnextWidgets
+      - package: RunsnextCore
       - package: RunsnextClient
-  BuildNotifierWidgets:
+  RunsnextWidgets:
     type: app-extension
     platform: iOS
-    sources: [BuildNotifierWidgets, Shared]
+    sources: [RunsnextWidgets, Shared]
     info:
-      path: BuildNotifierWidgets/Info.plist
+      path: RunsnextWidgets/Info.plist
       properties:
         CFBundleDisplayName: runsnext
         CFBundleName: runsnext
@@ -89,12 +89,12 @@ targets:
         BNWidgetKeychainGroup: '$(AppIdentifierPrefix)$(BN_BUNDLE_ID).widget-reader'
         NSSupportsLiveActivities: true
     entitlements:
-      path: BuildNotifierWidgets/BuildNotifierWidgets.entitlements
+      path: RunsnextWidgets/RunsnextWidgets.entitlements
       properties:
         com.apple.security.application-groups: ['$(BN_APP_GROUP)']
         keychain-access-groups: ['$(AppIdentifierPrefix)$(BN_BUNDLE_ID).widget-reader']
     dependencies:
-      - package: BuildNotifierCore
+      - package: RunsnextCore
       - package: RunsnextClient
     settings:
       base:
@@ -102,11 +102,11 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: '$(BN_BUNDLE_ID).widgets'
         APPLICATION_EXTENSION_API_ONLY: YES
         SKIP_INSTALL: YES
-  BuildNotifierTests:
+  RunsnextTests:
     type: bundle.unit-test
     platform: iOS
     sources:
-      - BuildNotifierTests
+      - RunsnextTests
       - path: ../contracts/examples
         type: folder
         buildPhase: resources
@@ -116,21 +116,21 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: '$(BN_BUNDLE_ID).tests'
         GENERATE_INFOPLIST_FILE: YES
     dependencies:
-      - target: BuildNotifier
-      - package: BuildNotifierCore
+      - target: Runsnext
+      - package: RunsnextCore
       - package: RunsnextClient
-  BuildNotifierUITests:
+  RunsnextUITests:
     type: bundle.ui-testing
     platform: iOS
-    sources: [BuildNotifierUITests]
+    sources: [RunsnextUITests]
     settings:
       base:
         TARGETED_DEVICE_FAMILY: '1'
         PRODUCT_BUNDLE_IDENTIFIER: '$(BN_BUNDLE_ID).uitests'
         GENERATE_INFOPLIST_FILE: YES
-        TEST_TARGET_NAME: BuildNotifier
+        TEST_TARGET_NAME: Runsnext
     dependencies:
-      - target: BuildNotifier
+      - target: Runsnext
   RunsnextMac:
     type: application
     platform: macOS
@@ -144,8 +144,8 @@ targets:
         CFBundleShortVersionString: '$(MARKETING_VERSION)'
         CFBundleVersion: '$(CURRENT_PROJECT_VERSION)'
         CFBundleURLTypes:
-          - CFBundleURLName: com.buildnotifier.macos
-            CFBundleURLSchemes: [buildnotifier]
+          - CFBundleURLName: com.fntune.runsnext.macos
+            CFBundleURLSchemes: [runsnext, buildnotifier]
         LSApplicationCategoryType: public.app-category.developer-tools
         LSUIElement: true
         BNAPIBaseURL: '$(BN_API_BASE_URL)'
@@ -169,7 +169,7 @@ targets:
         CURRENT_PROJECT_VERSION: '1'
         ENABLE_HARDENED_RUNTIME: YES
     dependencies:
-      - package: BuildNotifierCore
+      - package: RunsnextCore
       - package: RunsnextClient
   RunsnextMacTests:
     type: bundle.unit-test
@@ -188,11 +188,11 @@ schemes:
   RunsnextiOS:
     build:
       targets:
-        BuildNotifier: all
-        BuildNotifierWidgets: all
+        Runsnext: all
+        RunsnextWidgets: all
     test:
       config: Debug
-      targets: [BuildNotifierTests, BuildNotifierUITests]
+      targets: [RunsnextTests, RunsnextUITests]
     run:
       config: Debug
     archive:

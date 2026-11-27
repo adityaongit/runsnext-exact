@@ -1,5 +1,5 @@
 import XCTest
-import BuildNotifierCore
+import RunsnextCore
 @testable import RunsnextClient
 
 final class SharedContractTests: XCTestCase {

@@ -1,5 +1,5 @@
 import XCTest
-import BuildNotifierCore
+import RunsnextCore
 
 final class StatusAndGroupingTests: XCTestCase {
     func testTerminalOutcomeWinsOverStaleRunningStatus() {

@@ -11,7 +11,7 @@ import { Connections } from './connections.js';
 import { Actions } from './actions.js';
 import { repositories } from './repositories.js';
 import { workspace } from './workspace.js';
-import { Webhooks } from './webhooks.js';
+import { publishPushIds, Webhooks } from './webhooks.js';
 import type { Enqueue } from './jobs.js';
 import { activityPage } from './activity.js';
 import { Registrations } from './registrations.js';
@@ -138,14 +138,29 @@ export function createApp(deps: AppDependencies) {
         return c.body(null, 204);
     });
     app.put('/v1/projects/:id/watch', requireSession, async c => {
-        const input = await json(c, z.object({ isWatched: z.boolean() }));
-        return c.json(await connections.setWatched(c.get('accountId'), c.req.param('id'), input.isWatched));
+        const input = await json(c, z.object({
+            isWatched: z.boolean().optional(),
+            followMode: z.enum(['all', 'mine']).optional(),
+        }).refine(value => value.isWatched !== undefined || value.followMode !== undefined));
+        return c.json(await connections.setWatched(c.get('accountId'), c.req.param('id'), input.isWatched, input.followMode));
     });
     app.get('/v1/repositories', requireSession, async c => c.json(await repositories(db, c.get('accountId'))));
     app.get('/v1/builds/:id', requireSession, async c => {
         const owned = await connections.ownedBuild(c.get('accountId'), c.req.param('id'));
-        const { remoteId: _remoteId, ...detail } = await connections.detail(owned);
-        return c.json({ ...detail, id: owned.build.id, updatedAt: new Date().toISOString() });
+        const [{ remoteId: _remoteId, ...detail }, autoApproveArmed] = await Promise.all([
+            connections.detail(owned),
+            actions.isAutoApproveArmed(c.get('accountId'), owned.build.id),
+        ]);
+        return c.json({ ...detail, id: owned.build.id, autoApproveArmed, updatedAt: new Date().toISOString() });
+    });
+    app.post('/v1/builds/:id/auto-approve', requireSession, async c => {
+        const result = await actions.armAutoApprove(c.get('accountId'), c.req.param('id'));
+        if (result.pushIds.length && deps.enqueue) await publishPushIds(result.pushIds, deps.enqueue);
+        return c.json({ buildId: result.buildId, armed: result.armed });
+    });
+    app.delete('/v1/builds/:id/auto-approve', requireSession, async c => {
+        await actions.disarmAutoApprove(c.get('accountId'), c.req.param('id'));
+        return c.body(null, 204);
     });
     app.post('/v1/builds/:id/actions', requireSession, async c => {
         const input = await json(c, z.object({ action: z.enum(['approve', 'retry', 'cancel']), approvalRequestId: z.string().uuid().optional() }));

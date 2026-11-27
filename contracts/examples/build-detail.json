@@ -6,12 +6,18 @@
   "branch": "feature/checkout",
   "status": "approval",
   "commit": "a1b2c3d4",
+  "commitMessage": "Fix checkout retry backoff",
   "author": "Example Developer",
+  "workflowName": "devnet-manual-deploy",
+  "buildNumber": 42,
+  "pullRequestNumber": 128,
+  "pullRequestUrl": "https://github.com/example/mobile-api/pull/128",
   "startedAt": "2026-10-16T08:00:00.000Z",
   "finishedAt": null,
   "updatedAt": "2026-10-16T08:02:00.000Z",
   "url": "https://app.circleci.com/pipelines/github/example/mobile-api/42",
   "environment": "devnet",
+  "autoApproveArmed": false,
   "jobs": [
     { "id": "job-test", "name": "Test", "status": "success" },
     { "id": "job-approval", "name": "Approve deployment", "status": "approval", "approvalRequestId": "approval-42" }

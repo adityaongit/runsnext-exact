@@ -2,15 +2,15 @@
 
 ## Structure
 
-- `ios/BuildNotifier/App/`: composition, account lifecycle, navigation, and Debug fixtures.
-- `ios/BuildNotifier/Features/<Feature>/Domain/` and `UI/`: feature policies and SwiftUI screens/components. Keep reused components with their feature, rather than inside their first screen.
-- `ios/BuildNotifier/Services/Platform/`: iPhone Apple platform adapters.
-- `ios/BuildNotifier/UI/`: small components shared across unrelated features.
-- `ios/BuildNotifierWidgets/`: widget rendering from the last saved snapshot.
+- `ios/Runsnext/App/`: composition, account lifecycle, navigation, and Debug fixtures.
+- `ios/Runsnext/Features/<Feature>/Domain/` and `UI/`: feature policies and SwiftUI screens/components. Keep reused components with their feature, rather than inside their first screen.
+- `ios/Runsnext/Services/Platform/`: iPhone Apple platform adapters.
+- `ios/Runsnext/UI/`: small components shared across unrelated features.
+- `ios/RunsnextWidgets/`: widget rendering from the last saved snapshot.
 - `ios/Shared/`: iOS status presentation, ActivityKit adapters, and App Group persistence.
 - `macos/RunsnextMac/`: SwiftUI workspace, AppKit menu bar, and Mac platform adapters.
 - `Packages/RunsnextClient/`: shared API transport, account state and cache, wire types, and build policies.
-- `Packages/BuildNotifierCore/`: portable Swift models and repository grouping, imported from the macOS app.
+- `Packages/RunsnextCore/`: portable Swift models and repository grouping.
 - `backend/`: TypeScript Hono API, PostgreSQL, webhooks, queues, and APNs.
 - `contracts/examples/`: wire-format fixtures shared by backend and iOS tests.
 - `docs/architecture.md`: ownership and dependency map; `docs/untangle-decisions.md`: structural decisions and verification evidence.
@@ -31,7 +31,7 @@
 ## Verification
 
 ```sh
-swift test --package-path Packages/BuildNotifierCore
+swift test --package-path Packages/RunsnextCore
 swift test --package-path ios
 npm --prefix backend run check
 npm --prefix backend test

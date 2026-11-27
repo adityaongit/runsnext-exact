@@ -38,6 +38,7 @@ extension AppStore {
     func applyWorkspace(_ workspace: WorkspaceResponse) {
         if connections != workspace.connections { connections = workspace.connections }
         if projects != workspace.projects { projects = workspace.projects }
+        if armedBuildIDs != workspace.armedBuildIDSet { armedBuildIDs = workspace.armedBuildIDSet }
         if preferences != workspace.preferences { preferences = workspace.preferences }
         if watchLimit != workspace.watchLimit { watchLimit = workspace.watchLimit }
         if repositories != workspace.repositories.items { repositories = workspace.repositories.items }
@@ -127,6 +128,18 @@ extension AppStore {
             guard isCurrentAccount(epoch) else { return }
             workspaceReload.invalidate()
             if let index = projects.firstIndex(where: { $0.id == project.id }) { projects[index].isWatched = watched }
+            await reloadDashboard()
+        } catch { if isCurrentAccount(epoch) { report(error) } }
+    }
+
+    func setFollowMode(_ project: ProjectSummary, followMode: ProjectFollowMode) async {
+        let epoch = accountEpoch
+        do {
+            try requireLiveAccount()
+            _ = try await api.setFollowMode(project.id, followMode: followMode)
+            guard isCurrentAccount(epoch) else { return }
+            workspaceReload.invalidate()
+            if let index = projects.firstIndex(where: { $0.id == project.id }) { projects[index].followMode = followMode }
             await reloadDashboard()
         } catch { if isCurrentAccount(epoch) { report(error) } }
     }

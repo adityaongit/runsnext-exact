@@ -1,5 +1,5 @@
 import RunsnextClient
-import BuildNotifierCore
+import RunsnextCore
 import SwiftUI
 
 struct BuildStatusPresentation {

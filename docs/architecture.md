@@ -1,16 +1,16 @@
 # Architecture and ownership
 
-The backend owns provider credentials and monitoring. The Mac and iPhone apps share account transport, cache, build policies, and wire contracts through `RunsnextClient`. `BuildNotifierCore` supplies provider models and repository grouping.
+The backend owns provider credentials and monitoring. The Mac and iPhone apps share account transport, cache, build policies, merged repository cards, deploy holds, and wire contracts through `RunsnextClient`. `RunsnextCore` supplies provider models, deploy environments, and repository grouping.
 
 ## iOS
 
 | Change | Start here |
 | --- | --- |
-| Account startup, foreground entry, sign-out, pending links | `BuildNotifier/App/AppStore.swift` and its focused feature extensions |
-| APNs callbacks, Apple authorization, and Live Activities | `BuildNotifier/App/BuildNotifierApp.swift` and `BuildNotifier/Services/Platform/` |
-| A screen or a reusable feature component | The owning `Features/<Feature>/UI/` folder |
-| Status icons and colors | `Shared/Presentation/BuildStatusPresentation.swift` |
-| Widget rendering and App Group persistence | `BuildNotifierWidgets/` and `Shared/Platform/` |
+| Account startup, foreground entry, sign-out, pending links | `ios/Runsnext/App/AppStore.swift` and its focused feature extensions |
+| APNs callbacks, Apple authorization, and Live Activities | `ios/Runsnext/App/RunsnextApp.swift` and `ios/Runsnext/Services/Platform/` |
+| A screen or a reusable feature component | The owning `ios/Runsnext/Features/<Feature>/UI/` folder |
+| Status icons and colors | `ios/Shared/Presentation/BuildStatusPresentation.swift` |
+| Widget rendering and App Group persistence | `ios/RunsnextWidgets/` and `ios/Shared/Platform/` |
 
 The app composes platform services. UI code calls the application facade rather than reconstructing startup or foreground service sequences. Platform events are typed and retain cold-start links through one installation-state owner. Portable code has no dependency on SwiftUI, ActivityKit, or app screens, so the same sources run in host tests.
 

@@ -85,7 +85,7 @@ struct BuildWidgetView: View {
             }
         }
         .containerBackground(.fill.tertiary, for: .widget)
-        .widgetURL(entry.builds.first.map { SafeLink.build($0.id) } ?? URL(string: "buildnotifier://builds"))
+        .widgetURL(entry.builds.first.map { SafeLink.build($0.id) } ?? URL(string: "runsnext://builds"))
     }
 }
 
@@ -147,6 +147,6 @@ struct BuildLiveActivity: Widget {
 }
 
 @main
-struct BuildNotifierWidgetBundle: WidgetBundle {
+struct RunsnextWidgetBundle: WidgetBundle {
     var body: some Widget { BuildsWidget(); BuildLiveActivity() }
 }

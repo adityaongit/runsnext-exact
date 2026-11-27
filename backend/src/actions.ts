@@ -5,7 +5,7 @@ import { one } from './storage.js';
 import { hash } from './crypto.js';
 import { Connections, providerProject, type OwnedBuild, type OwnedProject } from './connections.js';
 import type { ProviderAccess, ProviderClient, ProviderCommand } from './providers/contracts.js';
-import { ApiError, ProviderError, type Build, type WorkflowAction } from './types.js';
+import { ApiError, ProviderError, terminal, type Build, type Connection, type Preferences, type Project, type PushEnvironment, type WorkflowAction } from './types.js';
 
 export interface ActionResult { id: string; status: string }
 interface StoredAction extends ActionResult { request_hash: string }
@@ -86,6 +86,97 @@ export class Actions {
         if (action.request_hash !== requestHash) throw new ApiError(409, 'idempotency_conflict', 'This request key was already used for another action.');
         return { id: action.id, status: action.status };
     }
+
+    async isAutoApproveArmed(accountId: string, buildId: string): Promise<boolean> {
+        return Boolean(await one(this.db, 'SELECT build_id FROM auto_approvals WHERE build_id=$1 AND account_id=$2', [buildId, accountId]));
+    }
+
+    async armAutoApprove(accountId: string, buildId: string): Promise<{ buildId: string; armed: boolean; pushIds: string[] }> {
+        const owned = await this.connections.ownedBuild(accountId, buildId);
+        if (owned.connection.provider !== 'circleci') {
+            throw new ApiError(422, 'unsupported_action', 'Auto-approve is available for CircleCI workflows.');
+        }
+        if (terminal(owned.build.status)) {
+            throw new ApiError(409, 'action_unavailable', 'This workflow has already finished.');
+        }
+        await this.db.query(`INSERT INTO auto_approvals(build_id,account_id,project_id) VALUES($1,$2,$3)
+            ON CONFLICT(build_id) DO NOTHING`, [owned.build.id, accountId, owned.project.id]);
+        const pushIds = await executeArmedAutoApprovals(this.db, this.connections, this.providers, accountId, owned.project, owned.connection, [owned.build.data]);
+        return { buildId: owned.build.id, armed: true, pushIds };
+    }
+
+    async disarmAutoApprove(accountId: string, buildId: string): Promise<void> {
+        const owned = await this.connections.ownedBuild(accountId, buildId);
+        await this.db.query('DELETE FROM auto_approvals WHERE build_id=$1 AND account_id=$2', [owned.build.id, accountId]);
+    }
+}
+
+interface ArmedRow { build_id: string; remote_id: string; approved_gate_ids: string[] }
+const resolvedGateStatuses = new Set([400, 404, 409]);
+
+export async function executeArmedAutoApprovals(db: Database, connections: Connections, providers: ProviderClient,
+    accountId: string, project: Project, connection: Connection, builds: Build[]): Promise<string[]> {
+    if (connection.provider !== 'circleci' || !builds.length) return [];
+    const active = builds.filter(build => !terminal(build.status));
+    if (!active.length) return [];
+    const armed = await db.query<ArmedRow>(`SELECT a.build_id,b.remote_id,a.approved_gate_ids
+        FROM auto_approvals a JOIN builds b ON b.id=a.build_id
+        WHERE a.account_id=$1 AND a.build_id=ANY($2::uuid[])`, [accountId, active.map(b => b.id)]);
+    if (!armed.rows.length) return [];
+    const byId = new Map(active.map(build => [build.id, build]));
+    const pushIds: string[] = [];
+    for (const row of armed.rows) {
+        const build = byId.get(row.build_id);
+        if (!build) continue;
+        const already = new Set(row.approved_gate_ids);
+        const pendingGates = build.jobs.filter(job => job.status === 'approval' && job.approvalRequestId && !already.has(job.approvalRequestId));
+        if (!pendingGates.length) continue;
+        for (const gate of pendingGates) {
+            const gateId = gate.approvalRequestId!;
+            let accepted = false;
+            try {
+                await connections.request(connection, access =>
+                    providers.action({ kind: 'approve', workflowId: row.remote_id, approvalRequestId: gateId }, providerProject(project), access));
+                accepted = true;
+            } catch (error) {
+                if (error instanceof ProviderError && resolvedGateStatuses.has(error.status)) {
+                    // Gate was already resolved elsewhere; record so we don't retry it.
+                    await db.query('UPDATE auto_approvals SET approved_gate_ids=array_append(approved_gate_ids,$2) WHERE build_id=$1 AND NOT ($2=ANY(approved_gate_ids))', [row.build_id, gateId]);
+                }
+                continue;
+            }
+            if (!accepted) continue;
+            const createdPushes = await db.transaction(async tx => {
+                await tx.query('UPDATE auto_approvals SET approved_gate_ids=array_append(approved_gate_ids,$2) WHERE build_id=$1 AND NOT ($2=ANY(approved_gate_ids))', [row.build_id, gateId]);
+                await tx.query('UPDATE projects SET next_poll_at=now() WHERE id=$1', [project.id]);
+                const account = await one<{ preferences: Preferences }>(tx, 'SELECT preferences FROM accounts WHERE id=$1', [accountId]);
+                if (!account?.preferences.approval) return [] as string[];
+                const devices = await tx.query<{ id: string; token: string; environment: PushEnvironment }>('SELECT id,token,environment FROM devices WHERE account_id=$1', [accountId]);
+                if (!devices.rows.length) return [] as string[];
+                const eventId = randomUUID();
+                const occurredAt = new Date().toISOString();
+                await tx.query('INSERT INTO events(id,account_id,build_id,status,occurred_at,data) VALUES($1,$2,$3,$4,$5,$6)', [
+                    eventId, accountId, build.id, 'running', occurredAt,
+                    JSON.stringify({ id: eventId, buildId: build.id, projectName: project.name, branch: build.branch, status: 'running', occurredAt }),
+                ]);
+                const outgoing = devices.rows.map(device => ({
+                    id: randomUUID(), event_id: eventId, target_id: device.id, target_kind: 'device',
+                    token: device.token, environment: device.environment,
+                    payload: {
+                        aps: { alert: { title: `${project.name}: auto-approved`, body: `${gate.name} on ${build.branch}` }, sound: 'default', 'thread-id': project.id },
+                        buildId: build.id, url: `runsnext://build?id=${encodeURIComponent(build.id)}`,
+                    },
+                }));
+                const inserted = await tx.query<{ id: string }>(`INSERT INTO outbox(id,account_id,event_id,target_id,target_kind,token,environment,payload)
+                    SELECT id,$1,event_id,target_id,target_kind,token,environment,payload FROM jsonb_to_recordset($2::jsonb)
+                    AS jobs(id uuid,event_id uuid,target_id text,target_kind text,token text,environment text,payload jsonb)
+                    ON CONFLICT DO NOTHING RETURNING id`, [accountId, JSON.stringify(outgoing)]);
+                return inserted.rows.map(r => r.id);
+            });
+            pushIds.push(...createdPushes);
+        }
+    }
+    return pushIds;
 }
 
 export async function reconcileActions(tx: Query, build: Build) {

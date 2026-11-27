@@ -9,7 +9,7 @@ The iPhone app targets iOS 26 and later. The native iPhone and Mac apps share a 
 3. Run the shared library tests, backend checks, and an unsigned iOS build. CI runs these without production credentials.
 
 ```sh
-swift test --package-path Packages/BuildNotifierCore
+swift test --package-path Packages/RunsnextCore
 swift test --package-path ios
 npm --prefix backend run check
 npm --prefix backend test

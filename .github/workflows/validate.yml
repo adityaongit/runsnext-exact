@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Test shared library
-        run: swift test --package-path Packages/BuildNotifierCore
+        run: swift test --package-path Packages/RunsnextCore
       - name: Test iOS transport and JSON contracts on host
         run: swift test --package-path ios
 

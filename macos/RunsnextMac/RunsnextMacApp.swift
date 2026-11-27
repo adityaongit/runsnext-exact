@@ -43,7 +43,35 @@ final class MacApplication: NSObject, NSApplicationDelegate, NSWindowDelegate, N
             guard let self else { return }
             Task { await self.notifications.inspect(store: self.store) }
         }
+        store.presentationDidChange = { [weak self] presentation in
+            self?.updateStatusItem(for: presentation)
+        }
         store.restoreSession()
+    }
+
+    private func updateStatusItem(for presentation: WorkspacePresentation) {
+        guard let button = item?.button else { return }
+        if presentation.hasPendingApproval {
+            let config = NSImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
+                .applying(NSImage.SymbolConfiguration(hierarchicalColor: .systemOrange))
+            let image = NSImage(systemSymbolName: "pause.circle.fill", accessibilityDescription: "Approval pending")?
+                .withSymbolConfiguration(config)
+            image?.isTemplate = false
+            button.image = image
+            button.toolTip = "runsnext — Approval pending"
+        } else if presentation.hasActiveBuilds {
+            let config = NSImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
+            let image = NSImage(systemSymbolName: "arrow.triangle.2.circlepath", accessibilityDescription: "Builds running")?
+                .withSymbolConfiguration(config)
+            image?.isTemplate = true
+            button.image = image
+            button.toolTip = "runsnext — Builds running"
+        } else {
+            let image = NSImage(systemSymbolName: "bolt.horizontal.circle", accessibilityDescription: "runsnext")
+            image?.isTemplate = true
+            button.image = image
+            button.toolTip = "runsnext"
+        }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {

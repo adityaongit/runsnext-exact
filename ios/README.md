@@ -21,7 +21,7 @@ Copy `ios/Config/Local.xcconfig.example` to `ios/Config/Local.xcconfig` and set:
 
 Enable Sign in with Apple, Push Notifications, App Groups, and Keychain Sharing for the app. Enable the same App Group and the widget-reader Keychain group for the extension. The app's account session uses its private Keychain access group. Only a revocable, summary-reading widget token uses the shared group. Match the backend Apple audience and APNs bundle ID to `BN_BUNDLE_ID`. Debug uses APNs development entitlement and sends `sandbox` to the API; Release uses production.
 
-Vercel token connections work by default. To enable the optional browser flow after configuring the backend integration, set `BNVercelOAuthEnabled: true` under `targets.BuildNotifier.info.properties` in `ios/project.yml` and regenerate the project. Leave it absent or false until the integration is ready.
+Vercel token connections work by default. To enable the optional browser flow after configuring the backend integration, set `BNVercelOAuthEnabled: true` under `targets.Runsnext.info.properties` in `ios/project.yml` and regenerate the project. Leave it absent or false until the integration is ready.
 
 Sign-in sends an Apple identity token with a SHA-256 nonce and authorization code. Vercel browser authorization uses the registered backend callback and returns to `buildnotifier://oauth/complete`. The backend must verify OAuth state. CircleCI uses a personal API token. No server origin is baked into production, and a missing origin presents setup instructions instead of a fake account flow.
 

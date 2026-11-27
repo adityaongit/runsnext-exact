@@ -7,9 +7,9 @@ let package = Package(
     dependencies: [.package(path: "../Packages/RunsnextClient")],
     targets: [
         .testTarget(
-            name: "BuildNotifierClientTests",
+            name: "RunsnextClientTests",
             dependencies: [.product(name: "RunsnextClient", package: "RunsnextClient")],
-            path: "BuildNotifierTests"
+            path: "RunsnextTests"
         )
     ]
 )

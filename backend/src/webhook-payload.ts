@@ -18,9 +18,10 @@ const circlePing = z.object({ type: z.literal('ping') });
 const circleEvent = z.object({
     id: text, type: z.enum(['job-completed', 'workflow-completed']), happened_at: timestamp,
     project: z.object({ slug: text }),
-    workflow: z.object({ id: z.string().uuid(), status: text.optional(), created_at: timestamp.optional(), stopped_at: timestamp.nullish() }),
+    workflow: z.object({ id: z.string().uuid(), name: text.optional(), status: text.optional(), created_at: timestamp.optional(), stopped_at: timestamp.nullish() }),
     pipeline: z.object({ number: z.number().int().nonnegative().optional(),
-        vcs: z.object({ branch: text.optional(), tag: text.optional(), revision: text.optional() }).optional() }).optional(),
+        vcs: z.object({ branch: text.optional(), tag: text.optional(), revision: text.optional(),
+            commit: z.object({ subject: text.optional(), body: z.string().optional() }).optional() }).optional() }).optional(),
 });
 const signal = z.object({ id: text, type: z.enum(['workflow-start', 'approval-ready']), happenedAt: timestamp, workflowId: z.string().uuid() });
 const deploymentTypes = ['deployment.created', 'deployment.succeeded', 'deployment.error', 'deployment.canceled'] as const;
@@ -81,12 +82,29 @@ export function parseHookEvent(raw: Uint8Array, project: ScopedProject,
         const { deployment } = payload, meta = deployment.meta ?? {};
         const occurredAt = new Date(result.createdAt).toISOString(), status = deploymentStatus[result.type];
         const startedAt = deployment.createdAt ?? (status === 'queued' ? occurredAt : undefined);
+        const environment = payload.target ?? deployment.target ?? 'preview';
+        const rawCommitMessage = asText(meta.githubCommitMessage ?? meta.gitlabCommitMessage ?? meta.bitbucketCommitMessage);
+        const commitMessage = rawCommitMessage?.split(/\r?\n/)[0]?.trim();
+        const rawPreview = environment !== 'production' ? asText(meta.branchAlias) : undefined;
+        let previewUrl: string | undefined;
+        if (rawPreview) {
+            try {
+                const parsed = new URL(/^https?:\/\//i.test(rawPreview) ? rawPreview : `https://${rawPreview}`);
+                if (parsed.protocol === 'https:' && !parsed.username && !parsed.password) previewUrl = parsed.href;
+            } catch { /* ignore invalid alias */ }
+        }
+        const prRaw = meta.githubPrId ?? meta.gitlabMrId;
+        const pullRequestNumber = typeof prRaw === 'number' && Number.isInteger(prRaw) && prRaw > 0 ? prRaw
+            : typeof prRaw === 'string' && /^\d+$/.test(prRaw.trim()) ? Number(prRaw.trim()) : undefined;
         return { id: result.id, occurredAt, projectScope, verifiesHook: status !== 'queued', build: {
             remoteId: deployment.id, projectId: project.id, provider, projectName: project.name,
             branch: asText(meta.githubCommitRef ?? meta.gitlabCommitRef ?? meta.bitbucketCommitRef) ?? 'unknown',
             commit: asText(meta.githubCommitSha ?? meta.gitlabCommitSha ?? meta.bitbucketCommitSha),
+            ...(commitMessage ? { commitMessage } : {}),
             author: asText(meta.githubCommitAuthorLogin ?? meta.gitlabCommitAuthorLogin ?? meta.bitbucketCommitAuthorName),
-            environment: payload.target ?? deployment.target ?? 'preview', status, updatedAt: occurredAt,
+            ...(pullRequestNumber !== undefined ? { pullRequestNumber } : {}),
+            ...(previewUrl ? { previewUrl } : {}),
+            environment, status, updatedAt: occurredAt,
             ...(startedAt ? { startedAt: new Date(startedAt).toISOString() } : {}),
             ...(status === 'queued' ? {} : { finishedAt: occurredAt }),
             url: providerLink(payload.links?.deployment), jobs: [], availableActions: [],
@@ -104,9 +122,16 @@ export function parseHookEvent(raw: Uint8Array, project: ScopedProject,
     if (!outcome.success) throw new ApiError(400, 'invalid_webhook', 'The workflow outcome is missing or invalid.');
     const status: Status = outcome.data === 'success' ? 'success' : outcome.data === 'canceled' || outcome.data === 'cancelled' ? 'canceled' : 'failed';
     const projectSlug = (project.metadata.slug ?? project.remote_id).split('/').map(encodeURIComponent).join('/');
+    const commitMessage = (pipeline?.vcs?.commit?.subject ?? pipeline?.vcs?.commit?.body?.split(/\r?\n/)[0])?.trim();
+    const environment = workflow.name?.toLowerCase() === 'devnet-manual-deploy' ? 'devnet'
+        : workflow.name?.toLowerCase() === 'sigma-manual-deploy' ? 'sigma' : undefined;
     return { id: result.id, occurredAt: result.happened_at, projectScope, verifiesHook: true, build: {
         remoteId: workflow.id, projectId: project.id, provider, projectName: project.name, status,
         branch: pipeline?.vcs?.branch ?? pipeline?.vcs?.tag ?? 'unknown', commit: pipeline?.vcs?.revision,
+        ...(commitMessage ? { commitMessage: commitMessage.slice(0, 512) } : {}),
+        ...(workflow.name ? { workflowName: workflow.name } : {}),
+        ...(pipeline?.number !== undefined ? { buildNumber: pipeline.number } : {}),
+        ...(environment ? { environment } : {}),
         startedAt: workflow.created_at, finishedAt: workflow.stopped_at ?? result.happened_at, updatedAt: result.happened_at,
         url: pipeline?.number === undefined ? undefined : `https://app.circleci.com/pipelines/${projectSlug}/${pipeline.number}/workflows/${workflow.id}`,
         jobs: [], availableActions: ['retry'],

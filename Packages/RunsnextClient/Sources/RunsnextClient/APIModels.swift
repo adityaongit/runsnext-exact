@@ -1,11 +1,17 @@
 import Foundation
-import BuildNotifierCore
+import RunsnextCore
 
 public enum Provider: String, Codable, CaseIterable, Identifiable {
     case circleci, vercel
     public var id: String { rawValue }
     public var title: String { self == .circleci ? "CircleCI" : "Vercel" }
     public var symbol: String { self == .circleci ? "circle.circle" : "triangle.fill" }
+}
+
+public enum ProjectFollowMode: String, Codable, CaseIterable, Identifiable {
+    case all, mine
+    public var id: String { rawValue }
+    public var title: String { self == .all ? "All builds" : "My builds only" }
 }
 
 public struct BuildSummary: Codable, Identifiable, Hashable {
@@ -16,16 +22,47 @@ public struct BuildSummary: Codable, Identifiable, Hashable {
     public let branch: String
     public let status: String
     public let commit: String?
+    public let commitMessage: String?
     public let author: String?
+    public let workflowName: String?
+    public let buildNumber: Int?
+    public let pullRequestNumber: Int?
+    public let pullRequestTitle: String?
+    public let pullRequestUrl: String?
+    public let previewUrl: String?
     public let startedAt: Date?
     public let finishedAt: Date?
     public let updatedAt: Date
     public let url: String?
     public let environment: String?
+    public let autoApproveArmed: Bool?
 
     public var normalizedStatus: BuildStatus { BuildStatus(from: status) }
     public var isActive: Bool { normalizedStatus.isRunning || normalizedStatus.isPending }
     public var safeURL: URL? { SafeLink.web(url) }
+    public var safePullRequestURL: URL? { SafeLink.web(pullRequestUrl) }
+    public var safePreviewURL: URL? { SafeLink.web(previewUrl) }
+
+    public var deployEnvironment: DeployEnvironment? {
+        guard provider == .circleci else { return nil }
+        if let workflowName = workflowName?.lowercased() {
+            for env in DeployEnvironment.allCases where env.deployWorkflows.contains(workflowName) {
+                if workflowName == "build-and-deploy",
+                   ProductionBranchMatcher.isProduction(branch: branch, patterns: ["main", "master"]) {
+                    continue
+                }
+                return env
+            }
+        }
+        if let env = environment?.lowercased(), let matched = DeployEnvironment(rawValue: env) {
+            return matched
+        }
+        return nil
+    }
+
+    public var isDeployHold: Bool {
+        provider == .circleci && normalizedStatus.isPending && deployEnvironment != nil
+    }
 
     public init(
         id: String,
@@ -40,7 +77,15 @@ public struct BuildSummary: Codable, Identifiable, Hashable {
         finishedAt: Date?,
         updatedAt: Date,
         url: String?,
-        environment: String?
+        environment: String?,
+        commitMessage: String? = nil,
+        workflowName: String? = nil,
+        buildNumber: Int? = nil,
+        pullRequestNumber: Int? = nil,
+        pullRequestTitle: String? = nil,
+        pullRequestUrl: String? = nil,
+        previewUrl: String? = nil,
+        autoApproveArmed: Bool? = nil
     ) {
         self.id = id
         self.projectId = projectId
@@ -49,12 +94,20 @@ public struct BuildSummary: Codable, Identifiable, Hashable {
         self.branch = branch
         self.status = status
         self.commit = commit
+        self.commitMessage = commitMessage
         self.author = author
+        self.workflowName = workflowName
+        self.buildNumber = buildNumber
+        self.pullRequestNumber = pullRequestNumber
+        self.pullRequestTitle = pullRequestTitle
+        self.pullRequestUrl = pullRequestUrl
+        self.previewUrl = previewUrl
         self.startedAt = startedAt
         self.finishedAt = finishedAt
         self.updatedAt = updatedAt
         self.url = url
         self.environment = environment
+        self.autoApproveArmed = autoApproveArmed
     }
 }
 
@@ -146,9 +199,12 @@ public struct ProjectSummary: Codable, Identifiable, Equatable {
     public let repository: String?
     public var isWatched: Bool
     public let monitoringMode: MonitoringMode?
+    public var followMode: ProjectFollowMode?
+
+    public var effectiveFollowMode: ProjectFollowMode { followMode ?? .all }
 
     public init(id: String, connectionId: String, provider: Provider, name: String, repository: String?,
-                isWatched: Bool, monitoringMode: MonitoringMode? = nil) {
+                isWatched: Bool, monitoringMode: MonitoringMode? = nil, followMode: ProjectFollowMode? = nil) {
         self.id = id
         self.connectionId = connectionId
         self.provider = provider
@@ -156,7 +212,13 @@ public struct ProjectSummary: Codable, Identifiable, Equatable {
         self.repository = repository
         self.isWatched = isWatched
         self.monitoringMode = monitoringMode
+        self.followMode = followMode
     }
+}
+
+public struct AutoApproveResponse: Decodable, Equatable {
+    public let buildId: String
+    public let armed: Bool
 }
 
 public struct ProjectListResponse: Decodable {

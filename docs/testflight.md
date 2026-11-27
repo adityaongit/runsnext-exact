@@ -48,7 +48,13 @@ Automatic tester distribution and automatic iPhone updates are separate settings
 
 Add macOS to the existing runsnext record using the same app bundle identifier. Use team `6STBABMQGJ` with Mac provisioning for App Sandbox, the private Keychain group, Sign in with Apple, and APNs. [Apple's platform setup](https://developer.apple.com/help/app-store-connect/create-an-app-record/add-platforms/)
 
-Generate the project, open it in Xcode, and choose **RunsnextMac → My Mac**. Archive with **Product → Archive**, then validate the Mac archive in Organizer. Confirm the bundle identifier, team, sandbox, Apple sign-in entitlement, and production push configuration. Select the internal TestFlight export after staging and monitoring cutover pass.
+You can archive, validate, and upload the Mac build directly with the release helper (or in Xcode Organizer):
+
+```sh
+./scripts/release-testflight.sh --platform macos --build-number 1
+```
+
+This validates the bundle identifier, team, App Sandbox, privacy manifest, signing, APNs entitlement, and HTTPS backend configuration before uploading for internal TestFlight. Select the internal TestFlight export after staging and monitoring cutover pass.
 
 Before distribution, sign in independently on both platforms with the same Apple account. Change a watch from either device and reopen or refresh the other to check it appears there. Verify production alerts reach both devices while closed, then tap each notification and check that it opens the same run. Test keyboard-only navigation, VoiceOver, large text on iPhone, Dark Mode, and recovery after disconnecting each device from the network.
 

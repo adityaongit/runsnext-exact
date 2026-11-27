@@ -83,6 +83,20 @@ extension AppStore {
         return response
     }
 
+    func setAutoApprove(buildID: String, armed: Bool) async throws {
+        try requireLiveAccount()
+        if armed {
+            _ = try await api.armAutoApprove(buildID)
+            armedBuildIDs.insert(buildID)
+            notice = "Auto-approve armed for this workflow."
+        } else {
+            try await api.disarmAutoApprove(buildID)
+            armedBuildIDs.remove(buildID)
+            notice = "Auto-approve canceled."
+        }
+        await reloadDashboard()
+    }
+
     func publishSnapshot() {
         guard !configuration.isDemo, let updatedAt else { return }
         let snapshot = WidgetSnapshot(repositories: .init(items: repositories, updatedAt: updatedAt),

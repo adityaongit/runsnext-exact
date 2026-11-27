@@ -54,7 +54,7 @@ public struct CacheStore {
 
     private static func root(_ override: URL?) -> URL {
         override ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("BuildNotifier", isDirectory: true)
+            .appendingPathComponent("Runsnext", isDirectory: true)
     }
 
     private static func filename(_ value: String) -> String {

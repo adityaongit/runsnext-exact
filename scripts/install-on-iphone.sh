@@ -117,9 +117,9 @@ import sys
 with open(sys.argv[1], encoding="utf-8") as handle:
     targets = json.load(handle)
 settings = next((target["buildSettings"] for target in targets
-                 if target.get("target") == "BuildNotifier"), None)
+                 if target.get("target") == "Runsnext"), None)
 if not settings:
-    sys.exit("Error: Xcode did not resolve the BuildNotifier app target.")
+    sys.exit("Error: Xcode did not resolve the Runsnext app target.")
 team = settings.get("DEVELOPMENT_TEAM", "")
 if not re.fullmatch(r"[A-Z0-9]{10}", team):
     sys.exit("Error: Set BN_DEVELOPMENT_TEAM in ios/Config/Local.xcconfig, "

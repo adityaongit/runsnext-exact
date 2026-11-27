@@ -6,6 +6,19 @@ public struct WorkspaceResponse: Codable {
     public let preferences: NotificationPreferences
     public let watchLimit: Int
     public let repositories: RepositoriesResponse
+    public let armedBuildIds: [String]?
+
+    public var armedBuildIDSet: Set<String> { Set(armedBuildIds ?? []) }
+
+    public init(connections: [Connection], projects: [ProjectSummary], preferences: NotificationPreferences,
+                watchLimit: Int, repositories: RepositoriesResponse, armedBuildIds: [String]? = nil) {
+        self.connections = connections
+        self.projects = projects
+        self.preferences = preferences
+        self.watchLimit = watchLimit
+        self.repositories = repositories
+        self.armedBuildIds = armedBuildIds
+    }
 }
 
 public enum WorkspaceRead {
@@ -82,5 +95,17 @@ extension APIClient {
 
     public func refreshCatalog(_ connectionID: String) async throws -> ProjectListResponse {
         try await mutate("/v1/connections/\(Self.component(connectionID))/projects/refresh")
+    }
+
+    public func setFollowMode(_ projectID: String, followMode: ProjectFollowMode) async throws -> ProjectSummary {
+        try await mutate("/v1/projects/\(Self.component(projectID))/watch", method: "PUT", body: ["followMode": followMode.rawValue])
+    }
+
+    public func armAutoApprove(_ buildID: String) async throws -> AutoApproveResponse {
+        try await mutate("/v1/builds/\(Self.component(buildID))/auto-approve", method: "POST")
+    }
+
+    public func disarmAutoApprove(_ buildID: String) async throws {
+        let _: EmptyResponse = try await mutate("/v1/builds/\(Self.component(buildID))/auto-approve", method: "DELETE")
     }
 }

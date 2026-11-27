@@ -20,6 +20,7 @@ final class AppStore {
     var demoDataScenario: DemoDataScenario = .demo
     #endif
     var projects: [ProjectSummary] = []
+    var armedBuildIDs: Set<String> = []
     var preferences = NotificationPreferences()
     var watchLimit = WatchlistPolicy.defaultLimit
     var updatedAt: Date?
@@ -231,6 +232,7 @@ final class AppStore {
         repositories = []
         activity = []
         projects = []
+        armedBuildIDs = []
         connections = []
         preferences = .init()
         watchLimit = WatchlistPolicy.defaultLimit

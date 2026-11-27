@@ -1,4 +1,5 @@
 export type Provider = 'circleci' | 'vercel';
+export type FollowMode = 'all' | 'mine';
 export type Status = 'queued' | 'running' | 'success' | 'failed' | 'approval' | 'canceled' | 'unknown';
 export const activeStatuses: readonly Status[] = ['running', 'queued', 'approval'];
 export const terminalStatuses: readonly Status[] = ['success', 'failed', 'canceled'];
@@ -7,8 +8,13 @@ export type WorkflowAction = 'approve' | 'retry' | 'cancel';
 export interface Job { id: string; name: string; status: Status; approvalRequestId?: string }
 export interface Build {
     id: string; projectId: string; provider: Provider; projectName: string; branch: string;
-    status: Status; commit?: string; author?: string; startedAt?: string; finishedAt?: string;
+    status: Status; commit?: string; commitMessage?: string; author?: string;
+    workflowName?: string; buildNumber?: number;
+    pullRequestNumber?: number; pullRequestTitle?: string; pullRequestUrl?: string;
+    previewUrl?: string;
+    startedAt?: string; finishedAt?: string;
     updatedAt: string; url?: string; environment?: string; jobs: Job[]; availableActions: WorkflowAction[];
+    autoApproveArmed?: boolean;
 }
 export interface ProviderBuild extends Omit<Build, 'id'> { remoteId: string }
 export interface Connection {
@@ -17,7 +23,7 @@ export interface Connection {
 }
 export interface Project {
     id: string; connection_id: string; remote_id: string; name: string; repository: string | null;
-    metadata: Record<string, string>; watched: boolean; baseline_at: Date | null;
+    metadata: Record<string, string>; watched: boolean; follow_mode?: FollowMode; baseline_at: Date | null;
     last_polled_at: Date | null; failure_count: number;
 }
 export interface StoredBuild { id: string; project_id: string; remote_id: string; status: Status; data: Build; observed_at: Date }

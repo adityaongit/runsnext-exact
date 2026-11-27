@@ -10,14 +10,29 @@ struct ProjectDetailView: View {
     @State private var deployment: DeploymentSelection?
 
     private var project: ProjectSummary? { store.projects.first { $0.id == projectID } }
+    private var presentation: WorkspacePresentation {
+        WorkspacePresentation.build(
+            projects: store.projects,
+            builds: store.repositories.flatMap(\.builds),
+            armedBuildIDs: store.armedBuildIDs
+        )
+    }
+    private var mergedCard: MergedRepoCardModel? {
+        presentation.repoCards.first { $0.projects.contains { $0.id == projectID } }
+    }
     private var card: ProjectCardModel? {
         project.map { ProjectCardModel(project: $0, builds: store.repositories.flatMap(\.builds)) }
     }
+    private var allBuilds: [BuildSummary] {
+        mergedCard?.builds ?? card?.builds ?? []
+    }
     private var runs: [BuildSummary] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        return (card?.builds ?? []).filter {
+        return allBuilds.filter {
             (branch.isEmpty || $0.branch == branch) && filter.includes($0) &&
-                (query.isEmpty || $0.branch.localizedCaseInsensitiveContains(query) || ($0.commit?.localizedCaseInsensitiveContains(query) ?? false))
+                (query.isEmpty || $0.branch.localizedCaseInsensitiveContains(query)
+                    || ($0.commit?.localizedCaseInsensitiveContains(query) ?? false)
+                    || ($0.commitMessage?.localizedCaseInsensitiveContains(query) ?? false))
         }
     }
     private var isFiltering: Bool {
@@ -52,7 +67,19 @@ struct ProjectDetailView: View {
                 if project.isWatched && !store.configuration.isDemo {
                     Section {
                         Button("Refresh project", systemImage: "arrow.clockwise") {
-                            Task { await store.refreshProject(projectID) }
+                            Task {
+                                for member in mergedCard?.projects ?? [project] {
+                                    await store.refreshProject(member.id)
+                                }
+                            }
+                        }
+                        Picker("Follow builds", selection: Binding(
+                            get: { project.effectiveFollowMode },
+                            set: { mode in Task { await store.setFollowMode(project, followMode: mode) } }
+                        )) {
+                            ForEach(ProjectFollowMode.allCases) { mode in
+                                Text(mode.title).tag(mode)
+                            }
                         }
                         NavigationLink {
                             ProjectMonitoringView(project: project)
@@ -61,7 +88,22 @@ struct ProjectDetailView: View {
                         }
                     }
                 }
-                if !card.branches.isEmpty && !isFiltering {
+                if let merged = mergedCard, !merged.branches.isEmpty && !isFiltering {
+                    Section {
+                        ForEach(merged.branches) { row in
+                            if let primary = row.primaryBuild {
+                                NavigationLink(value: AppRoute.build(primary.id)) {
+                                    MergedBranchSummaryRow(row: row)
+                                }
+                            }
+                        }
+                    } header: {
+                        Text("Branches").foregroundStyle(Color.secondaryText)
+                    } footer: {
+                        Text("Latest run per branch across \(merged.providersLabel), with approvals and active runs first.")
+                            .foregroundStyle(Color.secondaryText)
+                    }
+                } else if !card.branches.isEmpty && !isFiltering {
                     Section {
                         ForEach(card.branches) { item in
                             NavigationLink(value: AppRoute.build(item.latestBuild.id)) {

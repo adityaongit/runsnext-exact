@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import { executeArmedAutoApprovals } from './actions.js';
 import { Connections, providerProject } from './connections.js';
 import { decrypt, encrypt, opaqueToken, safeEqual } from './crypto.js';
 import type { Enqueue } from './jobs.js';
@@ -8,7 +9,7 @@ import { applyObservations } from './observations.js';
 import type { ProviderClient } from './providers/contracts.js';
 import type { Database, Query } from './storage.js';
 import { one } from './storage.js';
-import { ApiError, ProviderError, type Connection, type Project, type ProviderBuild } from './types.js';
+import { ApiError, ProviderError, type Build, type Connection, type Project, type ProviderBuild } from './types.js';
 import { hookProjectMatches, parseHookEvent, validSignature, type HookEvent, type HookKind } from './webhook-payload.js';
 
 const uuid = z.string().uuid();
@@ -172,34 +173,42 @@ export class Webhooks {
                 if (!(error instanceof ApiError && error.code === 'wrong_webhook_project')) throw error;
             }
         }
-        const ids = await this.db.transaction(async tx => {
+        const outcome = await this.db.transaction(async tx => {
             const connection = await one<Connection>(tx, 'SELECT * FROM connections WHERE id=$1 FOR SHARE', [original.connection_id]);
             const project = await one<Watched>(tx, 'SELECT * FROM projects WHERE id=$1 FOR UPDATE', [original.id]);
             const delivery = await one<Delivery>(tx, `SELECT e.* FROM webhook_events e JOIN webhook_hooks h ON e.hook_id=h.id
                 AND e.generation=h.generation WHERE e.id=$1 FOR UPDATE OF e,h`, [id]);
-            if (!delivery) return [];
-            if (delivery.processed_at) return delivery.outbox_ids;
-            if (!project || !connection) return [];
+            if (!delivery) return { pushes: [] as string[], observedBuilds: [] as Build[], connection: null as Connection | null, project: null as Watched | null };
+            if (delivery.processed_at) return { pushes: delivery.outbox_ids, observedBuilds: [] as Build[], connection: null as Connection | null, project: null as Watched | null };
+            if (!project || !connection) return { pushes: [] as string[], observedBuilds: [] as Build[], connection: null as Connection | null, project: null as Watched | null };
             if (connection.credential !== original.credential || connection.needs_reconnect || connection.scope_id !== original.scope_id) {
                 throw new ProviderError(503, 60);
             }
             const receivedAt = new Date();
             let pushes: string[] = [];
+            let observedBuilds: Build[] = [];
             const monitoringSince = new Date(project.monitoring_since);
             const verified = hookProjectMatches(connection.provider, project, event.projectScope) ? build : undefined;
             if (verified && project.watched && project.monitoring_mode === 'webhook' &&
                 new Date(delivery.created_at) >= monitoringSince && eventAt >= monitoringSince) {
                 const notifyDevices = verified.status !== 'running' || ('detailId' in event && event.expectedStatus === 'running');
                 const result = await applyObservations(tx, project, connection.account_id,
-                    [{ build: { ...verified, projectName: project.name }, at: observationTime }], { receivedAt, eventAt, notifyDevices, partialBuild: 'build' in event });
+                    [{ build: { ...verified, projectName: project.name }, at: observationTime }],
+                    { receivedAt, eventAt, notifyDevices, partialBuild: 'build' in event, connectionLabel: connection.label });
                 pushes = result.pushIds;
+                observedBuilds = result.observedBuilds;
                 if (result.changed) await tx.query('UPDATE projects SET last_polled_at=now() WHERE id=$1', [project.id]);
             }
             if (verified && event.verifiesHook) await tx.query('UPDATE webhook_hooks SET verified_at=now() WHERE id=$1 AND verified_at IS NULL', [receipt.hook_id]);
             await tx.query('UPDATE webhook_events SET processed_at=now(),outbox_ids=$2 WHERE id=$1', [id, pushes]);
-            return pushes;
+            return { pushes, observedBuilds, connection, project };
         });
-        return ids;
+        if (outcome.connection && outcome.project && outcome.observedBuilds.length) {
+            const connections = new Connections(this.db, this.providers);
+            const autoPushes = await executeArmedAutoApprovals(this.db, connections, this.providers, outcome.connection.account_id, outcome.project, outcome.connection, outcome.observedBuilds);
+            return [...outcome.pushes, ...autoPushes];
+        }
+        return outcome.pushes;
     }
 }
 

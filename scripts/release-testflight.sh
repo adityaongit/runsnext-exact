@@ -6,14 +6,15 @@ usage() {
 Archive runsnext and upload an internal TestFlight build using Xcode's account.
 
 Usage:
-  ./scripts/release-testflight.sh --build-number NUMBER [--archive-only] [--archive-path PATH]
-  ./scripts/release-testflight.sh --build-number NUMBER --upload-archive PATH
+  ./scripts/release-testflight.sh --build-number NUMBER [--platform ios|macos] [--archive-only] [--archive-path PATH]
+  ./scripts/release-testflight.sh --build-number NUMBER [--platform ios|macos] --upload-archive PATH
 
   --build-number    Required unique build integer, from 1 through 9999.
+  --platform        Target platform: ios (default) or macos.
   --archive-only    Create and validate the archive without uploading it.
   --archive-path    Where to create the archive; must not already exist.
-  --upload-archive Validate and upload an existing archive without rebuilding.
-  --help           Show this help.
+  --upload-archive  Validate and upload an existing archive without rebuilding.
+  --help            Show this help.
 
 Uses the paid team 6STBABMQGJ and bundle com.fntune.buildnotifier.ios.
 The default command uploads to App Store Connect for internal TestFlight only.
@@ -28,15 +29,17 @@ fail() {
 }
 
 build_number=''
+platform='ios'
 archive_path=''
 upload_archive=''
 archive_only=false
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        --build-number|--archive-path|--upload-archive)
+        --build-number|--platform|--archive-path|--upload-archive)
             [[ $# -ge 2 && -n "$2" && "$2" != --* ]] || fail "$1 requires a value."
             case "$1" in
                 --build-number) build_number="$2" ;;
+                --platform) platform="$2" ;;
                 --archive-path) archive_path="$2" ;;
                 --upload-archive) upload_archive="$2" ;;
             esac
@@ -48,6 +51,7 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
+[[ "$platform" == 'ios' || "$platform" == 'macos' ]] || fail '--platform must be ios or macos.'
 [[ "$build_number" =~ ^[1-9][0-9]{0,3}$ ]] || fail '--build-number must be an integer from 1 through 9999, without leading zeros.'
 if [[ -n "$upload_archive" ]]; then
     [[ -z "$archive_path" && "$archive_only" == false ]] || fail '--upload-archive cannot be combined with --archive-path or --archive-only.'
@@ -63,7 +67,11 @@ release_dir="$repo_dir/build/testflight"
 if [[ -n "$upload_archive" ]]; then
     archive_path="$upload_archive"
 elif [[ -z "$archive_path" ]]; then
-    archive_path="$release_dir/runsnext-${build_number}.xcarchive"
+    if [[ "$platform" == 'macos' ]]; then
+        archive_path="$release_dir/runsnext-macos-${build_number}.xcarchive"
+    else
+        archive_path="$release_dir/runsnext-${build_number}.xcarchive"
+    fi
 fi
 archive_path="$(python3 - "$archive_path" <<'PY'
 import pathlib
@@ -79,12 +87,19 @@ mkdir -p "$release_dir"
 if [[ -z "$upload_archive" ]]; then
     [[ ! -e "$archive_path" ]] || fail "Archive already exists at $archive_path. Use --upload-archive to reuse it, or choose a different --archive-path."
     ./scripts/generate-ios-project.sh
-    printf 'Archiving Release build %s…\n' "$build_number"
+    if [[ "$platform" == 'macos' ]]; then
+        scheme='RunsnextMac'
+        destination='generic/platform=macOS'
+    else
+        scheme='RunsnextiOS'
+        destination='generic/platform=iOS'
+    fi
+    printf 'Archiving %s Release build %s…\n' "$platform" "$build_number"
     xcrun xcodebuild archive \
         -project "$repo_dir/ios/Runsnext.xcodeproj" \
-        -scheme RunsnextiOS \
+        -scheme "$scheme" \
         -configuration Release \
-        -destination 'generic/platform=iOS' \
+        -destination "$destination" \
         -archivePath "$archive_path" \
         -allowProvisioningUpdates \
         CODE_SIGN_STYLE=Automatic \
@@ -93,7 +108,7 @@ if [[ -z "$upload_archive" ]]; then
 fi
 
 [[ -d "$archive_path" ]] || fail "Archive not found: $archive_path"
-python3 - "$archive_path" "$build_number" <<'PY'
+python3 - "$archive_path" "$build_number" "$platform" <<'PY'
 import pathlib
 import plistlib
 import re
@@ -103,6 +118,7 @@ from urllib.parse import urlsplit
 
 archive = pathlib.Path(sys.argv[1])
 build_number = sys.argv[2]
+platform = sys.argv[3]
 team = "6STBABMQGJ"
 bundle_id = "com.fntune.buildnotifier.ios"
 
@@ -124,14 +140,16 @@ products = (archive / "Products").resolve()
 app = (products / application_path).resolve()
 require(products in app.parents and app.suffix == ".app" and app.is_dir(),
         "The archive application path is invalid.")
-info = plist(app / "Info.plist")
+info_path = app / ("Contents/Info.plist" if platform == "macos" else "Info.plist")
+info = plist(info_path)
 require(info.get("CFBundleIdentifier") == bundle_id, "The archive is not the runsnext app.")
 version = info.get("CFBundleShortVersionString", "")
 require(isinstance(version, str) and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version),
         "The app marketing version must contain three numeric components.")
 require(info.get("CFBundleVersion") == build_number,
         f"The app build number does not match --build-number {build_number}.")
-require(info.get("UIDeviceFamily") == [1], "The app must target iPhone only.")
+if platform == "ios":
+    require(info.get("UIDeviceFamily") == [1], "The app must target iPhone only.")
 require(info.get("BNPushEnvironment") == "production", "The app must use production push registration.")
 api_url = info.get("BNAPIBaseURL", "")
 require(isinstance(api_url, str), "The backend URL is missing.")
@@ -146,19 +164,22 @@ require(valid_api, "The app must have a configured HTTPS backend URL without cre
 require(info.get("ITSAppUsesNonExemptEncryption") is False,
         "Confirm the encryption declaration before uploading this release.")
 
-widgets = [path for path in (app / "PlugIns").glob("*.appex")
-           if plist(path / "Info.plist").get("CFBundleIdentifier") == bundle_id + ".widgets"]
-require(len(widgets) == 1, "The archive must contain the runsnext widget extension.")
-widget = widgets[0]
-widget_info = plist(widget / "Info.plist")
-require(widget_info.get("CFBundleShortVersionString") == version
-        and widget_info.get("CFBundleVersion") == build_number,
-        "The widget and app versions must match.")
-require(widget_info.get("UIDeviceFamily") == [1], "The widget must target iPhone only.")
+checks = [(app, bundle_id)]
+if platform == "ios":
+    widgets = [path for path in (app / "PlugIns").glob("*.appex")
+               if plist(path / "Info.plist").get("CFBundleIdentifier") == bundle_id + ".widgets"]
+    require(len(widgets) == 1, "The archive must contain the runsnext widget extension.")
+    widget = widgets[0]
+    widget_info = plist(widget / "Info.plist")
+    require(widget_info.get("CFBundleShortVersionString") == version
+            and widget_info.get("CFBundleVersion") == build_number,
+            "The widget and app versions must match.")
+    require(widget_info.get("UIDeviceFamily") == [1], "The widget must target iPhone only.")
+    checks.append((widget, bundle_id + ".widgets"))
 
-for product, identifier in ((app, bundle_id), (widget, bundle_id + ".widgets")):
-    require((product / "PrivacyInfo.xcprivacy").is_file(),
-            f"{product.name} is missing its privacy manifest.")
+for product, identifier in checks:
+    privacy = product / ("Contents/Resources/PrivacyInfo.xcprivacy" if platform == "macos" else "PrivacyInfo.xcprivacy")
+    require(privacy.is_file(), f"{product.name} is missing its privacy manifest.")
     verified = subprocess.run(["/usr/bin/codesign", "--verify", "--strict", str(product)],
                               capture_output=True)
     require(verified.returncode == 0, f"The code signature for {product.name} is invalid.")
@@ -169,14 +190,20 @@ for product, identifier in ((app, bundle_id), (widget, bundle_id + ".widgets")):
         entitlements = plistlib.loads(result.stdout)
     except plistlib.InvalidFileException:
         require(False, f"Cannot parse entitlements for {product.name}.")
+    expected_app_id = f"{team}.{identifier}"
+    id_key = "com.apple.application-identifier" if platform == "macos" else "application-identifier"
     require(entitlements.get("com.apple.developer.team-identifier") == team
-            and entitlements.get("application-identifier") == f"{team}.{identifier}",
+            and entitlements.get(id_key) == expected_app_id,
             f"{product.name} must be signed by the runsnext team and App ID.")
     if product == app:
-        require(entitlements.get("aps-environment") in ("development", "production"),
+        aps_key = "com.apple.developer.aps-environment" if platform == "macos" else "aps-environment"
+        require(entitlements.get(aps_key) in ("development", "production"),
                 "The app is missing its APNs entitlement.")
+        if platform == "macos":
+            require(entitlements.get("com.apple.security.app-sandbox") is True,
+                    "The Mac app must enable App Sandbox.")
 
-print(f"Validated runsnext {version} ({build_number}), its widget, signing team, and production configuration.")
+print(f"Validated runsnext ({platform}) {version} ({build_number}), signing team, and production configuration.")
 print(f"Backend: {api_url}")
 print("Automatic App Store Connect export will re-sign the archive for distribution.")
 PY

@@ -2,8 +2,9 @@ import { randomUUID } from 'node:crypto';
 import type { Database, Query } from './storage.js';
 import { one } from './storage.js';
 import { applyObservations } from './observations.js';
+import { executeArmedAutoApprovals } from './actions.js';
 import { Connections, providerProject } from './connections.js';
-import { activeStatuses, ApiError, ProviderError, type Connection, type Project, type StoredBuild } from './types.js';
+import { activeStatuses, ApiError, ProviderError, type Build, type Connection, type Project, type StoredBuild } from './types.js';
 import type { ProviderClient } from './providers/contracts.js';
 
 export const pollPolicy = { leaseSeconds: 300, deadlineMilliseconds: 240000 } as const;
@@ -45,21 +46,23 @@ export async function pollProject(db: Database, providers: ProviderClient, proje
             }
             return builds;
         });
-        return await db.transaction(async tx => {
+        const outcome = await db.transaction(async tx => {
             const credential = await one<Pick<Connection, 'credential' | 'needs_reconnect'>>(tx, 'SELECT credential,needs_reconnect FROM connections WHERE id=$1 FOR SHARE', [connection.id]);
             const current = await one<MonitoredProject>(tx, 'SELECT * FROM projects WHERE id=$1 FOR UPDATE', [project.id]);
-            if (current?.lease_id !== leaseId) return [];
+            if (current?.lease_id !== leaseId) return { pushIds: [] as string[], observedBuilds: [] as Build[] };
             if (!current.watched || (!manual && current.monitoring_mode !== 'legacy') || credential?.needs_reconnect || credential?.credential !== connection.credential) {
                 await clearLease(tx, project.id, leaseId);
-                return [];
+                return { pushIds: [] as string[], observedBuilds: [] as Build[] };
             }
-            const { pushIds } = await applyObservations(tx, current, connection.account_id, builds.map(build => ({ build, at: startedAt })),
-                { receivedAt: new Date(), notifyDevices: !manual || current.monitoring_mode === 'webhook', legacyHeartbeat: !manual });
+            const { pushIds, observedBuilds } = await applyObservations(tx, current, connection.account_id, builds.map(build => ({ build, at: startedAt })),
+                { receivedAt: new Date(), notifyDevices: !manual || current.monitoring_mode === 'webhook', legacyHeartbeat: !manual, connectionLabel: connection.label });
             await tx.query(`UPDATE projects SET baseline_at=COALESCE(baseline_at,$2),last_polled_at=now(),
                 next_poll_at=date_trunc('minute',now())+interval '1 minute',failure_count=0,last_error=NULL,
                 lease_until=NULL,lease_id=NULL WHERE id=$1`, [project.id, startedAt]);
-            return pushIds;
+            return { pushIds, observedBuilds };
         });
+        const autoPushes = await executeArmedAutoApprovals(db, connections, providers, connection.account_id, project, connection, outcome.observedBuilds);
+        return [...outcome.pushIds, ...autoPushes];
     } catch (error) {
         const retry = error instanceof ProviderError ? error.retryAfter : 60;
         const delay = Math.max(retry, Math.min(3600, 60 * 2 ** Math.min(project.failure_count, 6)));

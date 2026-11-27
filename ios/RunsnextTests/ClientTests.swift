@@ -3,7 +3,7 @@ import XCTest
 
 final class ContractTests: XCTestCase {
     private func fixture(_ name: String) throws -> Data {
-        #if canImport(BuildNotifier)
+        #if canImport(Runsnext)
         let bundle = Bundle(for: Self.self)
         let url = try XCTUnwrap(bundle.url(forResource: name, withExtension: "json", subdirectory: "examples"))
         #else
@@ -309,6 +309,18 @@ final class ProjectPresentationTests: XCTestCase {
             let model = ProjectCardModel(project: project(), builds: Array(candidates.prefix(count)))
             XCTAssertEqual(model.aggregateStatus.rawValue, expected[count - 1])
         }
+    }
+
+    func testWorkspaceAttentionShowsApprovalsBeforeUnresolvedFailures() {
+        let cards = ProjectCardModel.watchedProjects([project(), project(id: "unwatched", watched: false)], builds: [
+            build("old-failure", status: "failed", started: 100, updated: 700),
+            build("recovered", started: 200),
+            build("old-approval", branch: "release", status: "approval", updated: 300),
+            build("current-failure", branch: "develop", status: "failed", updated: 500),
+            build("queued", branch: "preview", status: "queued", updated: 800),
+            build("other-project", projectId: "unwatched", status: "approval", updated: 900)
+        ])
+        XCTAssertEqual(ProjectCardModel.attentionRuns(in: cards).map(\.id), ["old-approval", "current-failure"])
     }
 
     func testWatchedProjectsRetainEmptyProjectsAndExcludeUnwatchedProjects() {

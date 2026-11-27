@@ -1,5 +1,5 @@
 import Foundation
-import BuildNotifierCore
+import RunsnextCore
 
 public struct ProjectBranchModel: Identifiable {
     public let name: String
@@ -57,7 +57,7 @@ public struct ProjectCardModel: Identifiable {
         return !matchingBranches(search: search, filter: filter).isEmpty
     }
 
-    private func matchingBranches(search: String, filter: BuildFilter) -> [ProjectBranchModel] {
+    public func matchingBranches(search: String, filter: BuildFilter) -> [ProjectBranchModel] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         let projectMatches = matchesProject(search: query)
         return branches.filter { filter.includes($0.latestBuild) && (projectMatches || $0.name.localizedCaseInsensitiveContains(query)) }
@@ -69,9 +69,23 @@ public struct ProjectCardModel: Identifiable {
     }
 
     public static func watchedProjects(_ projects: [ProjectSummary], builds: [BuildSummary]) -> [ProjectCardModel] {
-        projects.filter(\.isWatched).map { ProjectCardModel(project: $0, builds: builds) }.sorted {
+        let byProject = Dictionary(grouping: builds, by: \.projectId)
+        return projects.filter(\.isWatched).map {
+            ProjectCardModel(project: $0, builds: byProject[$0.id] ?? [])
+        }.sorted {
             let comparison = $0.project.name.localizedCaseInsensitiveCompare($1.project.name)
             return comparison == .orderedSame ? $0.id < $1.id : comparison == .orderedAscending
+        }
+    }
+
+    public static func attentionRuns(in cards: [ProjectCardModel]) -> [BuildSummary] {
+        cards.flatMap(\.branches).map(\.latestBuild).filter {
+            $0.normalizedStatus.isPending || $0.normalizedStatus.isFailure
+        }.sorted { left, right in
+            let leftPending = left.normalizedStatus.isPending
+            let rightPending = right.normalizedStatus.isPending
+            if leftPending != rightPending { return leftPending }
+            return left.updatedAt == right.updatedAt ? left.id < right.id : left.updatedAt > right.updatedAt
         }
     }
 

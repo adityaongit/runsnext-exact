@@ -129,7 +129,7 @@ xcodebuild build \
     fail 'The Simulator build failed; no screenshots were replaced.'
   }
 
-task_app="$task_repo_root/build/screenshots/Build/Products/Debug-iphonesimulator/BuildNotifier.app"
+task_app="$task_repo_root/build/screenshots/Build/Products/Debug-iphonesimulator/Runsnext.app"
 [[ -d "$task_app" ]] || fail "Built app not found at $task_app"
 task_bundle_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$task_app/Info.plist")"
 task_device="$(xcrun simctl create "runsnext Screenshots $$" "$task_device_type" "$task_runtime")"

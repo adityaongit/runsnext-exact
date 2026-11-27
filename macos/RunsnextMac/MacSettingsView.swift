@@ -153,6 +153,24 @@ struct MacSettingsView: View {
                     .disabled(watchChanges.contains(project.id))
                     Spacer()
                     if project.isWatched {
+                        Picker("Follow", selection: Binding(
+                            get: { project.effectiveFollowMode },
+                            set: { mode in
+                                watchChanges.insert(project.id)
+                                Task {
+                                    do { try await store.setFollowMode(project, followMode: mode) }
+                                    catch { store.report(error) }
+                                    watchChanges.remove(project.id)
+                                }
+                            }
+                        )) {
+                            ForEach(ProjectFollowMode.allCases) { mode in
+                                Text(mode.title).tag(mode)
+                            }
+                        }
+                        .labelsHidden()
+                        .fixedSize()
+                        .disabled(watchChanges.contains(project.id))
                         Button("Monitoring…") { monitoringProject = project }
                             .accessibilityLabel("Monitoring for \(project.name)")
                     }

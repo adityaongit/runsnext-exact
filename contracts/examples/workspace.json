@@ -15,10 +15,12 @@
       "name": "example/mobile-api",
       "repository": "https://github.com/example/mobile-api",
       "isWatched": true,
-      "monitoringMode": "webhook"
+      "monitoringMode": "webhook",
+      "followMode": "all"
     }
   ],
   "preferences": { "success": false, "failure": true, "approval": true, "started": false },
+  "armedBuildIds": [],
   "watchLimit": 10,
   "repositories": {
     "items": [

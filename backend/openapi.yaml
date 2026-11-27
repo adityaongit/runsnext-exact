@@ -652,7 +652,7 @@
     },
     "/v1/projects/{id}/watch": {
       "put": {
-        "summary": "Set watched state; default maximum ten projects",
+        "summary": "Set watched state and/or per-project follow mode; default maximum ten projects",
         "responses": {
           "200": {
             "description": "Success",
@@ -684,11 +684,12 @@
                 "properties": {
                   "isWatched": {
                     "type": "boolean"
+                  },
+                  "followMode": {
+                    "type": "string",
+                    "enum": ["all", "mine"]
                   }
-                },
-                "required": [
-                  "isWatched"
-                ]
+                }
               }
             }
           }
@@ -769,6 +770,53 @@
             }
           }
         ]
+      }
+    },
+    "/v1/builds/{id}/auto-approve": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "post": {
+        "summary": "Arm server-side auto-approval for an active CircleCI workflow",
+        "responses": {
+          "200": {
+            "description": "Auto-approve armed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["buildId", "armed"],
+                  "properties": {
+                    "buildId": { "type": "string", "format": "uuid" },
+                    "armed": { "type": "boolean" }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Disarm server-side auto-approval for a workflow",
+        "responses": {
+          "204": { "description": "Auto-approve disarmed" },
+          "default": {
+            "description": "Error",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+          }
+        }
       }
     },
     "/v1/builds/{id}/actions": {
@@ -1509,13 +1557,17 @@
               "allOf": [
                 { "$ref": "#/components/schemas/Project" },
                 {
-                  "properties": { "monitoringMode": { "$ref": "#/components/schemas/MonitoringMode" } },
+                  "properties": {
+                    "monitoringMode": { "$ref": "#/components/schemas/MonitoringMode" },
+                    "followMode": { "type": "string", "enum": ["all", "mine"] }
+                  },
                   "required": ["monitoringMode"]
                 }
               ]
             }
           },
           "preferences": { "$ref": "#/components/schemas/Preferences" },
+          "armedBuildIds": { "type": "array", "items": { "type": "string", "format": "uuid" } },
           "watchLimit": { "type": "integer", "minimum": 1 },
           "repositories": {
             "$ref": "#/components/schemas/Repositories",
@@ -1682,6 +1734,14 @@
               }
             ]
           },
+          "commitMessage": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+          "workflowName": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+          "buildNumber": { "anyOf": [{ "type": "integer" }, { "type": "null" }] },
+          "pullRequestNumber": { "anyOf": [{ "type": "integer" }, { "type": "null" }] },
+          "pullRequestTitle": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+          "pullRequestUrl": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+          "previewUrl": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+          "autoApproveArmed": { "anyOf": [{ "type": "boolean" }, { "type": "null" }] },
           "author": {
             "anyOf": [
               {

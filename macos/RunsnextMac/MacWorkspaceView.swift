@@ -1,5 +1,5 @@
 import AuthenticationServices
-import BuildNotifierCore
+import RunsnextCore
 import RunsnextClient
 import SwiftUI
 
@@ -9,8 +9,10 @@ struct MacWorkspaceView: View {
 
     @State private var search = ""
     @State private var filter: BuildFilter = .all
-    @State private var deployProject: ProjectSummary?
-    @State private var refreshingProject: String?
+    @State private var deploySelection: MacDeploySelection?
+    @State private var projectID: String?
+    @State private var projectSearch = ""
+    @State private var showProjectHistory = false
     @State private var deploymentToConfirm: MacAction?
     @State private var actionToConfirm: MacAction?
 
@@ -49,14 +51,14 @@ struct MacWorkspaceView: View {
         } message: {
             Text(store.presentedError ?? "")
         }
-        .sheet(item: $deployProject, onDismiss: {
+        .sheet(item: $deploySelection, onDismiss: {
             actionToConfirm = deploymentToConfirm
             deploymentToConfirm = nil
-        }) { project in
-            MacDeploySheet(project: project) { request in
-                let connection = store.workspace?.connections.first { $0.id == project.connectionId }?.label
+        }) { selection in
+            MacDeploySheet(project: selection.project, initialBranch: selection.branch) { request in
+                let connection = store.workspace?.connections.first { $0.id == selection.project.connectionId }?.label
                 let environment = request.environment.isEmpty ? nil : "Environment: \(request.environment)"
-                let target = [project.name, project.repository, connection, request.branch, environment]
+                let target = [selection.project.name, selection.project.repository, connection, request.branch, environment]
                     .compactMap { $0 }.joined(separator: " · ")
                 deploymentToConfirm = MacAction(request, target: target)
             }
@@ -89,12 +91,16 @@ struct MacWorkspaceView: View {
         switch store.section ?? .projects {
         case .projects:
             if store.selectedBuildID != nil {
-                MacRunDetail(store: store, confirmAction: { actionToConfirm = $0 })
+                let repo = store.repoCards.first { $0.id == projectID || $0.projects.contains { $0.id == projectID } }
+                MacRunDetail(store: store, backTitle: repo.map { "Back to \($0.title)" } ?? "Back to Projects",
+                             confirmAction: { actionToConfirm = $0 })
             } else {
-                projects
-                    .navigationTitle("Projects")
-                    .searchable(text: $search, prompt: "Project or branch")
-                    .toolbar { refreshToolbar }
+                MacProjectsView(store: store, projectID: $projectID, search: $search, filter: $filter,
+                                projectSearch: $projectSearch, showProjectHistory: $showProjectHistory,
+                                deploy: { project, branch in
+                                    deploySelection = MacDeploySelection(project: project, branch: branch)
+                                },
+                                confirmAction: { actionToConfirm = $0 })
             }
         case .activity:
             MacActivityView(store: store)
@@ -117,105 +123,6 @@ struct MacWorkspaceView: View {
         }
     }
 
-    @ViewBuilder private var projects: some View {
-        let cards = store.cards.filter { $0.matches(search: search, filter: filter) }
-        VStack(spacing: 0) {
-            if let error = store.workspaceError {
-                MacLoadError(message: error) { store.refreshVisible() }
-            }
-            if store.workspace != nil {
-                HStack {
-                    Picker("Status", selection: $filter) {
-                        ForEach(BuildFilter.allCases) { Text($0.rawValue).tag($0) }
-                    }
-                    .fixedSize()
-                    Spacer()
-                    if let date = store.workspace?.repositories.updatedAt, date.timeIntervalSince1970 > 0 {
-                        Text("Updated \(date.formatted(date: .abbreviated, time: .shortened))")
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .font(.subheadline)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-                Divider()
-            }
-            if store.loadingWorkspace && store.workspace == nil {
-                ProgressView("Loading workspace").frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if cards.isEmpty {
-                ContentUnavailableView {
-                    Label(store.cards.isEmpty ? "No watched projects" : "No matching runs", systemImage: "square.grid.2x2")
-                } description: {
-                    Text(store.cards.isEmpty ? "Choose which CircleCI and Vercel projects to watch." : "Try a different project, branch, or status.")
-                } actions: {
-                    if store.cards.isEmpty {
-                        Button("Choose Projects") { store.section = .settings }
-                    } else {
-                        Button("Clear Filters") { search = ""; filter = .all }
-                    }
-                }
-            } else {
-                List {
-                    ForEach(cards) { card in
-                        Section {
-                            let branches = visibleBranches(card)
-                            if branches.isEmpty {
-                                Text("No runs yet").foregroundStyle(.secondary)
-                            }
-                            ForEach(branches) { branch in
-                                Button { store.openBuild(branch.latestBuild.id) } label: { MacRunRow(build: branch.latestBuild) }
-                                    .buttonStyle(.plain)
-                            }
-                        } header: {
-                            projectHeader(card.project)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private func visibleBranches(_ card: ProjectCardModel) -> [ProjectBranchModel] {
-        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        let projectMatches = query.isEmpty || [card.project.name, card.project.repository ?? "", card.project.provider.title]
-            .contains { $0.localizedCaseInsensitiveContains(query) }
-        return card.branches.filter { filter.includes($0.latestBuild) && (projectMatches || $0.name.localizedCaseInsensitiveContains(query)) }
-    }
-
-    private func projectHeader(_ project: ProjectSummary) -> some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(project.name).font(.headline)
-                let identity = [project.repository, store.workspace?.connections.first { $0.id == project.connectionId }?.label]
-                    .compactMap { $0 }.joined(separator: " · ")
-                if !identity.isEmpty { Text(identity).foregroundStyle(.secondary).font(.caption) }
-            }
-            Spacer()
-            if refreshingProject == project.id {
-                ProgressView().controlSize(.small).accessibilityLabel("Refreshing \(project.name)")
-            }
-            Menu {
-                Button("Refresh Project") {
-                    refreshingProject = project.id
-                    Task {
-                        await store.refreshProject(project)
-                        refreshingProject = nil
-                    }
-                }
-                .disabled(refreshingProject != nil)
-                if project.provider == .circleci {
-                    Button("Deploy Branch…") { deployProject = project }
-                        .disabled(store.pendingAction != nil || store.performingAction)
-                }
-            } label: {
-                Label("Project actions for \(project.name)", systemImage: "ellipsis.circle")
-                    .labelStyle(.iconOnly)
-            }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
-        }
-    }
-
     private func actionStatus(_ message: String) -> some View {
         HStack {
             Text(message).frame(maxWidth: .infinity, alignment: .leading)
@@ -231,6 +138,12 @@ struct MacWorkspaceView: View {
         .padding(12)
         .font(.callout)
     }
+}
+
+private struct MacDeploySelection: Identifiable {
+    let project: ProjectSummary
+    let branch: String
+    var id: String { "\(project.id)#\(branch)" }
 }
 
 private struct MacWelcomeView: View {
@@ -274,21 +187,29 @@ private struct MacWelcomeView: View {
 struct MacRunRow: View {
     let build: BuildSummary
     var showProject = false
+    var showTime = false
 
     var body: some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
                 if showProject {
-                    Text(build.projectName).font(.subheadline.weight(.medium))
+                    Text(build.projectName).font(.subheadline.weight(.semibold)).lineLimit(1)
                 }
                 Text(build.branch)
                     .font(showProject ? .caption : .body)
                     .foregroundStyle(showProject ? .secondary : .primary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
             }
             Spacer(minLength: 10)
+            if showTime {
+                Text((build.startedAt ?? build.updatedAt), format: .dateTime.month().day().hour().minute())
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             MacBuildStatus(status: build.status)
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
@@ -300,9 +221,23 @@ struct MacBuildStatus: View {
 
     var body: some View {
         let value = BuildStatus(from: status)
-        Label(value == .onHold ? "Needs approval" : value.displayName, systemImage: value.iconName)
-            .font(.caption)
-            .symbolRenderingMode(.monochrome)
+        Label {
+            Text(value.isPending ? "Needs approval" : value.displayName)
+                .foregroundStyle(.secondary)
+        } icon: {
+            Image(systemName: value.iconName)
+                .symbolRenderingMode(.monochrome)
+                .foregroundStyle(tint(for: value))
+        }
+        .font(.caption.weight(.medium))
+    }
+
+    private func tint(for value: BuildStatus) -> Color {
+        if value.isPending { return .orange }
+        if value.isFailure { return .red }
+        if value.isRunning { return .blue }
+        if value.isSuccess { return .green }
+        return .secondary
     }
 }
 

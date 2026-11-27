@@ -1,5 +1,6 @@
 import RunsnextClient
 import SwiftUI
+import UIKit
 
 struct BuildDetailView: View {
     @Environment(AppStore.self) private var store
@@ -13,6 +14,8 @@ struct BuildDetailView: View {
     @State private var pendingAction: WorkflowActionRequest?
     @State private var failedAction: WorkflowActionRequest?
     @State private var performing = false
+    @State private var updatingAutoApprove = false
+    @State private var copiedBranch = false
 
     var body: some View {
         Group {
@@ -28,6 +31,9 @@ struct BuildDetailView: View {
                         } header: { Text("Workflow jobs").foregroundStyle(Color.secondaryText) }
                     }
                     metadata(detail)
+                    if detail.summary.provider == .circleci && detail.summary.isActive && !store.configuration.isDemo {
+                        autoApproveSection(detail)
+                    }
                     if detail.summary.isActive { liveActivity(detail) }
                     actions(detail)
                 }
@@ -89,6 +95,12 @@ struct BuildDetailView: View {
                 }
                 .font(.subheadline)
                 .foregroundStyle(Color.secondaryText)
+                if let message = detail.summary.commitMessage, !message.isEmpty {
+                    Text(message)
+                        .font(.subheadline)
+                        .foregroundStyle(Color.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 StatusLabel(status: detail.summary.status)
             }
             .padding(.vertical, 4)
@@ -141,6 +153,12 @@ struct BuildDetailView: View {
     private func metadata(_ detail: BuildDetail) -> some View {
         Section {
             informationRow("Provider") { Text(detail.summary.provider.title) }
+            if let workflow = detail.summary.workflowName {
+                informationRow("Workflow") { Text(workflow).textSelection(.enabled) }
+            }
+            if let buildNumber = detail.summary.buildNumber {
+                informationRow("Pipeline") { Text("#\(buildNumber)").monospacedDigit() }
+            }
             if let environment = detail.summary.environment {
                 informationRow("Environment") { Text(environment).textSelection(.enabled) }
             }
@@ -157,10 +175,54 @@ struct BuildDetailView: View {
                     Text(start, format: .dateTime.month().day().hour().minute()).monospacedDigit()
                 }
             }
+            Button(copiedBranch ? "Branch copied" : "Copy branch name", systemImage: copiedBranch ? "checkmark" : "doc.on.doc") {
+                UIPasteboard.general.string = detail.summary.branch
+                copiedBranch = true
+                Task {
+                    try? await Task.sleep(for: .seconds(1.5))
+                    copiedBranch = false
+                }
+            }
+            if let prURL = detail.summary.safePullRequestURL {
+                let title = detail.summary.pullRequestNumber.map { "Open pull request #\($0)" } ?? "Open pull request"
+                Link(destination: prURL) { Label(title, systemImage: "arrow.triangle.pull") }
+            }
+            if let preview = detail.summary.safePreviewURL {
+                Link(destination: preview) { Label("Open branch preview", systemImage: "safari") }
+            }
             if let url = detail.summary.safeURL {
                 Link(destination: url) { Label("Open in \(detail.summary.provider.title)", systemImage: "arrow.up.right.square") }
             }
         } header: { Text("Run information").foregroundStyle(Color.secondaryText) }
+    }
+
+    private func autoApproveSection(_ detail: BuildDetail) -> some View {
+        let isArmed = detail.summary.autoApproveArmed == true || store.armedBuildIDs.contains(detail.summary.id)
+        return Section {
+            Toggle(isOn: Binding(
+                get: { isArmed },
+                set: { next in
+                    updatingAutoApprove = true
+                    Task {
+                        defer { updatingAutoApprove = false }
+                        do {
+                            try await store.setAutoApprove(buildID: detail.summary.id, armed: next)
+                            await load(force: true)
+                        } catch {
+                            localError = error.localizedDescription
+                        }
+                    }
+                }
+            )) {
+                Text("Approve pending gates automatically")
+            }
+            .disabled(stale || updatingAutoApprove)
+        } header: {
+            Text("Auto-approve").foregroundStyle(Color.secondaryText)
+        } footer: {
+            Text("Approves pending gates server-side while this workflow runs and disarms automatically once it completes.")
+                .foregroundStyle(Color.secondaryText)
+        }
     }
 
     @ViewBuilder
@@ -212,7 +274,10 @@ struct BuildDetailView: View {
                     Button(role: action == "cancel" ? .destructive : nil) {
                         pendingAction = WorkflowActionRequest(buildID: buildID, action: action == "retry" ? .retry : .cancel)
                     } label: {
-                        Label("\(action.capitalized) run", systemImage: action == "retry" ? "arrow.clockwise" : "stop.circle")
+                        let labelText = action == "cancel" && detail.summary.normalizedStatus.isPending
+                            ? "Reject & cancel run"
+                            : "\(action.capitalized) run"
+                        Label(labelText, systemImage: action == "retry" ? "arrow.clockwise" : "stop.circle")
                     }
                     .disabled(stale || performing)
                 }

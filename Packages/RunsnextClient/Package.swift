@@ -5,8 +5,8 @@ let package = Package(
     name: "RunsnextClient",
     platforms: [.macOS(.v14), .iOS("26.0")],
     products: [.library(name: "RunsnextClient", targets: ["RunsnextClient"])],
-    dependencies: [.package(path: "../BuildNotifierCore")],
+    dependencies: [.package(path: "../RunsnextCore")],
     targets: [
-        .target(name: "RunsnextClient", dependencies: ["BuildNotifierCore"])
+        .target(name: "RunsnextClient", dependencies: ["RunsnextCore"])
     ]
 )

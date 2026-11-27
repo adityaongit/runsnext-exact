@@ -1,5 +1,5 @@
 import AuthenticationServices
-import BuildNotifierCore
+import RunsnextCore
 import Foundation
 import Observation
 import RunsnextClient
@@ -27,9 +27,9 @@ struct MacAction: Identifiable {
     let body: [String: Any]
     let destructive: Bool
 
-    init(_ request: WorkflowActionRequest, target: String) {
+    init(_ request: WorkflowActionRequest, target: String, titleOverride: String? = nil) {
         id = request.id
-        title = request.title
+        title = titleOverride ?? request.title
         self.target = target
         path = "/v1/builds/\(APIClient.component(request.buildID))/actions"
         body = request.body
@@ -59,7 +59,11 @@ final class MacStore {
     private(set) var isSignedIn = false
     private(set) var isStarting = false
     private(set) var workspace: WorkspaceResponse?
+    private(set) var presentation = WorkspacePresentation(repoCards: [], deployHolds: [], attentionRuns: [], recentRuns: [])
     private(set) var cards: [ProjectCardModel] = []
+    private(set) var repoCards: [MergedRepoCardModel] = []
+    private(set) var deployHolds: [DeployHoldModel] = []
+    private(set) var armedBuildIDs: Set<String> = []
     private(set) var attention: [BuildSummary] = []
     private(set) var recent: [BuildSummary] = []
     private(set) var activity: [ActivityEvent] = []
@@ -86,6 +90,7 @@ final class MacStore {
     @ObservationIgnored private var pendingDetailRefreshID: String?
     @ObservationIgnored private var pendingActionID: String?
     @ObservationIgnored var accountDidLoad: (() -> Void)?
+    @ObservationIgnored var presentationDidChange: ((WorkspacePresentation) -> Void)?
 
     private let workspaceRead = AsyncReload<WorkspaceRead>()
     private let activityRead = AsyncReload<ActivityResponse>()
@@ -351,6 +356,48 @@ final class MacStore {
         await refreshAfterChange()
     }
 
+    func setFollowMode(_ project: ProjectSummary, followMode: ProjectFollowMode) async throws {
+        _ = try await api.setFollowMode(project.id, followMode: followMode)
+        await refreshAfterChange()
+    }
+
+    func setAutoApprove(buildID: String, armed: Bool) async {
+        guard isSignedIn else { return }
+        do {
+            if armed {
+                _ = try await api.armAutoApprove(buildID)
+                armedBuildIDs.insert(buildID)
+            } else {
+                try await api.disarmAutoApprove(buildID)
+                armedBuildIDs.remove(buildID)
+            }
+            if let workspace { applyWorkspace(workspace, overrideArmed: armedBuildIDs) }
+            requestWorkspaceUpdate(afterChange: true)
+            if selectedBuildID == buildID {
+                detailRead.invalidate()
+                await loadDetail()
+            }
+        } catch { report(error) }
+    }
+
+    func prepareApprovalAction(for build: BuildSummary, title: String = "Approve") async -> MacAction? {
+        guard isSignedIn else { return nil }
+        do {
+            let detail: BuildDetail = try await api.get("/v1/builds/\(APIClient.component(build.id))")
+            guard let gate = detail.jobs.first(where: { $0.status == "approval" && $0.approvalRequestId != nil }),
+                  let approvalID = gate.approvalRequestId else {
+                presentedError = "No pending approval gate was found for \(build.projectName) · \(build.branch)."
+                return nil
+            }
+            let request = WorkflowActionRequest(buildID: build.id, action: .approve(approvalID))
+            let target = [build.projectName, build.branch, gate.name].joined(separator: " · ")
+            return MacAction(request, target: target, titleOverride: title)
+        } catch {
+            report(error)
+            return nil
+        }
+    }
+
     func refreshProject(_ project: ProjectSummary) async {
         do {
             try await api.refreshProject(project.id)
@@ -439,9 +486,14 @@ final class MacStore {
         accountSession = nil
         isSignedIn = false
         workspace = nil
+        presentation = WorkspacePresentation(repoCards: [], deployHolds: [], attentionRuns: [], recentRuns: [])
         cards = []
+        repoCards = []
+        deployHolds = []
+        armedBuildIDs = []
         attention = []
         recent = []
+        presentationDidChange?(presentation)
         etag = nil
         activity = []
         activityCursor = nil
@@ -501,18 +553,18 @@ final class MacStore {
         workspace?.repositories.items.lazy.flatMap(\.builds).first { $0.id == id }
     }
 
-    private func applyWorkspace(_ workspace: WorkspaceResponse) {
+    private func applyWorkspace(_ workspace: WorkspaceResponse, overrideArmed: Set<String>? = nil) {
         self.workspace = workspace
-        cards = ProjectCardModel.watchedProjects(workspace.projects, builds: workspace.repositories.items.flatMap(\.builds))
-        let branches = cards.flatMap { $0.branches }
-        let builds = branches.map { $0.latestBuild }
-        let latest = builds.sorted { lhs, rhs in
-            lhs.updatedAt == rhs.updatedAt ? lhs.id < rhs.id : lhs.updatedAt > rhs.updatedAt
-        }
-        let approval = latest.filter { $0.normalizedStatus == .onHold }
-        let failed = latest.filter { $0.normalizedStatus.isFailure }
-        attention = Array((approval + failed).prefix(5))
-        let attentionIDs = Set(attention.map(\.id))
-        recent = Array(latest.filter { !attentionIDs.contains($0.id) }.prefix(4))
+        let builds = workspace.repositories.items.flatMap(\.builds)
+        let armed = overrideArmed ?? workspace.armedBuildIDSet
+        armedBuildIDs = armed
+        cards = ProjectCardModel.watchedProjects(workspace.projects, builds: builds)
+        let next = WorkspacePresentation.build(projects: workspace.projects, builds: builds, armedBuildIDs: armed)
+        presentation = next
+        repoCards = next.repoCards
+        deployHolds = next.deployHolds
+        attention = Array(next.attentionRuns.prefix(6))
+        recent = Array(next.recentRuns.prefix(6))
+        presentationDidChange?(next)
     }
 }

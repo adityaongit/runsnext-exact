@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="ios/BuildNotifier/Assets.xcassets/AppIcon.appiconset/AppIcon.png" width="112" height="112" alt="runsnext app icon">
+  <img src="ios/Runsnext/Assets.xcassets/AppIcon.appiconset/AppIcon.png" width="112" height="112" alt="runsnext app icon">
 
   <h1>runsnext</h1>
 
@@ -26,14 +26,14 @@
 
 <table>
   <tr>
-    <td align="center" width="33%"><a href="docs/images/dashboard.png"><img src="docs/images/dashboard.png" width="240" alt="Projects screen with watched project sections, latest branch runs, and status filters"></a><br><strong>Every project at a glance</strong></td>
+    <td align="center" width="33%"><a href="docs/images/dashboard.png"><img src="docs/images/dashboard.png" width="240" alt="Projects screen with runs needing attention and a compact watchlist"></a><br><strong>Every project at a glance</strong></td>
     <td align="center" width="33%"><a href="docs/images/project-detail.png"><img src="docs/images/project-detail.png" width="240" alt="Project details with branch statuses and recent runs"></a><br><strong>Follow every branch</strong></td>
     <td align="center" width="33%"><a href="docs/images/build-detail.png"><img src="docs/images/build-detail.png" width="240" alt="Build details with status, duration, and a workflow awaiting approval"></a><br><strong>Keep the workflow moving</strong></td>
   </tr>
   <tr>
     <td align="center" width="33%"><a href="docs/images/activity.png"><img src="docs/images/activity.png" width="240" alt="Activity events grouped by day, showing project, branch, and build status"></a><br><strong>Know what changed</strong></td>
     <td align="center" width="33%"><a href="docs/images/settings.png"><img src="docs/images/settings.png" width="240" alt="Settings with provider connections, notification status, and appearance choices"></a><br><strong>Make it yours</strong></td>
-    <td align="center" width="33%"><a href="docs/images/dark-dashboard.png"><img src="docs/images/dark-dashboard.png" width="240" alt="Projects screen with native grouped lists in dark mode"></a><br><strong>Ready for dark mode</strong></td>
+    <td align="center" width="33%"><a href="docs/images/dark-dashboard.png"><img src="docs/images/dark-dashboard.png" width="240" alt="Runs needing attention and the watchlist in dark mode"></a><br><strong>Ready for dark mode</strong></td>
   </tr>
 </table>
 
@@ -69,13 +69,13 @@ The [native polish review](docs/native-polish-review.md) records the readability
 
 | | What you can do |
 | --- | --- |
-| **Projects first** | See every watched project, including those awaiting their first sync. Search projects or branches, then filter for running builds, failures, or approvals. Each project shows up to three branch summaries, with approvals and active runs first. |
-| **A path from alert to action** | Inspect workflow jobs, commits, authors, and durations. Approve, retry, cancel, or trigger a CircleCI branch deployment with a confirmation before each action. |
-| **Clear alert setup** | See iOS notification permission and runsnext device registration separately. Choose alerts for failures, successes, and approvals, with optional build-start alerts. Notification taps open the relevant build. |
+| **Unified repository cards** | CircleCI workflows and Vercel deployments for the same repository appear together, with PR badges, commit subjects, branch preview links, and live environment badges (`devnet`, `sigma`). |
+| **Deploy holds & attention** | Quiet deploy-hold strips keep scheduled deploy gates separate from urgent approvals and failures, with inline **Deploy**, **Reject**, and **Superseded** indicators. |
+| **A path from alert to action** | Inspect workflow jobs, commits, authors, and durations. Approve, reject, retry, cancel, deploy a branch with an optional `env` parameter, or arm **server-side auto-approve** for active CircleCI workflows. |
+| **Per-project follow mode & alerts** | Choose **All builds** or **My builds only** per project, and configure push alerts for failures, successes, approvals, and build starts. Notification taps open the matching run. |
+| **Rich Mac menu bar & workspace** | Search repos and branches (`S`), act inline from the menu-bar popover, copy branch names, open PRs and Vercel previews, or open the full Mac workspace window with zero background polling when closed. |
 | **A glance from Home or Lock Screen** | Home Screen widgets show watched-project summaries. Start a Live Activity from a running build to follow its progress on the Lock Screen. |
 | **Context when offline** | Read saved summaries and build details with an explicit last-updated time. Refresh your connection before taking an action. |
-| **A guided first run** | Sign in with Apple, connect a provider, choose projects, then enable notifications or leave them for later. Setup resumes if you step away. |
-| **Native from the first tap** | Independent Projects, Activity, and Settings navigation, native glass controls, accessible status labels, and a choice of System, Light, or Dark appearance. |
 
 Set each watched project to **Webhooks** after a verified delivery, or choose **Manual refresh**. CircleCI supports optional signed signals for build starts and approval gates. Follow the [monitoring guide](docs/monitoring.md) for setup and rollout.
 
@@ -130,8 +130,8 @@ See the [architecture and ownership map](docs/architecture.md) for where to make
 | `ios/` | SwiftUI iPhone app, WidgetKit extension, ActivityKit integration, and client tests |
 | `macos/` | Native menu-bar app, workspace window, and visibility tests |
 | `backend/` | TypeScript/Hono API, Neon PostgreSQL migrations, webhooks, Vercel Queues, and APNs |
-| `Packages/RunsnextClient/` | Shared API client, account sessions, workspace cache, and client policies |
-| `Packages/BuildNotifierCore/` | Portable Swift provider models, statuses, and repository grouping |
+| `Packages/RunsnextClient/` | Shared API client, account sessions, workspace cache, merged repository cards, deploy holds, and client policies |
+| `Packages/RunsnextCore/` | Portable Swift provider models, statuses, deploy environments, and repository grouping |
 | `contracts/examples/` | JSON fixtures shared by backend and client tests |
 | `docs/ios-release.md` | Signing, service setup, and device-validation checklist |
 
@@ -147,7 +147,7 @@ Both apps read a conditional workspace over the `/v1` API. A signed event can up
 Use a Mac with Xcode 26+, XcodeGen, and Node.js 22.19+.
 
 ```sh
-swift test --package-path Packages/BuildNotifierCore
+swift test --package-path Packages/RunsnextCore
 swift test --package-path ios
 npm --prefix backend ci
 npm --prefix backend run check
@@ -169,14 +169,11 @@ Backend tests use embedded PostgreSQL and stub external service boundaries. Loca
 <summary><strong>Current boundaries</strong></summary>
 
 - Build history starts from observed runs. Use **Refresh project** to load recent runs from a provider.
-- Vercel deployments are read-only in the app. Build actions are available for CircleCI.
-- Automatic approvals and celebrations remain in the original Mac app.
+- Vercel deployments are read-only in the app (with direct links to branch previews and the Vercel dashboard). Build actions and auto-approve are available for CircleCI.
 - Activity history is retained for 30 days by default. Apple controls notification delivery and widget scheduling.
 
 </details>
 
-## Origin and license
+## License
 
-Built by [fntune](https://github.com/fntune). Shared Swift models, grouping behavior, and app artwork derive from [Build Notifier for macOS](https://github.com/anuj-delta/build-notifier-mac), commit `1310489`.
-
-Released under the [MIT License](LICENSE), with the original MIT notice retained.
+Built by [fntune](https://github.com/fntune). Released under the [MIT License](LICENSE).
