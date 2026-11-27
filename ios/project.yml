@@ -16,6 +16,8 @@ packages:
     path: ../Packages/RunsnextCore
   RunsnextClient:
     path: ../Packages/RunsnextClient
+  RunsnextDesign:
+    path: ../Packages/RunsnextDesign
 settings:
   base:
     SWIFT_VERSION: '5.9'
@@ -72,6 +74,7 @@ targets:
       - target: RunsnextWidgets
       - package: RunsnextCore
       - package: RunsnextClient
+      - package: RunsnextDesign
   RunsnextWidgets:
     type: app-extension
     platform: iOS
@@ -96,6 +99,7 @@ targets:
     dependencies:
       - package: RunsnextCore
       - package: RunsnextClient
+      - package: RunsnextDesign
     settings:
       base:
         TARGETED_DEVICE_FAMILY: '1'
@@ -135,7 +139,9 @@ targets:
     type: application
     platform: macOS
     deploymentTarget: '14.0'
-    sources: [../macos/RunsnextMac]
+    sources:
+      - ../macos/RunsnextMac
+      - path: Runsnext/App/DemoFixtures.swift
     info:
       path: ../macos/RunsnextMac/Info.plist
       properties:
@@ -171,6 +177,7 @@ targets:
     dependencies:
       - package: RunsnextCore
       - package: RunsnextClient
+      - package: RunsnextDesign
   RunsnextMacTests:
     type: bundle.unit-test
     platform: macOS
