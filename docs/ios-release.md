@@ -1,6 +1,6 @@
 # iPhone beta and release
 
-The iPhone app targets iOS 26 and later. It uses its own Build Notifier account and server-side connections; it does not read credentials or preferences from the Mac app. The first release is a free TestFlight beta with a default limit of ten watched projects per account. See [TestFlight updates](testflight.md) for internal tester setup and the local archive/upload helper; access is by internal invitation, not a public beta link.
+The iPhone app targets iOS 26 and later. The native iPhone and Mac apps share a runsnext account, watchlist, and server-side provider connections. The first release is a free TestFlight beta with a default limit of ten watched projects per account. See [TestFlight updates](testflight.md) for internal tester setup and the local archive/upload helper; access is by internal invitation, not a public beta link.
 
 ## Local development
 
@@ -9,12 +9,12 @@ The iPhone app targets iOS 26 and later. It uses its own Build Notifier account 
 3. Run the shared library tests, backend checks, and an unsigned iOS build. CI runs these without production credentials.
 
 ```sh
-swift test --package-path Packages/BuildNotifierCore
+swift test --package-path Packages/RunsnextCore
 swift test --package-path ios
 npm --prefix backend run check
 npm --prefix backend test
 ./scripts/generate-ios-project.sh
-xcodebuild build-for-testing -project ios/BuildNotifier.xcodeproj -scheme BuildNotifier -destination 'generic/platform=iOS Simulator' -derivedDataPath build/ios CODE_SIGNING_ALLOWED=NO
+xcodebuild build-for-testing -project ios/Runsnext.xcodeproj -scheme RunsnextiOS -destination 'generic/platform=iOS Simulator' -derivedDataPath build/ios CODE_SIGNING_ALLOWED=NO
 ```
 
 An unsigned build verifies compilation, not push delivery, Apple sign-in, widget installation, or App Store readiness. Run the Xcode test scheme on an installed iPhone simulator runtime for iOS unit tests. Real-device checks below require signing and configured services.

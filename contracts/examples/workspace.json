@@ -1,0 +1,36 @@
+{
+  "connections": [
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "provider": "circleci",
+      "label": "example",
+      "needsReconnect": false
+    }
+  ],
+  "projects": [
+    {
+      "id": "00000000-0000-4000-8000-000000000002",
+      "connectionId": "00000000-0000-4000-8000-000000000001",
+      "provider": "circleci",
+      "name": "example/mobile-api",
+      "repository": "https://github.com/example/mobile-api",
+      "isWatched": true,
+      "monitoringMode": "webhook",
+      "followMode": "all"
+    }
+  ],
+  "preferences": { "success": false, "failure": true, "approval": true, "started": false },
+  "armedBuildIds": [],
+  "watchLimit": 10,
+  "repositories": {
+    "items": [
+      {
+        "id": "e4700d931d3b68303c1b3022f8dfdbb9",
+        "name": "example/mobile-api",
+        "repository": "https://github.com/example/mobile-api",
+        "builds": []
+      }
+    ],
+    "updatedAt": "1970-01-01T00:00:00.000Z"
+  }
+}

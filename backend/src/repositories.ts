@@ -1,17 +1,47 @@
 import type { Query } from './storage.js';
 import { hash } from './crypto.js';
-import { activeStatuses, type Build, type Project } from './types.js';
+import type { Build } from './types.js';
 
-export async function repositories(db: Query, accountId: string) {
-    const projects = await db.query<Project>('SELECT p.* FROM projects p JOIN connections c ON c.id=p.connection_id WHERE c.account_id=$1 AND p.watched ORDER BY p.name', [accountId]);
+export interface RepositoryProjectRow {
+    id: string;
+    name: string;
+    repository: string | null;
+    last_polled_at: Date | string | null;
+    builds: Build[];
+}
+
+// Parameter $1 is the owning account.
+export const repositoryProjectRows = `
+    SELECT p.id,p.name,p.repository,p.last_polled_at,COALESCE(b.builds,'[]'::jsonb) AS builds
+    FROM connections c JOIN projects p ON p.connection_id=c.id
+    LEFT JOIN LATERAL (
+        SELECT jsonb_agg(data ORDER BY position) AS builds
+        FROM project_dashboard_builds(p.id) WITH ORDINALITY AS recent(data,fingerprint,position)
+    ) b ON true
+    WHERE c.account_id=$1 AND p.watched
+    ORDER BY p.name,p.id`;
+
+export function repositorySnapshot(projects: RepositoryProjectRow[], freshness: 'poll' | 'build') {
     const groups = new Map<string, { id: string; name: string; repository: string | null; builds: Build[] }>();
-    for (const project of projects.rows) {
+    let oldestPoll = Infinity, latestBuild = 0;
+    for (const project of projects) {
         const key = project.repository?.replace(/\.git$/, '').replace(/\/$/, '').toLowerCase() ?? project.id;
         const group = groups.get(key) ?? { id: hash(key).slice(0, 32), name: project.name, repository: project.repository, builds: [] };
-        const builds = await db.query<{ data: Build }>("SELECT data FROM builds WHERE project_id=$1 ORDER BY (status=ANY($2::text[])) DESC,(data->>'startedAt') DESC NULLS LAST,id DESC LIMIT 30", [project.id, activeStatuses]);
-        group.builds.push(...builds.rows.map(row => row.data));
+        group.builds.push(...project.builds);
         groups.set(key, group);
+        if (freshness === 'build') {
+            for (const build of project.builds) {
+                const updated = Date.parse(build.updatedAt);
+                if (Number.isFinite(updated)) latestBuild = Math.max(latestBuild, updated);
+            }
+        } else {
+            oldestPoll = Math.min(oldestPoll, project.last_polled_at ? new Date(project.last_polled_at).getTime() : 0);
+        }
     }
-    const lastPolled = projects.rows.filter(project => project.last_polled_at).map(project => new Date(project.last_polled_at!).getTime());
-    return { items: [...groups.values()], updatedAt: lastPolled.length === projects.rows.length && lastPolled.length ? new Date(Math.min(...lastPolled)).toISOString() : new Date(0).toISOString() };
+    const timestamp = freshness === 'poll' ? oldestPoll : latestBuild;
+    return { items: [...groups.values()], updatedAt: new Date(Number.isFinite(timestamp) ? timestamp : 0).toISOString() };
+}
+
+export async function repositories(db: Query, accountId: string) {
+    return repositorySnapshot((await db.query<RepositoryProjectRow>(repositoryProjectRows, [accountId])).rows, 'poll');
 }

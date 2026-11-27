@@ -8,7 +8,7 @@ Requirements: Xcode 26 or newer, an iOS 26+ Simulator runtime or physical iPhone
 
 ```sh
 ./scripts/generate-ios-project.sh
-open ios/BuildNotifier.xcodeproj
+open ios/Runsnext.xcodeproj
 ```
 
 Copy `ios/Config/Local.xcconfig.example` to `ios/Config/Local.xcconfig` and set:
@@ -21,7 +21,7 @@ Copy `ios/Config/Local.xcconfig.example` to `ios/Config/Local.xcconfig` and set:
 
 Enable Sign in with Apple, Push Notifications, App Groups, and Keychain Sharing for the app. Enable the same App Group and the widget-reader Keychain group for the extension. The app's account session uses its private Keychain access group. Only a revocable, summary-reading widget token uses the shared group. Match the backend Apple audience and APNs bundle ID to `BN_BUNDLE_ID`. Debug uses APNs development entitlement and sends `sandbox` to the API; Release uses production.
 
-Vercel token connections work by default. To enable the optional browser flow after configuring the backend integration, set `BNVercelOAuthEnabled: true` under `targets.BuildNotifier.info.properties` in `ios/project.yml` and regenerate the project. Leave it absent or false until the integration is ready.
+Vercel token connections work by default. To enable the optional browser flow after configuring the backend integration, set `BNVercelOAuthEnabled: true` under `targets.Runsnext.info.properties` in `ios/project.yml` and regenerate the project. Leave it absent or false until the integration is ready.
 
 Sign-in sends an Apple identity token with a SHA-256 nonce and authorization code. Vercel browser authorization uses the registered backend callback and returns to `buildnotifier://oauth/complete`. The backend must verify OAuth state. CircleCI uses a personal API token. No server origin is baked into production, and a missing origin presents setup instructions instead of a fake account flow.
 
@@ -32,12 +32,12 @@ Sign-in sends an Apple identity token with a SHA-256 nonce and authorization cod
 swift test --package-path ios
 
 # Compile the app, extension, and XCTest bundle without signing.
-xcodebuild -project ios/BuildNotifier.xcodeproj -scheme BuildNotifier \
+xcodebuild -project ios/Runsnext.xcodeproj -scheme RunsnextiOS \
   -destination 'generic/platform=iOS Simulator' \
   -derivedDataPath ios/DerivedData CODE_SIGNING_ALLOWED=NO build-for-testing
 
 # Run tests after installing a matching Simulator runtime.
-xcodebuild -project ios/BuildNotifier.xcodeproj -scheme BuildNotifier \
+xcodebuild -project ios/Runsnext.xcodeproj -scheme RunsnextiOS \
   -destination 'platform=iOS Simulator,name=iPhone 17' test
 ```
 
@@ -47,11 +47,11 @@ For a local UI preview, add `--demo` to the Debug scheme's launch arguments. Thi
 
 ## Behavior and verification
 
-- Projects groups watched projects into native sections with each branch’s latest run, project/branch search, and status filters. Project details include all observed branches, recent runs, and contextual pipeline actions. It refreshes on foreground entry and every minute while active.
+- Projects groups watched projects and their latest branch runs into native sections. A saved workspace loads immediately. Foreground entry, explicit refreshes, relevant pushes, and completed actions can refresh the workspace.
 - Build details expose jobs, safe HTTPS provider links, approval, retry, cancel, and optional CircleCI `env` deployment parameters. Confirmation always names the project, branch, and environment. Failed or uncertain provider results remain visible and retries preserve the same idempotency key.
 - Repository and build details use a protected local cache with explicit freshness. Saved details cannot be used for actions while offline. Signing out/deleting clears caches, widget credentials, snapshots, and Live Activities.
 - Push registration and notification taps route to authenticated build detail. Cold launch keeps the intended build until sign-in finishes.
-- Widgets support a repository or all watched projects, fetch through a narrowly scoped token on system timelines, and fall back to the last snapshot. Snapshots are bound to the current widget credential so late responses cannot display a previous account's data. The requested refresh is 15 minutes; iOS controls actual scheduling.
+- Widgets display the latest account-scoped snapshot saved by the app and its update time. Updated snapshots request a WidgetKit reload.
 - Live Activities start from an active build's detail, register rotating ActivityKit push tokens, update on backend APNs events, and end on completion. Foregrounding retries token registration after connectivity failures. A stale activity says it is waiting for an update.
 
 Before TestFlight, use a signed physical iPhone to verify Apple sign-in/revocation, both Vercel connection paths, CircleCI actions, denied permissions, token expiry, app-closed APNs delivery, notification cold launch, widget account isolation, Live Activity token rotation/completion, dark mode, large Dynamic Type, VoiceOver, and Reduce Motion. Xcode compilation and host tests do not verify those device/server integrations. Review the privacy manifest and App Store disclosures against the deployed service before release.

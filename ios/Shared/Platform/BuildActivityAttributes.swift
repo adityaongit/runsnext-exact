@@ -1,3 +1,4 @@
+import RunsnextClient
 import ActivityKit
 
 struct BuildActivityAttributes: ActivityAttributes {

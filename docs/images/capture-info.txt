@@ -9,3 +9,6 @@ Status bar: 9:41; full battery. Twelve-second settle after each launch.
 Xcode 27.2 (27B52)
 App source clean at capture; documentation changes were pending.
 Native PNGs captured by simctl io screenshot and visually inspected individually.
+
+The two Projects screenshots were refreshed at 2026-11-21T17:26:06Z on the same device and runtime.
+The capture used the compact watchlist changes in the working tree based on 9e8644297de07a93310942bb9ea466f1fb1041d2.

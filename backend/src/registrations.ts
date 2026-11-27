@@ -26,7 +26,8 @@ export class Registrations {
         await this.db.transaction(async tx => {
             await tx.query('DELETE FROM devices WHERE token=$1 AND environment=$2 AND account_id<>$3', [registration.token, registration.environment, accountId]);
             await tx.query(`INSERT INTO devices(id,account_id,token,environment) VALUES($1,$2,$3,$4)
-                ON CONFLICT(account_id,id) DO UPDATE SET token=EXCLUDED.token,environment=EXCLUDED.environment,updated_at=now()`,
+                ON CONFLICT(account_id,id) DO UPDATE SET token=EXCLUDED.token,environment=EXCLUDED.environment,updated_at=now()
+                WHERE (devices.token, devices.environment) IS DISTINCT FROM (EXCLUDED.token, EXCLUDED.environment)`,
                 [deviceId, accountId, registration.token, registration.environment]);
         });
     }

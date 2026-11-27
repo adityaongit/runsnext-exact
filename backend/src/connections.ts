@@ -4,13 +4,16 @@ import type { Database } from './storage.js';
 import { one } from './storage.js';
 import { decrypt, encrypt } from './crypto.js';
 import type { ProviderAccess, ProviderClient, ProviderProject } from './providers/contracts.js';
-import { ApiError, ProviderError, type Connection, type Project, type Provider, type StoredBuild } from './types.js';
+import { ApiError, ProviderError, type Connection, type FollowMode, type Project, type Provider, type StoredBuild } from './types.js';
 
 const uuid = z.string().uuid();
 const credentialContext = (accountId: string, connectionId: string) => `provider:${accountId}:${connectionId}`;
 export const sealProviderCredential = (token: string, accountId: string, connectionId: string) => encrypt(token, credentialContext(accountId, connectionId));
 const connectionJSON = (connection: Connection) => ({ id: connection.id, provider: connection.provider, label: connection.label, needsReconnect: connection.needs_reconnect });
-const projectJSON = (project: Project, provider: Provider) => ({ id: project.id, connectionId: project.connection_id, provider, name: project.name, repository: project.repository, isWatched: project.watched });
+const projectJSON = (project: Project, provider: Provider) => ({
+    id: project.id, connectionId: project.connection_id, provider, name: project.name, repository: project.repository,
+    isWatched: project.watched, followMode: project.follow_mode ?? 'all',
+});
 export const providerProject = (project: Project): ProviderProject => ({ id: project.id, remoteId: project.remote_id, name: project.name, metadata: project.metadata });
 export const watchLimit = () => Number(process.env.MAX_WATCHED_PROJECTS ?? 10);
 
@@ -72,28 +75,61 @@ export class Connections {
     async discoverProjects(accountId: string, connectionId: string) {
         const connection = await this.owned(accountId, connectionId);
         const remote = await this.request(connection, access => this.providers.projects(access));
-        for (const project of remote) {
-            await this.db.query(`INSERT INTO projects(id,connection_id,remote_id,name,repository,metadata) VALUES($1,$2,$3,$4,$5,$6)
-                ON CONFLICT(connection_id,remote_id) DO UPDATE SET name=EXCLUDED.name,repository=EXCLUDED.repository,metadata=EXCLUDED.metadata`,
-                [randomUUID(), connection.id, project.remoteId, project.name, project.repository ?? null, JSON.stringify(project.metadata)]);
-        }
-        const projects = await this.db.query<Project>('SELECT * FROM projects WHERE connection_id=$1 ORDER BY name', [connection.id]);
-        return { items: projects.rows.map(project => projectJSON(project, connection.provider)), watchLimit: watchLimit() };
+        // The provider may return the same project more than once across pages or scopes.
+        const unique = new Map(remote.map(project => [project.remoteId, project]));
+        const candidates = [...unique.values()].map(project => ({
+            id: randomUUID(), remote_id: project.remoteId, name: project.name,
+            repository: project.repository ?? null, metadata: project.metadata,
+        }));
+        return this.db.transaction(async tx => {
+            const current = await one<Connection>(tx, 'SELECT * FROM connections WHERE id=$1 AND account_id=$2 FOR SHARE', [connection.id, accountId]);
+            if (!current) throw new ApiError(404, 'not_found', 'Connection not found.');
+            if (current.credential !== connection.credential || current.provider !== connection.provider || current.scope_id !== connection.scope_id) {
+                throw new ApiError(409, 'connection_changed', 'The provider connection changed. Refresh projects again.');
+            }
+            for (let start = 0; start < candidates.length; start += 250) {
+                await tx.query(`INSERT INTO projects(id,connection_id,remote_id,name,repository,metadata)
+                    SELECT candidate.id,$1,candidate.remote_id,candidate.name,candidate.repository,candidate.metadata
+                    FROM jsonb_to_recordset($2::jsonb) AS candidate(id uuid,remote_id text,name text,repository text,metadata jsonb)
+                    ON CONFLICT(connection_id,remote_id) DO UPDATE
+                    SET name=EXCLUDED.name,repository=EXCLUDED.repository,metadata=EXCLUDED.metadata
+                    WHERE (projects.name,projects.repository,projects.metadata)
+                        IS DISTINCT FROM (EXCLUDED.name,EXCLUDED.repository,EXCLUDED.metadata)`,
+                    [connection.id, JSON.stringify(candidates.slice(start, start + 250))]);
+            }
+            const projects = await tx.query<Project>('SELECT * FROM projects WHERE connection_id=$1 ORDER BY name,id', [connection.id]);
+            return { items: projects.rows.map(project => projectJSON(project, connection.provider)), watchLimit: watchLimit() };
+        });
     }
 
-    async setWatched(accountId: string, projectId: string, watched: boolean) {
+    async setWatched(accountId: string, projectId: string, watched?: boolean, followMode?: FollowMode) {
         const { project, connection } = await this.ownedProject(accountId, projectId);
-        await this.db.transaction(async tx => {
-            await tx.query('SELECT id FROM accounts WHERE id=$1 FOR UPDATE', [accountId]);
-            const count = await one<{ count: string }>(tx, 'SELECT count(*)::text AS count FROM projects p JOIN connections c ON c.id=p.connection_id WHERE c.account_id=$1 AND p.watched AND p.id<>$2', [accountId, project.id]);
-            if (watched && Number(count?.count) >= watchLimit()) throw new ApiError(422, 'watch_limit', 'The watched project limit has been reached.');
-            await tx.query('UPDATE projects SET watched=$2,baseline_at=CASE WHEN watched=$2 THEN baseline_at ELSE NULL END,next_poll_at=now() WHERE id=$1', [project.id, watched]);
-            if (!watched) {
-                await tx.query('DELETE FROM live_activities WHERE build_id IN (SELECT id FROM builds WHERE project_id=$1)', [project.id]);
-                await tx.query('DELETE FROM outbox WHERE event_id IN (SELECT e.id FROM events e JOIN builds b ON b.id=e.build_id WHERE b.project_id=$1)', [project.id]);
+        const updated = await this.db.transaction(async tx => {
+            await tx.query('SELECT id FROM accounts WHERE id=$1 FOR NO KEY UPDATE', [accountId]);
+            const current = await one<Project>(tx, 'SELECT * FROM projects WHERE id=$1 AND connection_id=$2 FOR UPDATE', [project.id, connection.id]);
+            if (!current) throw new ApiError(404, 'not_found', 'Project not found.');
+            const nextWatched = watched ?? current.watched;
+            const nextFollowMode = followMode ?? current.follow_mode ?? 'all';
+            if (current.watched === nextWatched && (current.follow_mode ?? 'all') === nextFollowMode) return current;
+            if (nextWatched !== current.watched) {
+                const count = await one<{ count: string }>(tx, 'SELECT count(*)::text AS count FROM projects p JOIN connections c ON c.id=p.connection_id WHERE c.account_id=$1 AND p.watched AND p.id<>$2', [accountId, project.id]);
+                if (nextWatched && Number(count?.count) >= watchLimit()) throw new ApiError(422, 'watch_limit', 'The watched project limit has been reached.');
+                await tx.query(`UPDATE projects SET watched=$2,follow_mode=$4,
+                    baseline_at=CASE WHEN $2 AND monitoring_mode='webhook' THEN now() ELSE NULL END,
+                    monitoring_since=now(),next_poll_at=now(),lease_id=NULL,lease_until=NULL,
+                    monitoring_mode=CASE WHEN $2 AND $3 AND monitoring_mode='legacy' THEN 'manual' ELSE monitoring_mode END
+                    WHERE id=$1`, [project.id, nextWatched, process.env.RUNSNEXT_LEGACY_POLLING === '0', nextFollowMode]);
+                if (!nextWatched) {
+                    await tx.query('DELETE FROM auto_approvals WHERE project_id=$1', [project.id]);
+                    await tx.query('DELETE FROM live_activities WHERE build_id IN (SELECT id FROM builds WHERE project_id=$1)', [project.id]);
+                    await tx.query('DELETE FROM outbox WHERE event_id IN (SELECT e.id FROM events e JOIN builds b ON b.id=e.build_id WHERE b.project_id=$1)', [project.id]);
+                }
+            } else {
+                await tx.query('UPDATE projects SET follow_mode=$2 WHERE id=$1', [project.id, nextFollowMode]);
             }
+            return { ...current, watched: nextWatched, follow_mode: nextFollowMode };
         });
-        return projectJSON({ ...project, watched }, connection.provider);
+        return projectJSON(updated, connection.provider);
     }
 
     async detail(owned: OwnedBuild) {
@@ -106,7 +142,7 @@ export class Connections {
             return await operation({ provider: connection.provider, token, scopeId: connection.scope_id });
         } catch (error) {
             if (error instanceof ProviderError && error.requiresReconnect) {
-                await this.db.query('UPDATE connections SET needs_reconnect=true WHERE id=$1 AND credential=$2 AND account_id=$3', [connection.id, connection.credential, connection.account_id]);
+                await this.db.query('UPDATE connections SET needs_reconnect=true WHERE id=$1 AND credential=$2 AND account_id=$3 AND NOT needs_reconnect', [connection.id, connection.credential, connection.account_id]);
             }
             throw error;
         }

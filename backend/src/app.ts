@@ -10,6 +10,9 @@ import type { ProviderClient } from './providers/contracts.js';
 import { Connections } from './connections.js';
 import { Actions } from './actions.js';
 import { repositories } from './repositories.js';
+import { workspace } from './workspace.js';
+import { publishPushIds, Webhooks } from './webhooks.js';
+import type { Enqueue } from './jobs.js';
 import { activityPage } from './activity.js';
 import { Registrations } from './registrations.js';
 import { VercelAuthorization } from './vercel-authorization.js';
@@ -26,6 +29,7 @@ async function json<T>(c: Context, schema: z.ZodType<T>): Promise<T> {
 }
 export interface AppDependencies {
     db: Database; providers?: ProviderClient;
+    enqueue?: Enqueue;
     verifyIdentity?: typeof verifyApple; exchangeCode?: typeof exchangeAppleCode;
     revokeApple?: (token: string) => Promise<void>;
     oauthExchange?: (code: string) => Promise<{ access_token: string; team_id?: string }>;
@@ -36,6 +40,7 @@ export function createApp(deps: AppDependencies) {
     const connections = new Connections(db, providers);
     const actions = new Actions(db, connections, providers);
     const registrations = new Registrations(db, connections);
+    const webhooks = new Webhooks(db, providers, deps.enqueue);
     const vercelAuthorization = new VercelAuthorization(db, connections, deps.oauthExchange);
     const requireSession: MiddlewareHandler<Env> = async (c, next) => {
         const bearer = c.req.header('Authorization');
@@ -104,15 +109,58 @@ export function createApp(deps: AppDependencies) {
     });
     app.post('/v1/connections/vercel/oauth', requireSession, async c => c.json(await vercelAuthorization.begin(c.get('accountId'))));
     app.get('/v1/projects', requireSession, async c => c.json(await connections.discoverProjects(c.get('accountId'), c.req.query('connectionId') ?? '')));
+    app.post('/v1/connections/:id/projects/refresh', requireSession, async c =>
+        c.json(await connections.discoverProjects(c.get('accountId'), c.req.param('id'))));
+    app.get('/v1/workspace', requireSession, async c => {
+        const response = await workspace(db, c.get('accountId'), c.req.header('If-None-Match'));
+        c.header('ETag', response.etag);
+        return response.data ? c.json(response.data) : c.body(null, 304);
+    });
+    app.get('/v1/projects/:id/monitoring', requireSession, async c =>
+        c.json(await webhooks.get(c.get('accountId'), UUID.parse(c.req.param('id')))));
+    app.put('/v1/projects/:id/monitoring', requireSession, async c => {
+        const { mode } = await json(c, z.object({ mode: z.enum(['legacy', 'webhook', 'manual']) }).strict());
+        return c.json(await webhooks.setMode(c.get('accountId'), UUID.parse(c.req.param('id')), mode));
+    });
+    app.post('/v1/projects/:id/hooks', requireSession, async c => {
+        const { kind, secret } = await json(c, z.object({
+            kind: z.enum(['provider', 'circleci-signal']),
+            secret: z.string().trim().min(1).max(512).optional(),
+        }).strict());
+        return c.json(await webhooks.configure(c.get('accountId'), UUID.parse(c.req.param('id')), kind, secret));
+    });
+    app.post('/v1/webhooks/:id', async c => {
+        await webhooks.receive(UUID.parse(c.req.param('id')), c.req.raw);
+        return c.body(null, 202);
+    });
+    app.post('/v1/projects/:id/refresh', requireSession, async c => {
+        await webhooks.refresh(c.get('accountId'), UUID.parse(c.req.param('id')));
+        return c.body(null, 204);
+    });
     app.put('/v1/projects/:id/watch', requireSession, async c => {
-        const input = await json(c, z.object({ isWatched: z.boolean() }));
-        return c.json(await connections.setWatched(c.get('accountId'), c.req.param('id'), input.isWatched));
+        const input = await json(c, z.object({
+            isWatched: z.boolean().optional(),
+            followMode: z.enum(['all', 'mine']).optional(),
+        }).refine(value => value.isWatched !== undefined || value.followMode !== undefined));
+        return c.json(await connections.setWatched(c.get('accountId'), c.req.param('id'), input.isWatched, input.followMode));
     });
     app.get('/v1/repositories', requireSession, async c => c.json(await repositories(db, c.get('accountId'))));
     app.get('/v1/builds/:id', requireSession, async c => {
         const owned = await connections.ownedBuild(c.get('accountId'), c.req.param('id'));
-        const { remoteId: _remoteId, ...detail } = await connections.detail(owned);
-        return c.json({ ...detail, id: owned.build.id, updatedAt: new Date().toISOString() });
+        const [{ remoteId: _remoteId, ...detail }, autoApproveArmed] = await Promise.all([
+            connections.detail(owned),
+            actions.isAutoApproveArmed(c.get('accountId'), owned.build.id),
+        ]);
+        return c.json({ ...detail, id: owned.build.id, autoApproveArmed, updatedAt: new Date().toISOString() });
+    });
+    app.post('/v1/builds/:id/auto-approve', requireSession, async c => {
+        const result = await actions.armAutoApprove(c.get('accountId'), c.req.param('id'));
+        if (result.pushIds.length && deps.enqueue) await publishPushIds(result.pushIds, deps.enqueue);
+        return c.json({ buildId: result.buildId, armed: result.armed });
+    });
+    app.delete('/v1/builds/:id/auto-approve', requireSession, async c => {
+        await actions.disarmAutoApprove(c.get('accountId'), c.req.param('id'));
+        return c.body(null, 204);
     });
     app.post('/v1/builds/:id/actions', requireSession, async c => {
         const input = await json(c, z.object({ action: z.enum(['approve', 'retry', 'cancel']), approvalRequestId: z.string().uuid().optional() }));

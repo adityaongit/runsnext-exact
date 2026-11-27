@@ -26,6 +26,7 @@
           "status": "success",
           "updatedAt": "2026-10-16T08:02:01Z",
           "url": "https://example.vercel.app",
+          "previewUrl": "https://mobile-api-git-feature-checkout.vercel.app",
           "environment": "preview"
         }
       ]

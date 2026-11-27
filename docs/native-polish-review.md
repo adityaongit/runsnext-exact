@@ -78,7 +78,7 @@ Harness ownership:
 | `xcrun swiftc -frontend -parse -D DEBUG` on fixture/configuration sources | Passed; syntax evidence only |
 | Notification regression mutation: temporarily swap registered/failed delivery branches, then run `swift test --package-path ios --filter NotificationStateTests` | Mutation exited 1: seven tests, ten assertion failures across four cases, including false readiness after registration failure. Source restored byte-for-byte with matching SHA-256; restored run exited 0 with seven tests and zero failures. |
 | `swift test --package-path Packages/BuildNotifierCore`; `swift test --package-path ios` | Passed: 10 shared-core tests and 49 client tests. |
-| Xcode `build-for-testing`, then `test-without-building` for the BuildNotifier scheme | Passed: 49 iOS unit tests and three native UI tests, zero failures/skips, iPhone SE (3rd generation), iOS 27.2 (24B8117), 375-point width and maximum accessibility text size. |
+| Xcode `build-for-testing`, then `test-without-building` for the iPhone app | Passed: 49 iOS unit tests and three native UI tests, zero failures/skips, iPhone SE (3rd generation), iOS 27.2 (24B8117), 375-point width and maximum accessibility text size. |
 | `./scripts/release-testflight.sh --build-number 3 --archive-only` | Validated signed Release app/widget, matching version 0.1.0 (3), production backend/push configuration, and privacy manifests. |
 | Native captures | Six individually inspected gallery images in `docs/images/`: iPhone 17 Pro Simulator, iOS 27.2, standard Large text, Light/Dark. Debug stress captures in `docs/images/qa/`: 375-point iPhone SE, maximum accessibility text size, Worst/Empty/One and duplicate deployment confirmation. Provenance in `docs/images/capture-info.txt`. |
 | Rendered status labels after `.titleAndIcon` | Status words and compact row heights verified in all six gallery screens. Workflow status and full approval action remain visible/reachable in the native large-text flow. |
@@ -116,7 +116,7 @@ After generating and building the Debug test scheme, choose an installed simulat
 task_simulator_id='YOUR_SIMULATOR_ID'
 xcrun simctl ui "$task_simulator_id" content_size accessibility-extra-extra-extra-large
 xcodebuild test-without-building \
-  -project ios/BuildNotifier.xcodeproj -scheme BuildNotifier \
+  -project ios/Runsnext.xcodeproj -scheme RunsnextiOS \
   -destination "platform=iOS Simulator,id=$task_simulator_id" \
   -derivedDataPath build/polish-sim -parallel-testing-enabled NO \
   CODE_SIGNING_ALLOWED=NO

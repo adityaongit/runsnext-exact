@@ -68,7 +68,7 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-task_scratch="$(mktemp -d "${TMPDIR:-/tmp}/build-notifier-captures.XXXXXX")"
+task_scratch="$(mktemp -d "${TMPDIR:-/tmp}/runsnext-captures.XXXXXX")"
 xcrun simctl list runtimes --json > "$task_scratch/runtimes.json"
 xcrun simctl list devicetypes --json > "$task_scratch/device-types.json"
 
@@ -118,8 +118,8 @@ echo "Capturing $task_device_name on $task_runtime_name."
 cd "$task_repo_root"
 ./scripts/generate-ios-project.sh
 xcodebuild build \
-  -project ios/BuildNotifier.xcodeproj \
-  -scheme BuildNotifier \
+  -project ios/Runsnext.xcodeproj \
+  -scheme RunsnextiOS \
   -configuration Debug \
   -destination 'generic/platform=iOS Simulator' \
   -derivedDataPath build/screenshots \
@@ -129,7 +129,7 @@ xcodebuild build \
     fail 'The Simulator build failed; no screenshots were replaced.'
   }
 
-task_app="$task_repo_root/build/screenshots/Build/Products/Debug-iphonesimulator/BuildNotifier.app"
+task_app="$task_repo_root/build/screenshots/Build/Products/Debug-iphonesimulator/Runsnext.app"
 [[ -d "$task_app" ]] || fail "Built app not found at $task_app"
 task_bundle_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$task_app/Info.plist")"
 task_device="$(xcrun simctl create "runsnext Screenshots $$" "$task_device_type" "$task_runtime")"

@@ -1,42 +1,83 @@
 import type { Database } from './storage.js';
 import type { ProviderClient } from './providers/contracts.js';
-import { pollProject } from './monitor.js';
-import { readyPushes } from './notifications.js';
+import { legacyPollingEnabled, pollProject } from './monitor.js';
+import { deliverPush, readyPushes } from './notifications.js';
 import { expireInterruptedActions } from './actions.js';
-import { terminalStatuses } from './types.js';
+import { ProviderError, terminalStatuses, type PushSender } from './types.js';
+import { publishPushIds, Webhooks } from './webhooks.js';
 
-export type WorkKind = 'poll' | 'push';
-export type Enqueue = (kind: WorkKind, id: string, key: string) => Promise<void>;
-const workKey = (kind: WorkKind, id: string, minute: number) => `${kind}:${id}:${minute}`;
+export type WorkKind = 'poll' | 'push' | 'event';
+export type Enqueue = (kind: WorkKind, id: string, key: string, delaySeconds?: number) => Promise<void>;
+export class RetryWork extends Error {
+    constructor(public seconds: number) { super('Work should be retried after its backoff.'); }
+}
 
 export async function dispatchPushes(db: Database, enqueue: Enqueue) {
-    const minute = Math.floor(Date.now() / 60000);
     const pushes = await readyPushes(db);
-    for (const push of pushes) await enqueue('push', push.id, workKey('push', push.id, minute));
+    await publishPushIds(pushes.map(push => push.id), enqueue);
     return pushes.length;
 }
 
 export async function runPollJob(db: Database, providers: ProviderClient, projectId: string, enqueue: Enqueue) {
-    await pollProject(db, providers, projectId);
-    // Cron recovers committed outbox entries if publication is interrupted here.
-    await dispatchPushes(db, enqueue);
+    await publishPushIds(await pollProject(db, providers, projectId), enqueue);
+}
+
+export async function runEventJob(db: Database, providers: ProviderClient, eventId: string, enqueue: Enqueue) {
+    try {
+        await publishPushIds(await new Webhooks(db, providers).process(eventId), enqueue);
+    } catch (error) {
+        if (error instanceof ProviderError) {
+            await db.query(`UPDATE webhook_events SET next_attempt_at=now()+$2*interval '1 second'
+                WHERE id=$1 AND processed_at IS NULL AND next_attempt_at<=now()`, [eventId, error.retryAfter]);
+            throw new RetryWork(error.retryAfter);
+        }
+        throw error;
+    }
+}
+
+export async function runPushJob(db: Database, pushId: string, send: PushSender) {
+    const retry = await deliverPush(db, pushId, send);
+    if (retry !== undefined) throw new RetryWork(retry);
 }
 
 export async function dispatch(db: Database, enqueue: Enqueue) {
+    if (!legacyPollingEnabled()) return { projects: 0, notifications: 0 };
     const minute = Math.floor(Date.now() / 60000);
     const projects = await db.query<{ id: string }>(`SELECT p.id FROM projects p JOIN connections c ON c.id=p.connection_id
-        WHERE p.watched AND NOT c.needs_reconnect AND p.next_poll_at<=now() AND (p.lease_until IS NULL OR p.lease_until<now()) ORDER BY p.next_poll_at LIMIT 200`);
-    for (const project of projects.rows) await enqueue('poll', project.id, workKey('poll', project.id, minute));
+        WHERE p.watched AND p.monitoring_mode='legacy' AND NOT c.needs_reconnect AND p.next_poll_at<=now()
+        AND (p.lease_until IS NULL OR p.lease_until<now()) ORDER BY p.next_poll_at LIMIT 200`);
+    for (const project of projects.rows) await enqueue('poll', project.id, `poll:${project.id}:${minute}`);
+    return { projects: projects.rows.length, notifications: 0 };
+}
+
+export async function recover(db: Database, enqueue: Enqueue) {
+    const bucket = Math.floor(Date.now() / 3600000);
+    const events = await db.query<{ id: string }>(`SELECT e.id FROM webhook_events e JOIN webhook_hooks h ON h.id=e.hook_id AND h.generation=e.generation
+        WHERE e.processed_at IS NULL AND e.next_attempt_at<=now() AND e.created_at>now()-interval '24 hours'
+        ORDER BY e.next_attempt_at LIMIT 500`);
+    for (const event of events.rows) await enqueue('event', event.id, `recover:event:${event.id}:${bucket}`);
     const notifications = await dispatchPushes(db, enqueue);
     await expireInterruptedActions(db);
-    await db.query("DELETE FROM actions WHERE created_at<now()-interval '30 days'");
-    await db.query("DELETE FROM builds WHERE status=ANY($1::text[]) AND observed_at<now()-interval '30 days'", [terminalStatuses]);
-    await db.query("DELETE FROM events WHERE occurred_at<now()-interval '30 days'");
-    await db.query("DELETE FROM outbox WHERE created_at<now()-interval '30 days'");
-    await db.query('DELETE FROM live_activities WHERE expires_at<now()');
-    await db.query('DELETE FROM oauth_states WHERE expires_at<now()');
-    await db.query('DELETE FROM consumed_apple_tokens WHERE expires_at<now()');
-    await db.query('DELETE FROM sessions WHERE expires_at<now()');
-    await db.query('DELETE FROM widget_tokens WHERE expires_at<now()');
-    return { projects: projects.rows.length, notifications };
+    return { events: events.rows.length, notifications };
+}
+
+export async function retainRecentHistory(db: Database) {
+    // One bounded batch per table; another scheduled run handles any backlog.
+    const expiry = "now()-interval '30 days'";
+    const tables = [
+        ['outbox', 'created_at', `created_at<${expiry}`],
+        ['events', 'occurred_at', `occurred_at<${expiry}`],
+        ['actions', 'created_at', `created_at<${expiry}`],
+        ['builds', 'observed_at', `status=ANY($1::text[]) AND observed_at<${expiry}`],
+        ['webhook_events', 'created_at', `created_at<${expiry}`],
+        ['live_activities', 'expires_at', 'expires_at<now()'],
+        ['oauth_states', 'expires_at', 'expires_at<now()'],
+        ['consumed_apple_tokens', 'expires_at', 'expires_at<now()'],
+        ['sessions', 'expires_at', 'expires_at<now()'],
+        ['widget_tokens', 'expires_at', 'expires_at<now()'],
+    ];
+    for (const [table, order, where] of tables) {
+        await db.query(`DELETE FROM ${table} WHERE ctid IN (SELECT ctid FROM ${table} WHERE ${where} ORDER BY ${order} LIMIT 1000)`,
+            table === 'builds' ? [terminalStatuses] : []);
+    }
 }
