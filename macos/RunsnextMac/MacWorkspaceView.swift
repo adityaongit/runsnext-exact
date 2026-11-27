@@ -1,7 +1,25 @@
 import AuthenticationServices
 import RunsnextCore
 import RunsnextClient
+import RunsnextDesign
 import SwiftUI
+
+/// A confirmation in the workspace window. The words come from `ActionPromptCopy`, the same
+/// ones the menu and the iPhone show for the same action.
+struct WorkspacePrompt: Identifiable {
+    let copy: ActionPromptCopy
+    let action: MacAction
+    var id: String { action.id }
+
+    init(_ copy: ActionPromptCopy, action: MacAction) {
+        self.copy = copy
+        self.action = action
+    }
+
+    init(_ prompt: MenuPrompt) {
+        self.init(prompt.copy, action: prompt.action)
+    }
+}
 
 struct MacWorkspaceView: View {
     @Bindable var store: MacStore
@@ -13,8 +31,8 @@ struct MacWorkspaceView: View {
     @State private var projectID: String?
     @State private var projectSearch = ""
     @State private var showProjectHistory = false
-    @State private var deploymentToConfirm: MacAction?
-    @State private var actionToConfirm: MacAction?
+    @State private var deploymentToConfirm: WorkspacePrompt?
+    @State private var prompt: WorkspacePrompt?
 
     var body: some View {
         Group {
@@ -42,6 +60,17 @@ struct MacWorkspaceView: View {
                     }
                 }
                 .onChange(of: store.section) { _, section in store.show(section: section) }
+                .environment(\.isMenuOpen, store.isWorkspaceVisible)
+                #if DEBUG
+                .onAppear {
+                    if let id = MacStore.launchValue(after: "--workspace-project") { projectID = id }
+                    showProjectHistory = ProcessInfo.processInfo.arguments.contains("--workspace-history")
+                    if ProcessInfo.processInfo.arguments.contains("--workspace-deploy"),
+                       let card = store.repoCards.first(where: { $0.circleCIProject != nil }), let project = card.circleCIProject {
+                        deploySelection = MacDeploySelection(project: project, branch: card.branches.first?.branch ?? "")
+                    }
+                }
+                #endif
             } else {
                 MacWelcomeView(store: store)
             }
@@ -52,29 +81,25 @@ struct MacWorkspaceView: View {
             Text(store.presentedError ?? "")
         }
         .sheet(item: $deploySelection, onDismiss: {
-            actionToConfirm = deploymentToConfirm
+            prompt = deploymentToConfirm
             deploymentToConfirm = nil
         }) { selection in
-            MacDeploySheet(project: selection.project, initialBranch: selection.branch) { request in
-                let connection = store.workspace?.connections.first { $0.id == selection.project.connectionId }?.label
-                let environment = request.environment.isEmpty ? nil : "Environment: \(request.environment)"
-                let target = [selection.project.name, selection.project.repository, connection, request.branch, environment]
-                    .compactMap { $0 }.joined(separator: " · ")
-                deploymentToConfirm = MacAction(request, target: target)
+            let connection = store.workspace?.connections.first { $0.id == selection.project.connectionId }?.label
+            MacDeploySheet(project: selection.project, connection: connection, initialBranch: selection.branch) { request in
+                let copy = ActionPromptCopy.runPipeline(project: selection.project, connection: connection,
+                                                        branch: request.branch, environment: request.environment)
+                let target = [selection.project.name, request.branch].joined(separator: " · ")
+                deploymentToConfirm = WorkspacePrompt(copy, action: MacAction(request, target: target))
             }
         }
-        .confirmationDialog(actionTitle, isPresented: actionBinding, titleVisibility: .visible, presenting: actionToConfirm) { action in
-            Button(action.title, role: action.destructive ? .destructive : nil) {
-                Task { await store.submitAction(action) }
+        .confirmationDialog(prompt?.copy.title ?? "", isPresented: actionBinding, titleVisibility: .visible, presenting: prompt) { prompt in
+            Button(prompt.copy.confirmTitle, role: prompt.copy.isDestructive ? .destructive : nil) {
+                Task { await store.submitAction(prompt.action) }
             }
-            Button("Cancel", role: .cancel) { actionToConfirm = nil }
-        } message: { action in
-            Text(action.target)
+            Button("Cancel", role: .cancel) { self.prompt = nil }
+        } message: { prompt in
+            Text(prompt.copy.message)
         }
-    }
-
-    private var actionTitle: String {
-        "Confirm \(actionToConfirm?.title.lowercased() ?? "action")?"
     }
 
     private var errorBinding: Binding<Bool> {
@@ -82,8 +107,8 @@ struct MacWorkspaceView: View {
     }
 
     private var actionBinding: Binding<Bool> {
-        Binding(get: { actionToConfirm != nil }, set: { visible in
-            if !visible { actionToConfirm = nil }
+        Binding(get: { prompt != nil }, set: { visible in
+            if !visible { prompt = nil }
         })
     }
 
@@ -93,14 +118,14 @@ struct MacWorkspaceView: View {
             if store.selectedBuildID != nil {
                 let repo = store.repoCards.first { $0.id == projectID || $0.projects.contains { $0.id == projectID } }
                 MacRunDetail(store: store, backTitle: repo.map { "Back to \($0.title)" } ?? "Back to Projects",
-                             confirmAction: { actionToConfirm = $0 })
+                             confirmAction: { prompt = $0 })
             } else {
                 MacProjectsView(store: store, projectID: $projectID, search: $search, filter: $filter,
                                 projectSearch: $projectSearch, showProjectHistory: $showProjectHistory,
                                 deploy: { project, branch in
                                     deploySelection = MacDeploySelection(project: project, branch: branch)
                                 },
-                                confirmAction: { actionToConfirm = $0 })
+                                confirmAction: { prompt = $0 })
             }
         case .activity:
             MacActivityView(store: store)
@@ -184,60 +209,54 @@ private struct MacWelcomeView: View {
     }
 }
 
-struct MacRunRow: View {
-    let build: BuildSummary
-    var showProject = false
-    var showTime = false
+/// A run row in the workspace window that opens the run's details, with the menu's hover fill.
+struct WorkspaceRowButton<Label: View>: View {
+    let action: () -> Void
+    @ViewBuilder let label: Label
+    @State private var isHovered = false
 
     var body: some View {
-        HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 3) {
-                if showProject {
-                    Text(build.projectName).font(.subheadline.weight(.semibold)).lineLimit(1)
-                }
-                Text(build.branch)
-                    .font(showProject ? .caption : .body)
-                    .foregroundStyle(showProject ? .secondary : .primary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-            Spacer(minLength: 10)
-            if showTime {
-                Text((build.startedAt ?? build.updatedAt), format: .dateTime.month().day().hour().minute())
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            MacBuildStatus(status: build.status)
+        Button(action: action) {
+            label
+                .padding(.horizontal, 8)
+                .padding(.vertical, 9)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    RoundedRectangle(cornerRadius: AppChrome.radiusMedium, style: .continuous)
+                        .fill(isHovered ? AppChrome.rowHover : Color.clear)
+                )
+                .contentShape(Rectangle())
         }
-        .padding(.vertical, 6)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .pointingHandCursor()
+        .help("Show run details")
+        .accessibilityHint("Show run details")
     }
 }
 
-struct MacBuildStatus: View {
-    let status: String
+/// A section's name above its rows, as the menu's Pending approvals header.
+struct WorkspaceSectionHeader<Trailing: View>: View {
+    let title: String
+    @ViewBuilder var trailing: Trailing
 
     var body: some View {
-        let value = BuildStatus(from: status)
-        Label {
-            Text(value.isPending ? "Needs approval" : value.displayName)
-                .foregroundStyle(.secondary)
-        } icon: {
-            Image(systemName: value.iconName)
-                .symbolRenderingMode(.monochrome)
-                .foregroundStyle(tint(for: value))
+        HStack {
+            Text(title)
+                .font(RunType.sectionHeader)
+                .foregroundStyle(AppChrome.text)
+                .accessibilityAddTraits(.isHeader)
+            Spacer()
+            trailing
         }
-        .font(.caption.weight(.medium))
+        .padding(.horizontal, 8)
+        .padding(.top, 6)
     }
+}
 
-    private func tint(for value: BuildStatus) -> Color {
-        if value.isPending { return .orange }
-        if value.isFailure { return .red }
-        if value.isRunning { return .blue }
-        if value.isSuccess { return .green }
-        return .secondary
+extension WorkspaceSectionHeader where Trailing == EmptyView {
+    init(title: String) {
+        self.init(title: title) { EmptyView() }
     }
 }
 

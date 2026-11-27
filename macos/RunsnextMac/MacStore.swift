@@ -87,6 +87,8 @@ final class MacStore {
     @ObservationIgnored private var etag: String?
     @ObservationIgnored private var didRestore = false
     @ObservationIgnored private var windowVisible = false
+    /// Whether the workspace window can be seen, so its rows animate only then.
+    private(set) var isWorkspaceVisible = false
     @ObservationIgnored private var popoverVisible = false
     @ObservationIgnored private var restoreTask: Task<Void, Never>?
     @ObservationIgnored private var workspaceTask: Task<Void, Never>?
@@ -134,6 +136,7 @@ final class MacStore {
         let openedWindow = !self.windowVisible && windowVisible
         let openedPopover = !self.popoverVisible && popoverVisible
         self.windowVisible = windowVisible
+        if isWorkspaceVisible != windowVisible { isWorkspaceVisible = windowVisible }
         self.popoverVisible = popoverVisible
         guard windowVisible || popoverVisible else {
             cancelWorkspaceRead()
@@ -625,6 +628,14 @@ extension MacStore {
             return scenario
         }
         return .demo
+    }
+
+    /// The value after a launch argument such as `--workspace-build team:ledger`, for demo
+    /// screenshots of a given workspace screen.
+    static func launchValue(after argument: String) -> String? {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let index = arguments.firstIndex(of: argument), arguments.indices.contains(index + 1) else { return nil }
+        return arguments[index + 1]
     }
 
     func installDemoFixtures(_ scenario: DemoDataScenario) {
