@@ -82,8 +82,8 @@ PY
 [[ "$archive_path" == *.xcarchive ]] || fail 'The archive path must end in .xcarchive.'
 
 cd "$repo_dir"
-umask 077
 mkdir -p "$release_dir"
+chmod 700 "$release_dir"
 if [[ -z "$upload_archive" ]]; then
     [[ ! -e "$archive_path" ]] || fail "Archive already exists at $archive_path. Use --upload-archive to reuse it, or choose a different --archive-path."
     ./scripts/generate-ios-project.sh
@@ -95,6 +95,8 @@ if [[ -z "$upload_archive" ]]; then
         destination='generic/platform=iOS'
     fi
     printf 'Archiving %s Release build %s…\n' "$platform" "$build_number"
+    # macOS App Store installer packages require world-readable app files.
+    umask 022
     xcrun xcodebuild archive \
         -project "$repo_dir/ios/Runsnext.xcodeproj" \
         -scheme "$scheme" \
