@@ -76,6 +76,25 @@ final class ContractTests: XCTestCase {
         XCTAssertEqual(RunCopy.approvalSubtitle(build), "develop • devnet-manual-deploy")
     }
 
+    func testBothAppsSpellStatusesDaysAndPipelinesTheSameWay() throws {
+        XCTAssertEqual(RunCopy.statusTitle("success"), "Succeeded")
+        XCTAssertEqual(RunCopy.statusTitle("approval"), "Needs approval")
+        XCTAssertEqual(RunCopy.statusTitle("infrastructure_fail"), "Infrastructure failed")
+        XCTAssertEqual(RunCopy.statusTitle("not_run"), "Not run")
+        XCTAssertEqual(RunCopy.statusTitle("something-new"), "Unknown status")
+
+        let calendar = Calendar(identifier: .gregorian)
+        XCTAssertEqual(RunCopy.dayTitle(Date(), calendar: calendar), "Today")
+        XCTAssertEqual(RunCopy.dayTitle(Date().addingTimeInterval(-86_400), calendar: calendar), "Yesterday")
+
+        let project = ProjectSummary(id: "circleci:api", connectionId: "c", provider: .circleci, name: "API",
+                                     repository: "example/api", isWatched: true)
+        let copy = ActionPromptCopy.runPipeline(project: project, connection: "example", branch: "main", environment: "")
+        XCTAssertEqual(copy.title, "Run this pipeline?")
+        XCTAssertEqual(copy.confirmTitle, "Run pipeline")
+        XCTAssertEqual(copy.message, "Project: API\nRepository: example/api\nConnection: example\nBranch: main\nEnvironment: provider default")
+    }
+
     func testViewerLoginsComeFromCircleCIConnectionsAndHideTheViewersOwnName() throws {
         let workspace = try APIJSON.decoder().decode(WorkspaceResponse.self, from: fixture("workspace"))
         XCTAssertEqual(workspace.viewerLogins, ["example"])

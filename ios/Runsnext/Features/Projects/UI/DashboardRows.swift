@@ -7,13 +7,6 @@ import SwiftUI
 // (deploy holds, pending approvals, then each repository's newest branches), the same glyphs,
 // tags, colors and words, all drawn from RunsnextDesign and RunCopy.
 
-extension View {
-    /// Closer than the system's row padding; the rows carry no padding of their own.
-    func dashboardRowInsets() -> some View {
-        listRowInsets(EdgeInsets(top: 7, leading: 16, bottom: 7, trailing: 14))
-    }
-}
-
 /// A repository section's header. It opens the project, where every run and the pipeline
 /// controls live.
 struct RepositoryHeaderRow: View {
@@ -45,7 +38,6 @@ struct RepositoryHeaderRow: View {
 struct DashboardBranchRow: View {
     let row: MergedBranchRow
     let viewerLogins: Set<String>
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.scenePhase) private var scenePhase
 
     private var build: BuildSummary? { row.circleCIBuild }
@@ -55,78 +47,32 @@ struct DashboardBranchRow: View {
     }
     private var author: String? { row.author(excluding: viewerLogins) }
     private var span: String { RunSpan.label(for: row.primaryBuild, fallback: row.lastRunAt) }
-    private var isLarge: Bool { dynamicTypeSize.isAccessibilitySize }
     private var isVisible: Bool { scenePhase == .active }
 
-    private var lineLayout: AnyLayout {
-        isLarge
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
-            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 6))
-    }
-
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            StatusGlyph(status: status, animated: isVisible)
-
-            VStack(alignment: .leading, spacing: 3) {
-                lineLayout {
-                    Text(row.branch)
-                        .font(RunType.rowTitle)
-                        .foregroundStyle(Palette.text)
-                        .lineLimit(isLarge ? 4 : 1)
-                        .truncationMode(.middle)
-                        .shimmering(active: status.isInProgress, paused: !isVisible)
-                        .layoutPriority(1)
-                    HStack(spacing: 5) {
-                        if row.pullRequestURL != nil || row.pullRequestNumber != nil {
-                            PullRequestTag(number: row.pullRequestNumber)
-                        }
-                        if build != nil {
-                            ForEach(row.vercelDeployments.prefix(2)) { deployment in
-                                VercelMark(status: RowStatus(deployment.normalizedStatus), animated: isVisible)
-                            }
-                            if row.vercelDeployments.count > 2 {
-                                Text("+" + String(row.vercelDeployments.count - 2))
-                                    .font(RunType.tag)
-                                    .foregroundStyle(Palette.textMuted)
-                            }
-                        }
-                        if row.isAutoApproveArmed { AutoTag() }
-                    }
-                    .fixedSize()
-                    if !isLarge { Spacer(minLength: 4) }
-                    Text(span)
-                        .font(RunType.rowMeta)
-                        .monospacedDigit()
+        RunRow(status: status, title: row.branch, time: span,
+               detail: RunText.authorAndSubject(author: author, subject: row.commitSubject), animated: isVisible) {
+            if row.pullRequestURL != nil || row.pullRequestNumber != nil {
+                PullRequestTag(number: row.pullRequestNumber)
+            }
+            if build != nil {
+                ForEach(row.vercelDeployments.prefix(2)) { deployment in
+                    VercelMark(status: RowStatus(deployment.normalizedStatus), animated: isVisible)
+                }
+                if row.vercelDeployments.count > 2 {
+                    Text("+" + String(row.vercelDeployments.count - 2))
+                        .font(RunType.tag)
                         .foregroundStyle(Palette.textMuted)
-                        .lineLimit(1)
-                        .fixedSize()
                 }
-
-                lineLayout {
-                    meta
-                        .foregroundStyle(Palette.textSecondary)
-                        .lineLimit(isLarge ? 4 : 1)
-                    if !isLarge { Spacer(minLength: 4) }
-                    if !row.deployBadges.isEmpty {
-                        HStack(spacing: 7) {
-                            ForEach(row.deployBadges) { badge in
-                                EnvironmentBadge(badge.environment, isDeploying: badge.isDeploying, animated: isVisible)
-                            }
-                        }
-                        .fixedSize()
-                    }
-                }
+            }
+            if row.isAutoApproveArmed { AutoTag() }
+        } badges: {
+            ForEach(row.deployBadges) { badge in
+                EnvironmentBadge(badge.environment, isDeploying: badge.isDeploying, animated: isVisible)
             }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilitySummary)
-    }
-
-    private var meta: Text {
-        let subject = Text(row.commitSubject ?? RunCopy.noCommitMessage).font(RunType.rowMeta)
-        guard let author else { return subject }
-        return Text("\(Text(author).font(RunType.rowAuthor))\(Text(" · ").font(RunType.rowMeta).foregroundStyle(Palette.textMuted))\(subject)")
     }
 
     private var accessibilitySummary: String {
