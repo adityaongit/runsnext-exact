@@ -325,8 +325,15 @@ final class MacStore {
     }
 
     func loadDetail() async {
-        guard windowVisible, let id = selectedBuildID, let session = accountSession?.id,
-              !detailRead.isLoading else { return }
+        guard windowVisible, let id = selectedBuildID, !detailRead.isLoading else { return }
+        #if DEBUG
+        if let demoDataScenario {
+            selectedDetail = DemoData.detail(id, scenario: demoDataScenario)
+            detailError = selectedDetail == nil ? "This demo run has no details." : nil
+            return
+        }
+        #endif
+        guard let session = accountSession?.id else { return }
         detailError = nil
         do {
             let detail = try await detailRead.load { [api] in
