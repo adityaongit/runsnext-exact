@@ -5,4 +5,7 @@ BN_DEVELOPMENT_TEAM =
 BN_API_BASE_URL =
 BN_PRIVACY_URL =
 BN_SUPPORT_URL =
+// Sentry client key for crash reports (delta-exchange/runsnext). Client keys ship inside every
+// app binary; they can only send events, not read them.
+BN_SENTRY_DSN = https:/$()/REMOVED@o144804.ingest.us.sentry.io/4512506272284672
 #include? "Local.xcconfig"

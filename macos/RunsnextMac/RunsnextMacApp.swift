@@ -25,6 +25,7 @@ final class MacApplication: NSObject, NSApplicationDelegate, NSWindowDelegate, U
     private var popoverOpen = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        CrashReporting.start()
         UNUserNotificationCenter.current().delegate = self
         let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         statusItem.button?.image = NSImage(systemSymbolName: "bolt.horizontal.circle",
