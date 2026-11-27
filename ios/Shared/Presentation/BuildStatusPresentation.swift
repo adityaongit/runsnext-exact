@@ -1,5 +1,6 @@
 import RunsnextClient
 import RunsnextCore
+import RunsnextDesign
 import SwiftUI
 
 struct BuildStatusPresentation {
@@ -16,7 +17,7 @@ struct BuildStatusPresentation {
     }
 
     var symbol: String {
-        if style == .app { return normalized.iconName }
+        if style == .app { return RowStatus(normalized).symbol }
         switch status {
         case "success": return "checkmark.circle.fill"
         case "failed": return "xmark.circle.fill"
@@ -38,12 +39,6 @@ struct BuildStatusPresentation {
             default: return .secondary
             }
         }
-        switch normalized.color {
-        case "green": return .green
-        case "red": return .red
-        case "orange", "yellow": return .orange
-        case "blue": return .blue
-        default: return .secondary
-        }
+        return RowStatus(normalized).color
     }
 }
