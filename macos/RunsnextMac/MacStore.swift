@@ -450,6 +450,22 @@ final class MacStore {
         } catch { report(error) }
     }
 
+    /// Saves the production branch patterns. It throws so the settings field can show why inline.
+    func saveProductionBranches(_ patterns: [String]) async throws {
+        guard let workspace else { return }
+        var preferences = workspace.preferences
+        #if DEBUG
+        if demoDataScenario != nil {
+            preferences.productionBranches = patterns
+            applyWorkspace(workspace.replacing(preferences: preferences))
+            return
+        }
+        #endif
+        preferences = try await api.setProductionBranches(patterns)
+        if let current = self.workspace { applyWorkspace(current.replacing(preferences: preferences)) }
+        await refreshAfterChange()
+    }
+
     private func refreshAfterChange() async {
         requestWorkspaceUpdate(afterChange: true)
         await workspaceTask?.value
@@ -633,7 +649,8 @@ extension MacStore {
         let workspace = WorkspaceResponse(
             connections: dataset.connections,
             projects: dataset.projects,
-            preferences: NotificationPreferences(),
+            preferences: NotificationPreferences(productionBranches: self.workspace?.preferences.productionBranches
+                ?? ProductionBranches.defaults),
             watchLimit: 25,
             repositories: RepositoriesResponse(items: dataset.repositories, updatedAt: .now)
         )

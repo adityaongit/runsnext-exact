@@ -14,6 +14,7 @@ extension AppStore {
         activity = dataset.activity
         projects = dataset.projects
         connections = dataset.connections
+        if preferences.productionBranches == nil { preferences.productionBranches = ProductionBranches.defaults }
         nextActivityCursor = nil
         updatedAt = selected == .empty ? nil : .now
         isOffline = false
