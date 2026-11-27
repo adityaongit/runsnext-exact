@@ -95,7 +95,8 @@ describe('rate limits', () => {
         const limited = await send(api, '/v1/preferences', 'PUT', { token: first.accessToken, body: preferences });
         expect(limited.status).toBe(429);
         expect(limited.headers.get('Retry-After')).toBe('30');
-        expect((await limited.json()).error).toEqual({ code: 'rate_limited', message: 'Too many changes in a short time. Try again in 30 seconds.' });
+        const fixture = JSON.parse(await readFile(new URL('../../contracts/examples/rate-limited.json', import.meta.url), 'utf8'));
+        expect(await limited.json()).toEqual(fixture);
         expect((await send(api, '/v1/preferences', 'PUT', { token: second.accessToken, body: preferences })).status).toBe(200);
         expect((await send(api, '/v1/preferences', 'GET', { token: first.accessToken })).status).toBe(200);
         clock += 30000;
