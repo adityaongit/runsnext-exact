@@ -146,7 +146,7 @@ struct DashboardView: View {
                         }
                     }
                 }
-                .dashboardRowInsets()
+                .runRowInsets()
                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                     Button("Reject", role: .destructive) { promptRejectHold(hold, anchor: anchor) }
                 }
@@ -180,7 +180,7 @@ struct DashboardView: View {
                         }
                     }
                 }
-                .dashboardRowInsets()
+                .runRowInsets()
                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                     Button("Reject", role: .destructive) { promptReject(build, anchor: anchor) }
                 }
@@ -217,14 +217,14 @@ struct DashboardView: View {
                 Text("No runs yet")
                     .font(.footnote)
                     .foregroundStyle(Color.secondaryText)
-                    .dashboardRowInsets()
+                    .runRowInsets()
             }
             ForEach(shown) { row in
                 if let primary = row.primaryBuild {
                     NavigationLink(value: AppRoute.build(primary.id)) {
                         DashboardBranchRow(row: row, viewerLogins: store.viewerLogins)
                     }
-                    .dashboardRowInsets()
+                    .runRowInsets()
                     .armedRowBackground(row.isAutoApproveArmed)
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) { trailingActions(row) }
                     .swipeActions(edge: .leading) { leadingActions(row, card: card) }
@@ -239,7 +239,7 @@ struct DashboardView: View {
                         .font(.footnote)
                         .foregroundStyle(Color.accentColor)
                 }
-                .dashboardRowInsets()
+                .runRowInsets()
             }
         } header: {
             NavigationLink(value: AppRoute.project(card.primaryProject.id)) {

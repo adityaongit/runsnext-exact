@@ -35,11 +35,22 @@ extension AppStore {
         case "activity": selectedTab = 1
         case "settings", "connections", "notifications", "connect-circleci", "connect-vercel": selectedTab = 2
         case "onboarding": isSettingUp = true
-        case "project-detail": dashboardPath = [.project("circleci:api")]
-        case "build-detail": dashboardPath = [.build("circleci:demo-approval")]
+        case "project-detail": dashboardPath = [.project(demoProjectID)]
+        case "build-detail": dashboardPath = [.build(demoBuildID)]
         case "manage-projects": dashboardPath = [.manageProjects]
         default: break
         }
+    }
+
+    /// The screenshot routes' project and run, from whichever fixture is installed.
+    private var demoProjectID: String {
+        projects.first { $0.id == "circleci:api" }?.id ?? projects.first { $0.isWatched }?.id ?? ""
+    }
+
+    private var demoBuildID: String {
+        let builds = repositories.flatMap(\.builds)
+        return builds.first { $0.id == "circleci:demo-approval" }?.id
+            ?? builds.first { $0.normalizedStatus.isPending }?.id ?? builds.first?.id ?? ""
     }
 
     private func validDemoPath(_ path: [AppRoute]) -> [AppRoute] {

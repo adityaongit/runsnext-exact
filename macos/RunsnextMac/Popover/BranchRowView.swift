@@ -13,6 +13,8 @@ struct MenuRowActions {
     let cancel: (BuildSummary) -> Void
     let deploy: (ProjectSummary, String) -> Void
     let toggleAutoApprove: (BuildSummary, Bool) -> Void
+    /// The workspace window shows a run's details where the menu opens it in its provider.
+    var opensDetails = false
 }
 
 // MARK: - Repository section
@@ -22,6 +24,10 @@ struct RepoCardSection: View {
     let branches: [MergedBranchRow]
     let viewerLogins: Set<String>
     let actions: MenuRowActions
+    /// Opens the repository's page. When set, the header opens it instead of collapsing the
+    /// section, and a last row offers every branch when only some are shown.
+    var openProject: (() -> Void)?
+    var branchCount: Int?
 
     @State private var isExpanded = true
     @State private var isRepoLinkHovered = false
@@ -46,6 +52,9 @@ struct RepoCardSection: View {
                     ForEach(branches) { row in
                         BranchRowView(row: row, circleProject: card.circleCIProject, viewerLogins: viewerLogins, actions: actions)
                     }
+                    if let openProject, let branchCount, branchCount > branches.count {
+                        ShowAllBranchesRow(count: branchCount, action: openProject)
+                    }
                 }
                 .padding(.bottom, 4)
             }
@@ -54,7 +63,11 @@ struct RepoCardSection: View {
 
     private var header: some View {
         Button {
-            withAnimation(Motion.spring) { isExpanded.toggle() }
+            if let openProject {
+                openProject()
+            } else {
+                withAnimation(Motion.spring) { isExpanded.toggle() }
+            }
         } label: {
             HStack(alignment: .center, spacing: 6) {
                 Group {
@@ -81,7 +94,7 @@ struct RepoCardSection: View {
                         .allowsHitTesting(isHeaderHovered)
                 }
 
-                Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                Image(systemName: isExpanded && openProject == nil ? "chevron.down" : "chevron.right")
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(AppChrome.textMuted)
                     .frame(width: 12, height: 12)
@@ -93,8 +106,8 @@ struct RepoCardSection: View {
         .buttonStyle(.plain)
         .onHover { isHeaderHovered = $0 }
         .animation(Motion.hover, value: isHeaderHovered)
-        .accessibilityLabel("\(card.title), \(isExpanded ? "expanded" : "collapsed")")
-        .accessibilityHint(isExpanded ? "Hide branches" : "Show branches")
+        .accessibilityLabel(openProject == nil ? "\(card.title), \(isExpanded ? "expanded" : "collapsed")" : card.title)
+        .accessibilityHint(openProject == nil ? (isExpanded ? "Hide branches" : "Show branches") : "View project")
         .accessibilityActions {
             if let project = card.circleCIProject {
                 Button("Deploy a branch") { actions.deploy(project, "") }
@@ -164,6 +177,32 @@ struct RepoCardSection: View {
         .help("Deploy a branch")
         .accessibilityLabel("Deploy a branch of \(card.title)")
         .animation(Motion.hover, value: isDeployHovered)
+    }
+}
+
+/// The last row of a repository section that shows only its newest branches.
+private struct ShowAllBranchesRow: View {
+    let count: Int
+    let action: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            Text(RunCopy.showAllBranches(count))
+                .font(Typography.rowMeta)
+                .foregroundStyle(AppChrome.accent)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, 8 + RunMetrics.statusColumn + 8)
+                .padding(.vertical, 7)
+                .background(
+                    RoundedRectangle(cornerRadius: AppChrome.radiusMedium, style: .continuous)
+                        .fill(isHovered ? AppChrome.rowHover : Color.clear)
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .pointingHandCursor()
     }
 }
 
@@ -329,9 +368,11 @@ struct BranchRowView: View {
         return newestDeployment?.safePreviewURL ?? newestDeployment?.safeURL
     }
 
+    private var providerHelp: String { build != nil ? "Open in CircleCI" : "Open in Vercel" }
+
     private var openHelp: String {
-        if openTarget == nil { return "Show run details" }
-        return build != nil ? "Open in CircleCI" : "Open in Vercel"
+        if actions.opensDetails || openTarget == nil { return "Show run details" }
+        return providerHelp
     }
 
     private var accessibilitySummary: String {
@@ -348,7 +389,9 @@ struct BranchRowView: View {
     }
 
     private func open() {
-        if let url = openTarget {
+        if actions.opensDetails, let id = row.primaryBuild?.id {
+            actions.showDetails(id)
+        } else if let url = openTarget {
             actions.openURL(url)
         } else if let id = row.primaryBuild?.id {
             actions.showDetails(id)
@@ -419,7 +462,7 @@ struct BranchRowView: View {
 
     @ViewBuilder private var contextMenuItems: some View {
         if let url = openTarget {
-            Button(openHelp) { actions.openURL(url) }
+            Button(providerHelp) { actions.openURL(url) }
         }
         if let id = row.primaryBuild?.id {
             Button("Show Run Details") { actions.showDetails(id) }

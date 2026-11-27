@@ -63,7 +63,24 @@ final class MacApplication: NSObject, NSApplicationDelegate, NSWindowDelegate, U
         store.restoreSession()
         updateStatusItem(for: store.presentation)
         #if DEBUG
+        if MacStore.demoScenario != nil, let appearance = MacStore.launchValue(after: "--appearance") {
+            NSApp.appearance = NSAppearance(named: appearance == "light" ? .aqua : .darkAqua)
+        }
         if MacStore.demoScenario != nil, ProcessInfo.processInfo.arguments.contains("--open-settings") { showSettings() }
+        // `--open-workspace` with `--workspace-section activity`, `--workspace-project <id>` or
+        // `--workspace-build <id>` opens a given workspace screen for demo screenshots.
+        if MacStore.demoScenario != nil, ProcessInfo.processInfo.arguments.contains("--open-workspace") {
+            if MacStore.launchValue(after: "--workspace-section") == "activity" { store.section = .activity }
+            openWorkspace(buildID: MacStore.launchValue(after: "--workspace-build"))
+            // `--snapshot-workspace <path>` draws the window into a PNG and quits, so a screenshot
+            // does not depend on where the window server shows the window.
+            if let path = MacStore.launchValue(after: "--snapshot-workspace") {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+                    self?.snapshotWorkspace(to: path)
+                    NSApp.terminate(nil)
+                }
+            }
+        }
         if MacStore.demoScenario != nil, ProcessInfo.processInfo.arguments.contains("--open-menu") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.menu?.open() }
         }
@@ -132,6 +149,20 @@ final class MacApplication: NSObject, NSApplicationDelegate, NSWindowDelegate, U
 
     @objc private func showWorkspace() { openWorkspace() }
 
+    #if DEBUG
+    private func snapshotWorkspace(to path: String) {
+        guard let window = workspaceWindow else { return }
+        let windows = [window] + (window.attachedSheet.map { [$0] } ?? [])
+        for (index, window) in windows.enumerated() {
+            guard let view = window.contentView?.superview ?? window.contentView,
+                  let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
+            view.cacheDisplay(in: view.bounds, to: rep)
+            let target = index == 0 ? path : path.replacingOccurrences(of: ".png", with: "-sheet.png")
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: target))
+        }
+    }
+    #endif
+
     @objc private func showSettings() {
         store.section = .settings
         openWorkspace()
@@ -171,9 +202,13 @@ final class MacApplication: NSObject, NSApplicationDelegate, NSWindowDelegate, U
     }
 
     private func syncVisibility() {
-        let windowVisible = workspaceWindow.map {
+        var windowVisible = workspaceWindow.map {
             $0.isVisible && !$0.isMiniaturized && $0.occlusionState.contains(.visible)
         } ?? false
+        #if DEBUG
+        // A snapshot draws the window whether or not the window server shows it.
+        if workspaceWindow != nil, MacStore.launchValue(after: "--snapshot-workspace") != nil { windowVisible = true }
+        #endif
         store.updateVisibility(windowVisible: windowVisible, popoverVisible: popoverOpen)
     }
 

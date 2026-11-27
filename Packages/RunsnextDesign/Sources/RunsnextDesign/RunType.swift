@@ -10,6 +10,8 @@ public enum RunType {
     public static let rowTitle = Font.system(size: 13, weight: .semibold)
     public static let rowAuthor = Font.system(size: 12, weight: .medium)
     public static let rowMeta = Font.system(size: 12)
+    /// Plain row text that is not a run's title, such as a job's name.
+    public static let rowBody = Font.system(size: 13)
     public static let tag = Font.system(size: 11, weight: .medium)
     public static let tagStrong = Font.system(size: 11, weight: .semibold)
     public static let glyph = Font.system(size: 12, weight: .semibold)
@@ -21,6 +23,8 @@ public enum RunType {
     public static let rowTitle = Font.subheadline.weight(.semibold)
     public static let rowAuthor = Font.footnote.weight(.medium)
     public static let rowMeta = Font.footnote
+    /// Plain row text that is not a run's title, such as a job's name.
+    public static let rowBody = Font.subheadline
     public static let tag = Font.caption2.weight(.medium)
     public static let tagStrong = Font.caption2.weight(.semibold)
     public static let glyph = Font.footnote.weight(.semibold)
@@ -35,4 +39,26 @@ public enum RunMetrics {
     #else
     public static let statusColumn: CGFloat = 16
     #endif
+
+    #if os(iOS)
+    /// Closer than the system's list row padding. Run rows carry no padding of their own.
+    public static let listRowInsets = EdgeInsets(top: 7, leading: 16, bottom: 7, trailing: 14)
+    #endif
 }
+
+#if os(iOS)
+public extension View {
+    /// The dashboard's row density, for any list row that shows runs or run details.
+    func runRowInsets() -> some View {
+        listRowInsets(RunMetrics.listRowInsets)
+    }
+
+    /// A one-line button, link or toggle row at the dashboard's density: exactly as tall as the
+    /// 44-point tap target, and taller only when its text needs the room.
+    func runActionRow() -> some View {
+        frame(minHeight: 44)
+            .listRowInsets(EdgeInsets(top: 0, leading: RunMetrics.listRowInsets.leading,
+                                      bottom: 0, trailing: RunMetrics.listRowInsets.trailing))
+    }
+}
+#endif

@@ -1,4 +1,5 @@
 import Foundation
+import RunsnextCore
 
 /// Words both apps use for runs, holds and approvals, so the Mac menu and the iPhone say the
 /// same thing about the same run.
@@ -9,6 +10,54 @@ public enum RunCopy {
     public static let noCommitMessage = "No commit message"
     /// Shown for a 429 that arrives without the API's own message, such as one from the hosting edge.
     public static let rateLimited = "Too many requests right now. Wait a moment, then try again."
+
+    public static let branches = "Branches"
+    public static let recentRuns = "Recent runs"
+    public static let noRunsYet = "No runs yet"
+    public static let workflowJobs = "Workflow jobs"
+    public static let runInformation = "Run information"
+    public static let retryRun = "Retry run"
+    public static let cancelWorkflow = "Cancel workflow"
+    public static let rejectAndCancel = "Reject and cancel workflow"
+
+    /// The link to a run's pull request; the number is written without digit grouping.
+    public static func openPullRequest(_ number: Int?) -> String {
+        number.map { "Open pull request #" + String($0) } ?? "Open pull request"
+    }
+
+    public static func showAllBranches(_ count: Int) -> String {
+        "Show all \(count.formatted()) branches"
+    }
+
+    /// The word for a run's status, the same on every screen that spells it out.
+    public static func statusTitle(_ status: BuildStatus) -> String {
+        switch status {
+        case .success: return "Succeeded"
+        case .fixed: return "Fixed"
+        case .failed: return "Failed"
+        case .timedout: return "Timed out"
+        case .infrastructureFail: return "Infrastructure failed"
+        case .canceled: return "Canceled"
+        case .running: return "Running"
+        case .notRunning: return "Pending"
+        case .queued: return "Queued"
+        case .scheduled: return "Scheduled"
+        case .retried: return "Retried"
+        case .noTests: return "No tests"
+        case .notRun: return "Not run"
+        case .onHold: return "Needs approval"
+        case .unknown: return "Unknown status"
+        }
+    }
+
+    public static func statusTitle(_ status: String) -> String { statusTitle(BuildStatus(from: status)) }
+
+    /// "Today", "Yesterday", or the weekday and date, for a day's heading in Activity.
+    public static func dayTitle(_ day: Date, calendar: Calendar = .current) -> String {
+        if calendar.isDateInToday(day) { return "Today" }
+        if calendar.isDateInYesterday(day) { return "Yesterday" }
+        return day.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
+    }
 
     public static func supersededHelp(branch: String) -> String {
         "A newer \(branch) build exists. Deploying this hold ships older code."
@@ -92,4 +141,31 @@ public struct ActionPromptCopy: Equatable, Sendable {
               message: "This cancels the whole workflow for \(build.branch), including its other running jobs.",
               confirmTitle: "Cancel Workflow", isDestructive: true)
     }
+
+    /// Names the project, repository, connection, branch and environment before a pipeline starts.
+    public static func runPipeline(project: ProjectSummary, connection: String?, branch: String, environment: String) -> Self {
+        var lines = ["Project: \(project.name)"]
+        if let repository = project.repository, !repository.isEmpty { lines.append("Repository: \(repository)") }
+        if let connection, !connection.isEmpty { lines.append("Connection: \(connection)") }
+        lines.append("Branch: \(branch)")
+        lines.append("Environment: \(environment.isEmpty ? "provider default" : environment)")
+        return .init(title: PipelineCopy.confirmTitle, message: lines.joined(separator: "\n"),
+                     confirmTitle: PipelineCopy.title, isDestructive: false)
+    }
+}
+
+/// Words for starting a pipeline on a branch, the same in the iPhone sheet and the Mac sheet.
+public enum PipelineCopy {
+    public static let title = "Run pipeline"
+    public static let review = "Review pipeline"
+    public static let retryRequest = "Retry pipeline request"
+    public static let requesting = "Requesting pipeline…"
+    public static let confirmTitle = "Run this pipeline?"
+    public static let projectField = "Project"
+    public static let branchField = "Branch name"
+    public static let environmentField = "Environment (optional)"
+    public static let pipelineHelp = "Run a pipeline using this branch’s CircleCI configuration and your connected account."
+    public static let environmentHelp = "Only set this if the pipeline accepts an env parameter. Leave it blank to use the provider default."
+    public static let reviewHelp = "You’ll review the project and branch before confirming."
+    public static let retryHelp = "Retrying reuses the original request ID to prevent a duplicate pipeline."
 }
