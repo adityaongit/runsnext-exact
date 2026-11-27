@@ -52,5 +52,13 @@ public extension View {
     func runRowInsets() -> some View {
         listRowInsets(RunMetrics.listRowInsets)
     }
+
+    /// A one-line button, link or toggle row at the dashboard's density: exactly as tall as the
+    /// 44-point tap target, and taller only when its text needs the room.
+    func runActionRow() -> some View {
+        frame(minHeight: 44)
+            .listRowInsets(EdgeInsets(top: 0, leading: RunMetrics.listRowInsets.leading,
+                                      bottom: 0, trailing: RunMetrics.listRowInsets.trailing))
+    }
 }
 #endif

@@ -303,3 +303,66 @@ public struct RunInfoRow<Content: View>: View {
         .accessibilityElement(children: .combine)
     }
 }
+
+/// One entry in Activity: the project, the branch under it, and the time of day. The glyph stays
+/// still, since the entry records a past state rather than a run still in progress.
+public struct ActivityEventRow: View {
+    let event: ActivityEvent
+
+    public init(event: ActivityEvent) { self.event = event }
+
+    private var time: String { event.occurredAt.formatted(.dateTime.hour().minute()) }
+
+    public var body: some View {
+        RunRow(status: RowStatus(status: event.status), title: event.projectName, time: time,
+               detail: Text(event.branch).font(RunType.rowMeta), animated: false)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(event.projectName), \(event.branch), \(RunCopy.statusTitle(event.status)), \(time)")
+    }
+}
+
+/// The top of a project's page: its name and providers, the repository, and the newest status.
+public struct RepositorySummary: View {
+    let title: String
+    let providers: String
+    let repository: String?
+    let status: BuildStatus?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    public init(title: String, providers: String, repository: String?, status: BuildStatus?) {
+        self.title = title
+        self.providers = providers
+        self.repository = repository
+        self.status = status
+    }
+
+    public var body: some View {
+        let isLarge = dynamicTypeSize.isAccessibilitySize
+        let layout = isLarge
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 3))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 6))
+        VStack(alignment: .leading, spacing: 3) {
+            layout {
+                Text(title)
+                    .font(RunType.repositoryTitle)
+                    .foregroundStyle(Palette.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                Text(providers)
+                    .font(RunType.sectionSubtitle)
+                    .foregroundStyle(Palette.textMuted)
+                    .fixedSize(horizontal: !isLarge, vertical: true)
+                if !isLarge { Spacer(minLength: 6) }
+                if let status { RunStatusLabel(status: status, animated: false).fixedSize() }
+            }
+            if let repository, !repository.isEmpty {
+                Text(repository)
+                    .font(RunType.rowMeta)
+                    .foregroundStyle(Palette.textMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}

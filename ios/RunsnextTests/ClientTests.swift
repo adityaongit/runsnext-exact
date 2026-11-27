@@ -95,6 +95,20 @@ final class ContractTests: XCTestCase {
         XCTAssertEqual(copy.message, "Project: API\nRepository: example/api\nConnection: example\nBranch: main\nEnvironment: provider default")
     }
 
+    func testActivityGroupsByDayNewestFirst() {
+        let calendar = Calendar(identifier: .gregorian)
+        let noon = calendar.date(from: DateComponents(year: 2026, month: 11, day: 27, hour: 12))!
+        func event(_ id: String, _ date: Date) -> ActivityEvent {
+            ActivityEvent(id: id, buildId: id, projectName: "API", branch: "main", status: "success", occurredAt: date)
+        }
+        let days = ActivityDay.group([
+            event("a", noon.addingTimeInterval(-86_400)),
+            event("b", noon),
+            event("c", noon.addingTimeInterval(3_600))
+        ], calendar: calendar)
+        XCTAssertEqual(days.map { $0.events.map(\.id) }, [["c", "b"], ["a"]])
+    }
+
     func testViewerLoginsComeFromCircleCIConnectionsAndHideTheViewersOwnName() throws {
         let workspace = try APIJSON.decoder().decode(WorkspaceResponse.self, from: fixture("workspace"))
         XCTAssertEqual(workspace.viewerLogins, ["example"])

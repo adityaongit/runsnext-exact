@@ -13,6 +13,9 @@ public enum RunCopy {
     public static let noRunsYet = "No runs yet"
     public static let workflowJobs = "Workflow jobs"
     public static let runInformation = "Run information"
+    public static let retryRun = "Retry run"
+    public static let cancelWorkflow = "Cancel workflow"
+    public static let rejectAndCancel = "Reject and cancel workflow"
 
     public static func showAllBranches(_ count: Int) -> String {
         "Show all \(count.formatted()) branches"
