@@ -89,8 +89,10 @@ export async function authenticate(db: Database, token: string) {
     if (!session) throw new ApiError(401, 'session_expired', 'Please sign in again.');
     return session.account_id;
 }
-export async function deleteAccount(db: Database, accountId: string, revoke = revokeAppleToken) {
+export async function deleteAccount(db: Database, accountId: string, revoke = revokeAppleToken, release?: () => Promise<void>) {
     const account = await one<{ apple_refresh_token: string | null }>(db, 'SELECT apple_refresh_token FROM accounts WHERE id=$1', [accountId]);
     if (account?.apple_refresh_token) await revoke(decrypt(account.apple_refresh_token, `apple:${accountId}`));
+    // Shared webhook sources are released while this account's tokens can still remove what they registered.
+    await release?.();
     await db.query('DELETE FROM accounts WHERE id=$1', [accountId]);
 }

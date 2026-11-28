@@ -16,10 +16,12 @@ export interface ProviderClient {
     action(command: ProviderCommand, project: ProviderProject, access: ProviderAccess): Promise<unknown>;
 }
 
+// CircleCI accepts github/ and gh/ (bitbucket/ and bb/) for one project, and matches those slugs without case.
+export function normalizeCircleSlug(value: string) {
+    const slug = value.replace(/^github\//i, 'gh/').replace(/^bitbucket\//i, 'bb/');
+    return /^(gh|bb)\//i.test(slug) ? slug.toLowerCase() : slug;
+}
+
 export function circleProjectMatches(actual: unknown, expected: string) {
-    const normalize = (value: string) => {
-        const slug = value.replace(/^github\//i, 'gh/').replace(/^bitbucket\//i, 'bb/');
-        return /^(gh|bb)\//i.test(slug) ? slug.toLowerCase() : slug;
-    };
-    return typeof actual === 'string' && normalize(actual) === normalize(expected);
+    return typeof actual === 'string' && normalizeCircleSlug(actual) === normalizeCircleSlug(expected);
 }

@@ -22,13 +22,14 @@ export async function runPollJob(db: Database, providers: ProviderClient, projec
     await publishPushIds(await pollProject(db, providers, projectId), enqueue);
 }
 
-export async function runEventJob(db: Database, providers: ProviderClient, eventId: string, enqueue: Enqueue) {
+// The event job processes one delivery: one event for one subscribed project. A retry delays only that delivery.
+export async function runEventJob(db: Database, providers: ProviderClient, deliveryId: string, enqueue: Enqueue) {
     try {
-        await publishPushIds(await new Webhooks(db, providers).process(eventId), enqueue);
+        await publishPushIds(await new Webhooks(db, providers).process(deliveryId), enqueue);
     } catch (error) {
         if (error instanceof ProviderError) {
-            await db.query(`UPDATE webhook_events SET next_attempt_at=now()+$2*interval '1 second'
-                WHERE id=$1 AND processed_at IS NULL AND next_attempt_at<=now()`, [eventId, error.retryAfter]);
+            await db.query(`UPDATE webhook_deliveries SET next_attempt_at=now()+$2*interval '1 second'
+                WHERE id=$1 AND processed_at IS NULL AND next_attempt_at<=now()`, [deliveryId, error.retryAfter]);
             throw new RetryWork(error.retryAfter);
         }
         throw error;
@@ -52,9 +53,10 @@ export async function dispatch(db: Database, enqueue: Enqueue) {
 
 export async function recover(db: Database, enqueue: Enqueue) {
     const bucket = Math.floor(Date.now() / 3600000);
-    const events = await db.query<{ id: string }>(`SELECT e.id FROM webhook_events e JOIN webhook_hooks h ON h.id=e.hook_id AND h.generation=e.generation
-        WHERE e.processed_at IS NULL AND e.next_attempt_at<=now() AND e.created_at>now()-interval '24 hours'
-        ORDER BY e.next_attempt_at LIMIT 500`);
+    const events = await db.query<{ id: string }>(`SELECT d.id FROM webhook_deliveries d JOIN webhook_events e ON e.id=d.event_id
+        JOIN webhook_sources s ON s.id=e.source_id AND s.generation=e.generation
+        WHERE d.processed_at IS NULL AND d.next_attempt_at<=now() AND e.created_at>now()-interval '24 hours'
+        ORDER BY d.next_attempt_at LIMIT 500`);
     for (const event of events.rows) await enqueue('event', event.id, `recover:event:${event.id}:${bucket}`);
     const notifications = await dispatchPushes(db, enqueue);
     await expireInterruptedActions(db);
@@ -69,6 +71,7 @@ export async function retainRecentHistory(db: Database) {
         ['events', 'occurred_at', `occurred_at<${expiry}`],
         ['actions', 'created_at', `created_at<${expiry}`],
         ['builds', 'observed_at', `status=ANY($1::text[]) AND observed_at<${expiry}`],
+        // Deleting an event deletes its deliveries.
         ['webhook_events', 'created_at', `created_at<${expiry}`],
         ['live_activities', 'expires_at', 'expires_at<now()'],
         ['oauth_states', 'expires_at', 'expires_at<now()'],

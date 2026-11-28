@@ -9,20 +9,30 @@ import { applyObservations } from './observations.js';
 import type { ProviderClient } from './providers/contracts.js';
 import type { Database, Query } from './storage.js';
 import { one } from './storage.js';
-import { ApiError, ProviderError, type Build, type Connection, type Project, type ProviderBuild } from './types.js';
-import { hookProjectMatches, parseHookEvent, validSignature, type HookEvent, type HookKind } from './webhook-payload.js';
+import { ApiError, ProviderError, type Build, type Connection, type Project, type Provider, type ProviderBuild } from './types.js';
+import { bindBuild, hookProjectMatches, parseHookEvent, validSignature, webhookSourceKey, type HookEvent, type HookKind } from './webhook-payload.js';
 
 const uuid = z.string().uuid();
-const hookContext = (accountId: string, id: string) => `webhook:${accountId}:${id}`;
+const sourceContext = (id: string) => `webhook-source:${id}`;
 type Watched = Project & { monitoring_mode: MonitoringMode; monitoring_since: Date };
-type Hook = { id: string; kind: HookKind; secret: string | null; generation: number; last_delivery_at: Date | null; verified_at: Date | null };
+type Source = {
+    id: string; provider: Provider; remote_key: string; kind: HookKind; secret: string | null; secret_context: string;
+    generation: number; remote_webhook_id: string | null; registered_by: string | null; registration_error: string | null;
+    verified_at: Date | null; last_delivery_at: Date | null;
+};
+type Subscribed = Source & { switch_on_verify: boolean; subscribers: number };
 type HookOwner = Watched & Pick<Connection, 'account_id' | 'credential' | 'provider' | 'scope_id' | 'label' | 'needs_reconnect'>;
-type Delivery = { id: string; hook_id: string; generation: number; data: HookEvent; created_at: Date;
-    next_attempt_at: Date; processed_at: Date | null; outbox_ids: string[] };
+type Delivery = { id: string; event_id: string; project_id: string; next_attempt_at: Date; processed_at: Date | null; outbox_ids: string[] };
+type Receipt = Delivery & { data: HookEvent; received_at: Date; source_id: string; provider: Provider; kind: HookKind };
 const ownerSQL = `SELECT p.*,c.account_id,c.credential,c.provider,c.scope_id,c.label,c.needs_reconnect
     FROM projects p JOIN connections c ON c.id=p.connection_id`;
+const subscribedSQL = `SELECT s.*,w.switch_on_verify,
+    (SELECT count(*)::integer FROM webhook_subscriptions o WHERE o.source_id=s.id) AS subscribers
+    FROM webhook_subscriptions w JOIN webhook_sources s ON s.id=w.source_id`;
+const connectionOf = (owner: HookOwner): Connection => ({ id: owner.connection_id, account_id: owner.account_id, provider: owner.provider,
+    label: owner.label, credential: owner.credential, scope_id: owner.scope_id, needs_reconnect: owner.needs_reconnect });
 
-function hookJSON(hook: Hook) {
+function hookJSON(hook: Subscribed) {
     return { id: hook.id, kind: hook.kind, configured: hook.secret !== null, verified: hook.verified_at !== null,
         lastDeliveryAt: hook.last_delivery_at ? new Date(hook.last_delivery_at).toISOString() : null };
 }
@@ -35,8 +45,36 @@ async function ownedProject(db: Query, accountId: string, projectId: string, loc
 }
 
 async function statusFor(db: Query, project: Watched) {
-    const hooks = await db.query<Hook>('SELECT * FROM webhook_hooks WHERE project_id=$1 ORDER BY kind', [project.id]);
+    const hooks = await db.query<Subscribed>(`${subscribedSQL} WHERE w.project_id=$1 ORDER BY s.kind`, [project.id]);
     return { mode: project.monitoring_mode, hooks: hooks.rows.map(hookJSON) };
+}
+
+// Find or create the shared source and lock it. Locks go source first, then project, everywhere.
+async function lockSource(tx: Query, provider: Provider, key: string, kind: HookKind): Promise<Source | undefined>;
+async function lockSource(tx: Query, provider: Provider, key: string, kind: HookKind, create: true): Promise<Source & { created: boolean }>;
+async function lockSource(tx: Query, provider: Provider, key: string, kind: HookKind, create = false) {
+    const find = () => one<Source>(tx, 'SELECT * FROM webhook_sources WHERE provider=$1 AND remote_key=$2 AND kind=$3 FOR UPDATE', [provider, key, kind]);
+    const found = await find();
+    if (found || !create) return found && { ...found, created: false };
+    const id = randomUUID();
+    await tx.query(`INSERT INTO webhook_sources(id,provider,remote_key,kind,secret_context) VALUES($1,$2,$3,$4,$5)
+        ON CONFLICT DO NOTHING`, [id, provider, key, kind, sourceContext(id)]);
+    const source = (await find())!;
+    return { ...source, created: source.id === id };
+}
+
+// A project holds one subscription per kind. Returns the source it left, if its key changed.
+async function subscribe(tx: Query, projectId: string, source: Source, switchOnVerify: boolean) {
+    const left = await tx.query<{ source_id: string }>('DELETE FROM webhook_subscriptions WHERE project_id=$1 AND kind=$2 AND source_id<>$3 RETURNING source_id',
+        [projectId, source.kind, source.id]);
+    await tx.query(`INSERT INTO webhook_subscriptions(project_id,source_id,kind,switch_on_verify) VALUES($1,$2,$3,$4)
+        ON CONFLICT(project_id,source_id) DO NOTHING`, [projectId, source.id, source.kind, switchOnVerify]);
+    return left.rows.map(row => row.source_id);
+}
+
+async function switchToWebhooks(tx: Query, projectIds: string[]) {
+    await tx.query(`UPDATE projects SET monitoring_mode='webhook',monitoring_since=now(),baseline_at=COALESCE(baseline_at,now()),
+        next_poll_at=now(),lease_id=NULL,lease_until=NULL WHERE id=ANY($1::uuid[]) AND monitoring_mode<>'webhook'`, [projectIds]);
 }
 
 async function readBody(request: Request): Promise<Uint8Array> {
@@ -62,48 +100,69 @@ export class Webhooks {
 
     async get(accountId: string, projectId: string) { return statusFor(this.db, await ownedProject(this.db, accountId, projectId)); }
 
+    // The manual path: subscribe to the shared source and hand out a signing secret only when this call made one.
     async configure(accountId: string, projectId: string, kind: HookKind, secret?: string) {
-        return this.db.transaction(async tx => {
+        const found = await ownedProject(this.db, accountId, projectId);
+        if (kind === 'circleci-signal' && found.provider !== 'circleci') {
+            throw new ApiError(422, 'unsupported_signal', 'Pipeline signals are available for CircleCI.');
+        }
+        if (secret !== undefined && (found.provider !== 'vercel' || secret.length < 16 || secret.length > 512)) {
+            throw new ApiError(422, 'invalid_hook_secret', 'Enter the signing secret issued by Vercel.');
+        }
+        const result = await this.db.transaction(async tx => {
+            const source = await lockSource(tx, found.provider, webhookSourceKey(found.provider, found), kind, true);
             const project = await ownedProject(tx, accountId, projectId, true);
-            if (kind === 'circleci-signal' && project.provider !== 'circleci') {
-                throw new ApiError(422, 'unsupported_signal', 'Pipeline signals are available for CircleCI.');
-            }
-            if (secret !== undefined && (project.provider !== 'vercel' || secret.length < 16 || secret.length > 512)) {
-                throw new ApiError(422, 'invalid_hook_secret', 'Enter the signing secret issued by Vercel.');
-            }
-            const old = await one<Hook>(tx, 'SELECT * FROM webhook_hooks WHERE project_id=$1 AND kind=$2', [projectId, kind]);
-            const id = old?.id ?? randomUUID();
+            const left = await subscribe(tx, project.id, source, false);
+            // Rotating a source that works, or one runsnext registered, would break every other subscriber.
+            const rotatable = source.verified_at === null && source.remote_webhook_id === null;
             const supplied = project.provider === 'circleci' ? opaqueToken() : secret;
-            if (old && (!supplied || (old.secret && safeEqual(decrypt(old.secret, hookContext(accountId, id)), supplied)))) {
-                return { ...hookJSON(old), secret: null };
+            const unchanged = source.secret && supplied && safeEqual(decrypt(source.secret, source.secret_context), supplied);
+            if (!supplied || !rotatable || unchanged) {
+                const hook = (await one<Subscribed>(tx, `${subscribedSQL} WHERE w.project_id=$1 AND s.id=$2`, [project.id, source.id]))!;
+                return { left, hook: { ...hookJSON(hook), secret: null, ...(source.created ? {} : { shared: true }) } };
             }
-            const encrypted = supplied ? encrypt(supplied, hookContext(accountId, id)) : null;
-            const hook = await one<Hook>(tx, `INSERT INTO webhook_hooks(id,project_id,kind,secret) VALUES($1,$2,$3,$4)
-                ON CONFLICT(project_id,kind) DO UPDATE SET secret=EXCLUDED.secret,generation=webhook_hooks.generation+1,
-                verified_at=NULL,last_delivery_at=NULL RETURNING *`, [id, projectId, kind, encrypted]);
-            return { ...hookJSON(hook!), secret: project.provider === 'circleci' ? supplied! : null };
+            await tx.query(`UPDATE webhook_sources SET secret=$2,secret_context=$3,
+                generation=CASE WHEN secret IS NULL THEN generation ELSE generation+1 END,
+                verified_at=NULL,last_delivery_at=NULL WHERE id=$1`, [source.id, encrypt(supplied, sourceContext(source.id)), sourceContext(source.id)]);
+            const hook = (await one<Subscribed>(tx, `${subscribedSQL} WHERE w.project_id=$1 AND s.id=$2`, [project.id, source.id]))!;
+            return { left, hook: { ...hookJSON(hook), secret: project.provider === 'circleci' ? supplied : null } };
         });
+        await this.release(result.left);
+        return result.hook;
     }
 
     async setMode(accountId: string, projectId: string, mode: MonitoringMode) {
-        return this.db.transaction(async tx => {
+        if (mode === 'legacy' && !legacyPollingEnabled()) {
+            throw new ApiError(409, 'legacy_monitoring_disabled', 'This workspace uses webhooks or manual refresh.');
+        }
+        const found = await ownedProject(this.db, accountId, projectId);
+        if (mode === 'webhook') return this.useWebhooks(accountId, found);
+        const result = await this.db.transaction(async tx => {
             const project = await ownedProject(tx, accountId, projectId, true);
-            if (mode === 'legacy' && !legacyPollingEnabled()) {
-                throw new ApiError(409, 'legacy_monitoring_disabled', 'This workspace uses webhooks or manual refresh.');
-            }
-            if (mode === 'webhook') {
-                const verified = await one(tx, `SELECT id FROM webhook_hooks WHERE project_id=$1 AND kind='provider' AND verified_at IS NOT NULL`, [projectId]);
-                if (!verified || project.needs_reconnect) {
-                    throw new ApiError(409, 'webhook_unverified', 'Verify a provider completion event before switching to webhooks.');
-                }
-            }
             if (project.monitoring_mode !== mode) {
                 await tx.query(`UPDATE projects SET monitoring_mode=$2,monitoring_since=now(),
-                    baseline_at=CASE WHEN $2='webhook' THEN COALESCE(baseline_at,now()) ELSE baseline_at END,
                     next_poll_at=now(),lease_id=NULL,lease_until=NULL WHERE id=$1`, [projectId, mode]);
             }
-            return statusFor(tx, { ...project, monitoring_mode: mode });
+            const left = await tx.query<{ source_id: string }>('DELETE FROM webhook_subscriptions WHERE project_id=$1 RETURNING source_id', [project.id]);
+            return { left: left.rows.map(row => row.source_id), status: await statusFor(tx, { ...project, monitoring_mode: mode }) };
         });
+        await this.release(result.left);
+        return result.status;
+    }
+
+    private async useWebhooks(accountId: string, found: HookOwner) {
+        const result = await this.db.transaction(async tx => {
+            const source = await lockSource(tx, found.provider, webhookSourceKey(found.provider, found), 'provider');
+            const project = await ownedProject(tx, accountId, found.id, true);
+            if (!source?.verified_at || project.needs_reconnect) {
+                throw new ApiError(409, 'webhook_unverified', 'Verify a provider completion event before switching to webhooks.');
+            }
+            const left = await subscribe(tx, project.id, source, false);
+            await switchToWebhooks(tx, [project.id]);
+            return { left, status: await statusFor(tx, { ...project, monitoring_mode: 'webhook' }) };
+        });
+        await this.release(result.left);
+        return result.status;
     }
 
     async refresh(accountId: string, projectId: string) {
@@ -112,16 +171,54 @@ export class Webhooks {
         if (this.enqueue) await publishPushIds(ids, this.enqueue);
     }
 
-    async receive(hookId: string, request: Request) {
+    // Unwatching a project drops its subscriptions; a source nobody subscribes to is released.
+    async releaseProject(accountId: string, projectId: string) {
+        const left = await this.db.query<{ source_id: string }>(`DELETE FROM webhook_subscriptions w USING projects p JOIN connections c ON c.id=p.connection_id
+            WHERE w.project_id=p.id AND p.id=$1 AND c.account_id=$2 RETURNING w.source_id`, [uuid.parse(projectId), accountId]);
+        await this.release(left.rows.map(row => row.source_id));
+    }
+
+    // Unwatching released the subscription. A project rewatched in webhook mode rejoins its verified source,
+    // or falls back to polling (manual refresh once legacy polling is off) until someone sets webhooks up again.
+    async rewatched(accountId: string, projectId: string) {
+        const found = await ownedProject(this.db, accountId, projectId);
+        if (!found.watched || found.monitoring_mode !== 'webhook') return;
+        const left = await this.db.transaction(async tx => {
+            const source = await lockSource(tx, found.provider, webhookSourceKey(found.provider, found), 'provider');
+            const project = await ownedProject(tx, accountId, projectId, true);
+            if (!project.watched || project.monitoring_mode !== 'webhook') return [];
+            if (source?.verified_at) return subscribe(tx, project.id, source, false);
+            if (await one(tx, "SELECT 1 FROM webhook_subscriptions WHERE project_id=$1 AND kind='provider'", [project.id])) return [];
+            await tx.query(`UPDATE projects SET monitoring_mode=$2,monitoring_since=now(),next_poll_at=now(),lease_id=NULL,lease_until=NULL
+                WHERE id=$1`, [project.id, legacyPollingEnabled() ? 'legacy' : 'manual']);
+            return [];
+        });
+        await this.release(left);
+    }
+
+    // Run before a connection or account is deleted, while its token can still remove what it registered.
+    async releaseConnections(accountId: string, connectionId?: string) {
+        const left = await this.db.query<{ source_id: string }>(`DELETE FROM webhook_subscriptions w USING projects p JOIN connections c ON c.id=p.connection_id
+            WHERE w.project_id=p.id AND c.account_id=$1 AND ($2::uuid IS NULL OR c.id=$2) RETURNING w.source_id`, [accountId, connectionId ?? null]);
+        await this.release(left.rows.map(row => row.source_id));
+    }
+
+    private async release(sourceIds: string[]) {
+        for (const id of new Set(sourceIds)) {
+            await this.db.query(`DELETE FROM webhook_sources s WHERE id=$1
+                AND NOT EXISTS(SELECT 1 FROM webhook_subscriptions w WHERE w.source_id=s.id)`, [id]);
+        }
+    }
+
+    async receive(sourceId: string, request: Request) {
         const raw = await readBody(request);
         const invalid = () => new ApiError(401, 'invalid_webhook_signature', 'The webhook signature could not be verified.');
         if (!['circleci-signature', 'x-runsnext-signature', 'x-vercel-signature'].some(header => request.headers.has(header))) throw invalid();
-        const hook = await one<Hook & Pick<HookOwner, 'account_id' | 'provider' | 'name' | 'remote_id' | 'metadata'> & { project_id: string }>(this.db, `SELECT h.*,p.name,p.remote_id,p.metadata,c.account_id,c.provider
-            FROM webhook_hooks h JOIN projects p ON p.id=h.project_id JOIN connections c ON c.id=p.connection_id WHERE h.id=$1`, [uuid.parse(hookId)]);
-        if (!hook?.secret || !validSignature(request.headers, raw, decrypt(hook.secret, hookContext(hook.account_id, hookId)), hook.provider, hook.kind)) {
+        const source = await one<Source>(this.db, 'SELECT * FROM webhook_sources WHERE id=$1', [uuid.parse(sourceId)]);
+        if (!source?.secret || !validSignature(request.headers, raw, decrypt(source.secret, source.secret_context), source.provider, source.kind)) {
             throw invalid();
         }
-        const event = parseHookEvent(raw, { ...hook, id: hook.project_id }, hook.provider, hook.kind);
+        const event = parseHookEvent(raw, source);
         // CircleCI checks endpoint reachability before any project-scoped delivery.
         if (!event) return;
         const now = Date.now(), claimedAt = Date.parse(event.occurredAt);
@@ -130,23 +227,53 @@ export class Webhooks {
         }
         // A completed job can arrive just before CircleCI marks the next approval ready.
         const delay = 'detailId' in event && event.expectedStatus !== 'running' ? 5 : 0;
-        const delivery = await this.db.transaction(async tx => {
-            if (!await one(tx, 'SELECT id FROM webhook_hooks WHERE id=$1 AND generation=$2 FOR UPDATE', [hookId, hook.generation])) throw invalid();
-            const inserted = await one<Delivery>(tx, `INSERT INTO webhook_events(id,hook_id,generation,event_key,data,next_attempt_at)
-                VALUES($1,$2,$3,$4,$5,now()+$6*interval '1 second') ON CONFLICT DO NOTHING RETURNING *`,
-                [randomUUID(), hookId, hook.generation, event.id, JSON.stringify(event), delay]);
+        const deliveries = await this.db.transaction(async tx => {
+            if (!await one(tx, 'SELECT id FROM webhook_sources WHERE id=$1 AND generation=$2 FOR NO KEY UPDATE', [source.id, source.generation])) throw invalid();
+            const inserted = await one<{ id: string }>(tx, `INSERT INTO webhook_events(id,source_id,generation,event_key,data)
+                VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING RETURNING id`,
+                [randomUUID(), source.id, source.generation, event.id, JSON.stringify(event)]);
             if (inserted) {
-                await tx.query('UPDATE webhook_hooks SET last_delivery_at=now() WHERE id=$1', [hookId]);
-                return inserted;
+                await tx.query('UPDATE webhook_sources SET last_delivery_at=now() WHERE id=$1', [source.id]);
+                // Snapshot the subscribers now: one delivery per watched project, pending switches included.
+                return (await tx.query<{ id: string }>(`INSERT INTO webhook_deliveries(id,event_id,project_id,next_attempt_at)
+                    SELECT gen_random_uuid(),$1,w.project_id,now()+$3*interval '1 second'
+                    FROM webhook_subscriptions w JOIN projects p ON p.id=w.project_id WHERE w.source_id=$2 AND p.watched
+                    ORDER BY w.project_id RETURNING id`, [inserted.id, source.id, delay])).rows;
             }
-            return one<Delivery>(tx, 'SELECT * FROM webhook_events WHERE hook_id=$1 AND generation=$2 AND event_key=$3', [hookId, hook.generation, event.id]);
+            return (await tx.query<{ id: string }>(`SELECT d.id FROM webhook_deliveries d JOIN webhook_events e ON e.id=d.event_id
+                WHERE e.source_id=$1 AND e.generation=$2 AND e.event_key=$3 AND d.processed_at IS NULL ORDER BY d.project_id`,
+                [source.id, source.generation, event.id])).rows;
         });
-        if (delivery && !delivery.processed_at && this.enqueue) await this.enqueue('event', delivery.id, `event:${delivery.id}`, delay);
+        if (this.enqueue) for (const delivery of deliveries) await this.enqueue('event', delivery.id, `event:${delivery.id}`, delay);
+    }
+
+    // Reads the run with this project's own credential. Null means this account cannot see it.
+    private async confirmRun(owner: HookOwner, event: HookEvent): Promise<{ build: ProviderBuild; at: Date } | null> {
+        const connections = new Connections(this.db, this.providers), project = providerProject(owner);
+        const remoteId = 'build' in event ? event.build.remoteId : event.detailId;
+        try {
+            if (owner.provider === 'vercel') {
+                await connections.request(connectionOf(owner), access => this.providers.detail(remoteId, project, access), true);
+                return 'build' in event ? { build: bindBuild(event.build, owner), at: new Date(event.occurredAt) } : null;
+            }
+            const { webhookDetail } = this.providers;
+            if (!webhookDetail) throw new Error('Missing CircleCI workflow verification adapter');
+            const detail = await connections.request(connectionOf(owner), access => webhookDetail.call(this.providers, remoteId, project, access), true);
+            if (detail.remoteId !== remoteId) return null;
+            // A completion read straight after the event can still show the workflow running; the payload's outcome is final.
+            if ('build' in event) return { build: bindBuild(event.build, owner), at: new Date(event.occurredAt) };
+            return !event.expectedStatus || event.expectedStatus === detail.status ? { build: detail, at: new Date() } : null;
+        } catch (error) {
+            if (error instanceof ApiError && error.code === 'wrong_webhook_project') return null;
+            if (error instanceof ProviderError && (error.status === 403 || error.status === 404)) return null;
+            throw error;
+        }
     }
 
     async process(id: string) {
-        const receipt = await one<Delivery & { project_id: string; kind: HookKind }>(this.db, `SELECT e.*,h.project_id,h.kind FROM webhook_events e
-            JOIN webhook_hooks h ON e.hook_id=h.id AND e.generation=h.generation WHERE e.id=$1`, [id]);
+        const receipt = await one<Receipt>(this.db, `SELECT d.*,e.data,e.created_at AS received_at,e.source_id,s.provider,s.kind
+            FROM webhook_deliveries d JOIN webhook_events e ON e.id=d.event_id
+            JOIN webhook_sources s ON s.id=e.source_id AND s.generation=e.generation WHERE d.id=$1`, [uuid.parse(id)]);
         if (!receipt) return [];
         if (receipt.processed_at) return receipt.outbox_ids;
         const wait = Math.ceil((new Date(receipt.next_attempt_at).getTime() - Date.now()) / 1000);
@@ -154,33 +281,21 @@ export class Webhooks {
         const original = await one<HookOwner>(this.db, `${ownerSQL} WHERE p.id=$1`, [receipt.project_id]);
         if (!original) return [];
         if (original.needs_reconnect) throw new ProviderError(503, 3600);
-        const event = receipt.data;
-        let build: ProviderBuild | undefined;
-        const eventAt = new Date(event.occurredAt);
-        let observationTime = eventAt;
-        if ('build' in event) {
-            build = event.build;
-        } else {
-            const { webhookDetail } = this.providers;
-            if (!webhookDetail) throw new Error('Missing CircleCI workflow verification adapter');
-            observationTime = new Date();
-            try {
-                const connections = new Connections(this.db, this.providers);
-                const providerBuild = await connections.request({ ...original, id: original.connection_id }, access =>
-                    webhookDetail.call(this.providers, event.detailId, providerProject(original), access));
-                if (providerBuild.remoteId === event.detailId && (!event.expectedStatus || event.expectedStatus === providerBuild.status)) build = providerBuild;
-            } catch (error) {
-                if (!(error instanceof ApiError && error.code === 'wrong_webhook_project')) throw error;
-            }
-        }
+        const event = receipt.data, eventAt = new Date(event.occurredAt);
+        // A Vercel team or CircleCI slug that differs for this project skips only this delivery.
+        const confirmed = original.provider === receipt.provider && hookProjectMatches(original.provider, original, event.projectScope)
+            ? await this.confirmRun(original, event) : null;
+        const verifying = confirmed !== null && event.verifiesHook;
+        const empty = { pushes: [] as string[], observedBuilds: [] as Build[], connection: null as Connection | null, project: null as Watched | null };
         const outcome = await this.db.transaction(async tx => {
+            await tx.query(`SELECT id FROM webhook_sources WHERE id=$1 ${verifying ? 'FOR NO KEY UPDATE' : 'FOR SHARE'}`, [receipt.source_id]);
             const connection = await one<Connection>(tx, 'SELECT * FROM connections WHERE id=$1 FOR SHARE', [original.connection_id]);
             const project = await one<Watched>(tx, 'SELECT * FROM projects WHERE id=$1 FOR UPDATE', [original.id]);
-            const delivery = await one<Delivery>(tx, `SELECT e.* FROM webhook_events e JOIN webhook_hooks h ON e.hook_id=h.id
-                AND e.generation=h.generation WHERE e.id=$1 FOR UPDATE OF e,h`, [id]);
-            if (!delivery) return { pushes: [] as string[], observedBuilds: [] as Build[], connection: null as Connection | null, project: null as Watched | null };
-            if (delivery.processed_at) return { pushes: delivery.outbox_ids, observedBuilds: [] as Build[], connection: null as Connection | null, project: null as Watched | null };
-            if (!project || !connection) return { pushes: [] as string[], observedBuilds: [] as Build[], connection: null as Connection | null, project: null as Watched | null };
+            const delivery = await one<Delivery>(tx, `SELECT d.* FROM webhook_deliveries d JOIN webhook_events e ON e.id=d.event_id
+                JOIN webhook_sources s ON s.id=e.source_id AND s.generation=e.generation WHERE d.id=$1 FOR UPDATE OF d`, [id]);
+            if (!delivery) return empty;
+            if (delivery.processed_at) return { ...empty, pushes: delivery.outbox_ids };
+            if (!project || !connection) return empty;
             if (connection.credential !== original.credential || connection.needs_reconnect || connection.scope_id !== original.scope_id) {
                 throw new ProviderError(503, 60);
             }
@@ -188,19 +303,21 @@ export class Webhooks {
             let pushes: string[] = [];
             let observedBuilds: Build[] = [];
             const monitoringSince = new Date(project.monitoring_since);
-            const verified = hookProjectMatches(connection.provider, project, event.projectScope) ? build : undefined;
+            const verified = confirmed && hookProjectMatches(connection.provider, project, event.projectScope) ? confirmed : undefined;
             if (verified && project.watched && project.monitoring_mode === 'webhook' &&
-                new Date(delivery.created_at) >= monitoringSince && eventAt >= monitoringSince) {
-                const notifyDevices = verified.status !== 'running' || ('detailId' in event && event.expectedStatus === 'running');
+                new Date(receipt.received_at) >= monitoringSince && eventAt >= monitoringSince) {
+                const notifyDevices = verified.build.status !== 'running' || ('detailId' in event && event.expectedStatus === 'running');
                 const result = await applyObservations(tx, project, connection.account_id,
-                    [{ build: { ...verified, projectName: project.name }, at: observationTime }],
+                    [{ build: { ...verified.build, projectId: project.id, projectName: project.name }, at: verified.at }],
                     { receivedAt, eventAt, notifyDevices, partialBuild: 'build' in event, connectionLabel: connection.label });
                 pushes = result.pushIds;
                 observedBuilds = result.observedBuilds;
                 if (result.changed) await tx.query('UPDATE projects SET last_polled_at=now() WHERE id=$1', [project.id]);
             }
-            if (verified && event.verifiesHook) await tx.query('UPDATE webhook_hooks SET verified_at=now() WHERE id=$1 AND verified_at IS NULL', [receipt.hook_id]);
-            await tx.query('UPDATE webhook_events SET processed_at=now(),outbox_ids=$2 WHERE id=$1', [id, pushes]);
+            if (verified && event.verifiesHook) {
+                await tx.query('UPDATE webhook_sources SET verified_at=now() WHERE id=$1 AND verified_at IS NULL', [receipt.source_id]);
+            }
+            await tx.query('UPDATE webhook_deliveries SET processed_at=now(),outbox_ids=$2 WHERE id=$1', [id, pushes]);
             return { pushes, observedBuilds, connection, project };
         });
         if (outcome.connection && outcome.project && outcome.observedBuilds.length) {
@@ -220,8 +337,9 @@ export async function publishPushIds(ids: string[], enqueue: Enqueue) {
 export async function cutoverReadiness(db: Query) {
     const count = await one<{ legacy: number; unverified: number }>(db, `SELECT
         (count(*) FILTER (WHERE p.monitoring_mode='legacy'))::integer AS legacy,
-        (count(*) FILTER (WHERE p.monitoring_mode='webhook' AND (c.needs_reconnect OR h.verified_at IS NULL)))::integer AS unverified
+        (count(*) FILTER (WHERE p.monitoring_mode='webhook' AND (c.needs_reconnect OR s.verified_at IS NULL)))::integer AS unverified
         FROM projects p JOIN connections c ON c.id=p.connection_id
-        LEFT JOIN webhook_hooks h ON h.project_id=p.id AND h.kind='provider' WHERE p.watched`);
+        LEFT JOIN webhook_subscriptions w ON w.project_id=p.id AND w.kind='provider'
+        LEFT JOIN webhook_sources s ON s.id=w.source_id WHERE p.watched`);
     return { ready: count!.legacy === 0 && count!.unverified === 0, ...count!, legacyPollingEnabled: legacyPollingEnabled() };
 }

@@ -136,12 +136,13 @@ export class Connections {
         return this.request(owned.connection, access => this.providers.detail(owned.build.remote_id, providerProject(owned.project), access));
     }
 
-    async request<T>(connection: Connection, operation: (access: ProviderAccess) => Promise<T>): Promise<T> {
+    // A read of one run passes runRead: a 403 there means this account cannot see that run, not that its token is bad.
+    async request<T>(connection: Connection, operation: (access: ProviderAccess) => Promise<T>, runRead = false): Promise<T> {
         const token = decrypt(connection.credential, credentialContext(connection.account_id, connection.id));
         try {
             return await operation({ provider: connection.provider, token, scopeId: connection.scope_id });
         } catch (error) {
-            if (error instanceof ProviderError && error.requiresReconnect) {
+            if (error instanceof ProviderError && (runRead ? error.status === 401 : error.requiresReconnect)) {
                 await this.db.query('UPDATE connections SET needs_reconnect=true WHERE id=$1 AND credential=$2 AND account_id=$3 AND NOT needs_reconnect', [connection.id, connection.credential, connection.account_id]);
             }
             throw error;

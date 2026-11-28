@@ -8,15 +8,19 @@ import { dispatch, retainRecentHistory, recover, RetryWork, runEventJob, runPush
 import { migrations } from '../src/migrations.js';
 import { pollProject } from '../src/monitor.js';
 import { HTTPProviders, normalizeStatus } from '../src/providers.js';
-import type { ProviderClient } from '../src/providers/contracts.js';
+import type { ProviderClient, ProviderProject } from '../src/providers/contracts.js';
 import { one, type Database } from '../src/storage.js';
 import { ApiError, type Build, type Provider, type ProviderBuild } from '../src/types.js';
 import { cutoverReadiness, Webhooks } from '../src/webhooks.js';
 
 let pg: PGlite;
 let db: Database;
+// Each account's run read: the run exists and this account's token can see it.
+const readable = async (remoteId: string, project: ProviderProject): Promise<ProviderBuild> => ({ remoteId, projectId: project.id,
+    provider: project.metadata.slug ? 'circleci' : 'vercel', projectName: project.name, branch: 'main', status: 'success',
+    updatedAt: new Date().toISOString(), jobs: [], availableActions: [] });
 const provider: ProviderClient = {
-    validate: async () => 'Team', projects: async () => [], builds: vi.fn(async () => []), detail: vi.fn(), action: vi.fn(), webhookDetail: vi.fn(),
+    validate: async () => 'Team', projects: async () => [], builds: vi.fn(async () => []), detail: vi.fn(readable), action: vi.fn(), webhookDetail: vi.fn(readable),
 };
 const enqueue = vi.fn(async (_kind: WorkKind, _id: string, _key: string, _delay?: number) => {});
 const circleSlug = 'gh/fntune/app';
@@ -70,9 +74,11 @@ function signed(hookId: string, value: unknown, secret: string, kind: Provider |
         headers: { 'Content-Type': 'application/json', [name]: kind === 'vercel' ? digest : `v1=${digest}` } });
 }
 
+// Returns the first subscribed project's delivery of the event.
 async function deliver(hookId: string, event: { id: string }, secret: string, kind: Provider | 'signal' = 'circleci', providers = provider) {
     await new Webhooks(db, providers, enqueue).receive(hookId, signed(hookId, event, secret, kind));
-    const row = await one<{ id: string }>(db, 'SELECT id FROM webhook_events WHERE hook_id=$1 AND event_key=$2 ORDER BY generation DESC LIMIT 1', [hookId, event.id]);
+    const row = await one<{ id: string }>(db, `SELECT d.id FROM webhook_deliveries d JOIN webhook_events e ON e.id=d.event_id
+        WHERE e.source_id=$1 AND e.event_key=$2 ORDER BY d.project_id LIMIT 1`, [hookId, event.id]);
     return row!.id;
 }
 
@@ -117,12 +123,12 @@ describe('provider-event monitoring', () => {
         expect(await dispatch(db, enqueue)).toMatchObject({ projects: 0 });
         await pollProject(db, provider, owner.projectId);
         expect(provider.builds).not.toHaveBeenCalled();
-        const rotated = await hooks.configure(owner.accountId, owner.projectId, 'provider');
-        expect(rotated.id).toBe(hook.id);
-        expect(rotated.secret).not.toBe(hook.secret);
+        // A verified source is shared: the manual path neither rotates it nor hands its secret out again.
+        const again = await hooks.configure(owner.accountId, owner.projectId, 'provider');
+        expect(again).toMatchObject({ id: hook.id, secret: null, shared: true, verified: true });
         expect((await hooks.get(owner.accountId, owner.projectId)).mode).toBe('webhook');
-        expect(await cutoverReadiness(db)).toMatchObject({ ready: false, legacy: 0, unverified: 1 });
-        expect((await app.fetch(signed(hook.id, event, hook.secret!))).status).toBe(401);
+        expect(await cutoverReadiness(db)).toMatchObject({ ready: true, legacy: 0, unverified: 0 });
+        expect((await app.fetch(signed(hook.id, circleEvent('workflow-completed'), hook.secret!))).status).toBe(202);
     });
 
     it('keeps one stable terminal build and one notification through duplicates, ordering, and post-commit queue failure', async () => {
@@ -132,8 +138,13 @@ describe('provider-event monitoring', () => {
         expect(endpoint.configured).toBe(false);
         const secret = 'a'.repeat(32), configured = await hooks.configure(owner.accountId, owner.projectId, 'provider', secret);
         expect(configured.id).toBe(endpoint.id);
+        // Another team's deployment reaches the source but confirms nothing for this project.
         const bad = vercelEvent('deployment.succeeded', 'dpl_bad', 'other-team');
-        await expect(hooks.receive(endpoint.id, signed(endpoint.id, bad, secret, 'vercel'))).rejects.toMatchObject({ code: 'wrong_webhook_project' });
+        await hooks.process(await deliver(endpoint.id, bad, secret, 'vercel'));
+        expect(provider.detail).not.toHaveBeenCalled();
+        expect((await hooks.get(owner.accountId, owner.projectId)).hooks[0]).toMatchObject({ verified: false });
+        const elsewhere = { ...vercelEvent('deployment.succeeded'), payload: { ...vercelEvent('deployment.succeeded').payload, project: { id: 'prj_other' } } };
+        await expect(hooks.receive(endpoint.id, signed(endpoint.id, elsewhere, secret, 'vercel'))).rejects.toMatchObject({ code: 'wrong_webhook_project' });
         const probe = await deliver(endpoint.id, vercelEvent('deployment.succeeded', 'dpl_probe'), secret, 'vercel');
         await hooks.process(probe);
         await hooks.setMode(owner.accountId, owner.projectId, 'webhook');
@@ -199,7 +210,7 @@ describe('provider-event monitoring', () => {
         const verifier = new Webhooks(db, new HTTPProviders(fetcher));
         await expect(verifier.process(deliveryId)).rejects.toMatchObject({ retryAfter: expect.any(Number) });
         expect(fetcher).not.toHaveBeenCalled();
-        await db.query('UPDATE webhook_events SET next_attempt_at=now() WHERE id=$1', [deliveryId]);
+        await db.query('UPDATE webhook_deliveries SET next_attempt_at=now() WHERE id=$1', [deliveryId]);
         await verifier.process(deliveryId);
         expect(fetcher).toHaveBeenCalledTimes(1);
         expect((await db.query('SELECT id FROM builds')).rows).toHaveLength(0);
@@ -212,7 +223,7 @@ describe('provider-event monitoring', () => {
             throw new Error('Unexpected provider read');
         });
         const acceptedId = await deliver(hook.id, { ...signal, id: `${signal.id}:new` }, hook.secret!, 'signal');
-        await db.query('UPDATE webhook_events SET next_attempt_at=now() WHERE id=$1', [acceptedId]);
+        await db.query('UPDATE webhook_deliveries SET next_attempt_at=now() WHERE id=$1', [acceptedId]);
         await new Webhooks(db, new HTTPProviders(correct)).process(acceptedId);
         expect((await one<{ data: Build }>(db, 'SELECT data FROM builds WHERE project_id=$1', [owner.projectId]))!.data).toMatchObject({ status: 'approval', jobs: [{ approvalRequestId: approvalId }] });
         expect((await db.query('SELECT id FROM outbox')).rows).toHaveLength(1);

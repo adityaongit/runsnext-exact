@@ -1,10 +1,17 @@
 import { createHmac } from 'node:crypto';
 import { z } from 'zod';
 import { safeEqual } from './crypto.js';
-import { circleProjectMatches } from './providers/contracts.js';
-import { ApiError, type Connection, type Project, type ProviderBuild, type Status } from './types.js';
+import { circleProjectMatches, normalizeCircleSlug } from './providers/contracts.js';
+import { ApiError, type Connection, type Project, type Provider, type ProviderBuild, type Status } from './types.js';
 
 export type HookKind = 'provider' | 'circleci-signal';
+// What a shared webhook source knows about the remote project: no account and no project row.
+export interface SourceScope { provider: Provider; kind: HookKind; remote_key: string }
+
+// One source per remote project: the normalized slug for CircleCI, the globally unique project id for Vercel.
+export function webhookSourceKey(provider: Provider, project: Pick<Project, 'remote_id' | 'metadata'>) {
+    return provider === 'circleci' ? normalizeCircleSlug(project.metadata.slug ?? project.remote_id) : project.remote_id;
+}
 export type HookEvent = {
     id: string;
     occurredAt: string;
@@ -53,6 +60,8 @@ export function validSignature(headers: Headers, raw: Uint8Array, secret: string
 
 function projectMismatch(): never { throw new ApiError(403, 'wrong_webhook_project', 'The event belongs to a different provider project.'); }
 type ScopedProject = Pick<Project, 'id' | 'name' | 'remote_id' | 'metadata'>;
+const circleWorkflowUrl = (projectSlug: string, pipelineNumber: number, workflowId: string) =>
+    `https://app.circleci.com/pipelines/${projectSlug.split('/').map(encodeURIComponent).join('/')}/${pipelineNumber}/workflows/${workflowId}`;
 export function hookProjectMatches(provider: Connection['provider'], project: ScopedProject, scope: string | null) {
     return provider === 'circleci' ? circleProjectMatches(scope, project.metadata.slug ?? project.remote_id) : scope === (project.metadata.teamId ?? null);
 }
@@ -65,20 +74,28 @@ function providerLink(value: string | undefined) {
     } catch { /* An optional link can be absent. */ }
 }
 
-export function parseHookEvent(raw: Uint8Array, project: ScopedProject,
-    provider: Connection['provider'], kind: HookKind): HookEvent | undefined {
+// A payload build names no runsnext project. Bind it to each subscribing project before applying it.
+export function bindBuild(build: ProviderBuild, project: ScopedProject): ProviderBuild {
+    const url = build.provider === 'circleci' && build.buildNumber !== undefined
+        ? circleWorkflowUrl(project.metadata.slug ?? project.remote_id, build.buildNumber, build.remoteId) : build.url;
+    return { ...build, projectId: project.id, projectName: project.name, url };
+}
+
+export function parseHookEvent(raw: Uint8Array, source: SourceScope): HookEvent | undefined {
+    const { provider, kind } = source;
     let value: unknown;
     try { value = JSON.parse(Buffer.from(raw).toString('utf8')); }
     catch { throw new ApiError(400, 'invalid_webhook', 'Expected a JSON event.'); }
     if (kind === 'circleci-signal') {
         const result = signal.parse(value);
-        return { id: result.id, occurredAt: result.happenedAt, projectScope: project.metadata.slug ?? project.remote_id, detailId: result.workflowId,
+        return { id: result.id, occurredAt: result.happenedAt, projectScope: source.remote_key, detailId: result.workflowId,
             expectedStatus: result.type === 'approval-ready' ? 'approval' : 'running', verifiesHook: true };
     }
     if (provider === 'vercel') {
         const result = vercelEvent.parse(value), { payload } = result;
         const projectScope = payload.team?.id ?? payload.teamId ?? null;
-        if ((payload.project?.id ?? payload.projectId) !== project.remote_id || !hookProjectMatches(provider, project, projectScope)) projectMismatch();
+        // The team scope is checked per delivery, against each subscribing project's team.
+        if ((payload.project?.id ?? payload.projectId) !== source.remote_key) projectMismatch();
         const { deployment } = payload, meta = deployment.meta ?? {};
         const occurredAt = new Date(result.createdAt).toISOString(), status = deploymentStatus[result.type];
         const startedAt = deployment.createdAt ?? (status === 'queued' ? occurredAt : undefined);
@@ -97,7 +114,7 @@ export function parseHookEvent(raw: Uint8Array, project: ScopedProject,
         const pullRequestNumber = typeof prRaw === 'number' && Number.isInteger(prRaw) && prRaw > 0 ? prRaw
             : typeof prRaw === 'string' && /^\d+$/.test(prRaw.trim()) ? Number(prRaw.trim()) : undefined;
         return { id: result.id, occurredAt, projectScope, verifiesHook: status !== 'queued', build: {
-            remoteId: deployment.id, projectId: project.id, provider, projectName: project.name,
+            remoteId: deployment.id, projectId: '', provider, projectName: '',
             branch: asText(meta.githubCommitRef ?? meta.gitlabCommitRef ?? meta.bitbucketCommitRef) ?? 'unknown',
             commit: asText(meta.githubCommitSha ?? meta.gitlabCommitSha ?? meta.bitbucketCommitSha),
             ...(commitMessage ? { commitMessage } : {}),
@@ -113,7 +130,7 @@ export function parseHookEvent(raw: Uint8Array, project: ScopedProject,
     if (circlePing.safeParse(value).success) return undefined;
     const result = circleEvent.parse(value);
     const projectScope = result.project.slug;
-    if (!hookProjectMatches(provider, project, projectScope)) projectMismatch();
+    if (!circleProjectMatches(projectScope, source.remote_key)) projectMismatch();
     const { workflow, pipeline } = result;
     if (result.type === 'job-completed') {
         return { id: result.id, occurredAt: result.happened_at, projectScope, detailId: workflow.id, verifiesHook: false };
@@ -121,19 +138,18 @@ export function parseHookEvent(raw: Uint8Array, project: ScopedProject,
     const outcome = circleStatus.safeParse(workflow.status);
     if (!outcome.success) throw new ApiError(400, 'invalid_webhook', 'The workflow outcome is missing or invalid.');
     const status: Status = outcome.data === 'success' ? 'success' : outcome.data === 'canceled' || outcome.data === 'cancelled' ? 'canceled' : 'failed';
-    const projectSlug = (project.metadata.slug ?? project.remote_id).split('/').map(encodeURIComponent).join('/');
     const commitMessage = (pipeline?.vcs?.commit?.subject ?? pipeline?.vcs?.commit?.body?.split(/\r?\n/)[0])?.trim();
     const environment = workflow.name?.toLowerCase() === 'devnet-manual-deploy' ? 'devnet'
         : workflow.name?.toLowerCase() === 'sigma-manual-deploy' ? 'sigma' : undefined;
     return { id: result.id, occurredAt: result.happened_at, projectScope, verifiesHook: true, build: {
-        remoteId: workflow.id, projectId: project.id, provider, projectName: project.name, status,
+        remoteId: workflow.id, projectId: '', provider, projectName: '', status,
         branch: pipeline?.vcs?.branch ?? pipeline?.vcs?.tag ?? 'unknown', commit: pipeline?.vcs?.revision,
         ...(commitMessage ? { commitMessage: commitMessage.slice(0, 512) } : {}),
         ...(workflow.name ? { workflowName: workflow.name } : {}),
         ...(pipeline?.number !== undefined ? { buildNumber: pipeline.number } : {}),
         ...(environment ? { environment } : {}),
         startedAt: workflow.created_at, finishedAt: workflow.stopped_at ?? result.happened_at, updatedAt: result.happened_at,
-        url: pipeline?.number === undefined ? undefined : `https://app.circleci.com/pipelines/${projectSlug}/${pipeline.number}/workflows/${workflow.id}`,
+        url: pipeline?.number === undefined ? undefined : circleWorkflowUrl(source.remote_key, pipeline.number, workflow.id),
         jobs: [], availableActions: ['retry'],
     } };
 }
