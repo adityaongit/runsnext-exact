@@ -266,7 +266,7 @@ extension DemoData {
     private static func monitoringFixture(_ project: ProjectSummary) -> MonitoringFixture {
         if project.provider == .vercel { return .setupRequired }
         switch project.id {
-        case "circleci:api": return .webhooks
+        case "circleci:api", "circleci:payments": return .webhooks
         case "circleci:web": return .pending
         default: return .polling
         }

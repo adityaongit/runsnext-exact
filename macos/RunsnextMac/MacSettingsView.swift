@@ -417,8 +417,8 @@ private struct MacMonitoringSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Monitoring").font(.title2.weight(.semibold))
-            Text(project.repository ?? project.name).foregroundStyle(.secondary)
+            Text(project.name).font(.title2.weight(.semibold))
+            Text(project.repository.map { "Monitoring · \($0)" } ?? "Monitoring").foregroundStyle(.secondary)
             if let configuration {
                 let state = MonitoringState.resolve(configuration, setupMessage: setupMessage)
                 Form {
