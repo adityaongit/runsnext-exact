@@ -1,4 +1,5 @@
 import RunsnextClient
+import RunsnextDesign
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -7,6 +8,8 @@ struct ProjectMonitoringView: View {
     @Environment(AppStore.self) private var store
     let project: ProjectSummary
     @State private var status: ProjectMonitoring?
+    /// The provider's refusal from the last "Use webhooks", in the server's words.
+    @State private var setupMessage: String?
     @State private var issued: HookConfiguration?
     @State private var secret = ""
     @State private var busy = false
@@ -17,21 +20,38 @@ struct ProjectMonitoringView: View {
         List {
             Section {
                 if let status {
-                    LabeledContent("Mode", value: status.mode.title)
-                    if status.mode != .webhook {
-                        Button("Use webhooks") { Task { await choose(.webhook) } }
-                            .disabled(!status.hooks.contains { $0.kind == .provider && $0.verified })
+                    let state = MonitoringState.resolve(status, setupMessage: setupMessage)
+                    LabeledContent(RunCopy.monitoringMode, value: status.mode.title)
+                    if let detail = state.detail {
+                        Text(detail).font(RunType.rowMeta).foregroundStyle(Palette.textSecondary)
+                    }
+                    if let hook = status.providerHook {
+                        if let method = hook.setupMethod { LabeledContent(RunCopy.webhookSetup, value: method) }
+                        if hook.isShared {
+                            Label(RunCopy.sharedWithOthers, systemImage: "person.2")
+                                .font(RunType.rowMeta).foregroundStyle(Palette.textSecondary)
+                        }
+                    }
+                    if status.mode != .webhook && !status.isPending {
+                        Button(RunCopy.useWebhooks) { Task { await useWebhooks() } }
+                            .disabled(!status.canRequestWebhooks)
                     }
                     if status.mode != .manual {
-                        Button("Use manual refresh") { Task { await choose(.manual) } }
+                        Button(RunCopy.useManualRefresh) { Task { await choose(.manual) } }
                     }
                 } else if busy {
                     ProgressView("Reading monitoring status…")
                 }
             } footer: {
-                Text("Use webhooks after a delivery is verified. Manual mode checks the provider when you refresh the project.")
+                if status?.supportsAutomaticSetup == false {
+                    Text("Use webhooks after a delivery is verified. Manual mode checks the provider when you refresh the project.")
+                } else {
+                    Text(RunCopy.monitoringHelp)
+                }
             }
-            hookSection(.provider)
+            if let status, status.showsManualSetup(.resolve(status, setupMessage: setupMessage)) {
+                hookSection(.provider)
+            }
             if project.provider == .circleci { hookSection(.circleciSignal) }
             if let error {
                 Section {
@@ -40,6 +60,7 @@ struct ProjectMonitoringView: View {
                 }
             }
         }
+        .font(RunType.rowBody)
         .disabled(busy)
         .navigationTitle("Monitoring")
         .task { await run(load) }
@@ -72,11 +93,15 @@ struct ProjectMonitoringView: View {
                     Button("Copy endpoint", systemImage: "doc.on.doc") { UIPasteboard.general.string = endpoint }
                 }
             }
-            if let issued, issued.kind == kind, let value = issued.secret {
-                Button("Copy new signing secret", systemImage: "doc.on.doc") {
-                    UIPasteboard.general.setItems([[UTType.plainText.identifier: value]], options: [
-                        .localOnly: true, .expirationDate: Date().addingTimeInterval(120)
-                    ])
+            if let issued, issued.kind == kind {
+                if let value = issued.secret {
+                    Button("Copy new signing secret", systemImage: "doc.on.doc") {
+                        UIPasteboard.general.setItems([[UTType.plainText.identifier: value]], options: [
+                            .localOnly: true, .expirationDate: Date().addingTimeInterval(120)
+                        ])
+                    }
+                } else if issued.secretWithheld {
+                    Text(RunCopy.secretWithheld).font(RunType.rowMeta).foregroundStyle(Palette.textSecondary)
                 }
             }
             if project.provider == .vercel, hook != nil {
@@ -88,12 +113,13 @@ struct ProjectMonitoringView: View {
                     else { Task { await configure(kind) } }
                 }
                 .disabled(secret.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            } else {
-                Button(hook == nil ? "Create endpoint" : "Replace secret") {
-                    if hook == nil { Task { await configure(kind) } }
-                    else { rotating = kind }
-                }
-                .disabled(status == nil)
+            } else if hook == nil {
+                Button("Create endpoint") { Task { await configure(kind) } }
+                    .disabled(status == nil)
+            } else if hook?.configured == false {
+                Button(RunCopy.createSigningKey) { Task { await configure(kind) } }
+            } else if hook?.canReplaceSecret == true {
+                Button("Replace secret") { rotating = kind }
             }
         } header: {
             Text(kind == .provider ? "\(project.provider.title) webhook" : "Optional pipeline signals")
@@ -108,18 +134,31 @@ struct ProjectMonitoringView: View {
         }
     }
 
-    private func load() async throws { status = try await store.api.projectMonitoring(project.id) }
+    private func load() async throws { status = try await store.monitoring(project) }
+
+    private func useWebhooks() async {
+        await run {
+            switch try await store.requestWebhooks(project) {
+            case .updated(let next):
+                status = next
+                setupMessage = nil
+            case .setupRequired(let message):
+                setupMessage = message
+                try await load()
+            }
+        }
+    }
 
     private func choose(_ mode: MonitoringMode) async {
         await run {
-            status = try await store.api.setMonitoringMode(project.id, mode: mode)
-            await store.reloadSettings()
+            status = try await store.setMonitoringMode(project, mode: mode)
+            setupMessage = nil
         }
     }
 
     private func configure(_ kind: HookKind) async {
         await run {
-            issued = try await store.api.configureHook(project.id, kind: kind, secret: secret.isEmpty ? nil : secret)
+            issued = try await store.configureHook(project, kind: kind, secret: secret.isEmpty ? nil : secret)
             secret = ""
             try await load()
         }

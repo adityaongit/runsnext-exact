@@ -81,6 +81,9 @@ final class MacStore {
     private(set) var pendingAction: MacAction?
     private(set) var actionMessage: String?
     private(set) var performingAction = false
+    /// One result per watched project after "Switch all projects to webhooks", until the person closes it.
+    private(set) var webhookSwitchResults: [WebhookSwitchResult]?
+    private(set) var switchingAllToWebhooks = false
 
     @ObservationIgnored private var accountSession: AccountSession?
     @ObservationIgnored private var cache: CacheStore?
@@ -351,12 +354,68 @@ final class MacStore {
     }
 
     func monitor(_ project: ProjectSummary) async throws -> ProjectMonitoring {
+        #if DEBUG
+        if let demoDataScenario { return DemoData.monitoring(project.id, scenario: demoDataScenario) }
+        #endif
         guard windowVisible, isSignedIn else { throw CancellationError() }
         return try await monitoringRead.load { [api] in try await api.projectMonitoring(project.id) }
     }
 
     func dismissMonitoring() {
         monitoringRead.invalidate()
+    }
+
+    /// "Use webhooks": the server adds the webhook with the saved token, or says why it can't.
+    func requestWebhooks(_ project: ProjectSummary) async throws -> WebhookRequest {
+        #if DEBUG
+        if let demoDataScenario { return DemoData.requestWebhooks(project.id, scenario: demoDataScenario) }
+        #endif
+        let result = try await api.requestWebhooks(project.id)
+        requestWorkspaceUpdate(afterChange: true)
+        return result
+    }
+
+    func setMonitoringMode(_ project: ProjectSummary, mode: MonitoringMode) async throws -> ProjectMonitoring {
+        #if DEBUG
+        if let demoDataScenario {
+            let current = DemoData.monitoring(project.id, scenario: demoDataScenario)
+            return ProjectMonitoring(mode: mode, hooks: current.hooks, pending: false)
+        }
+        #endif
+        let status = try await api.setMonitoringMode(project.id, mode: mode)
+        requestWorkspaceUpdate(afterChange: true)
+        return status
+    }
+
+    /// The manual setup: a delivery URL and, when the server issues one, a signing key.
+    func configureHook(_ project: ProjectSummary, kind: HookKind, secret: String? = nil) async throws -> HookConfiguration {
+        #if DEBUG
+        if demoDataScenario != nil { throw APIError(code: "demo_preview", message: RunCopy.previewNothingSent, status: 0) }
+        #endif
+        let hook = try await api.configureHook(project.id, kind: kind, secret: secret)
+        requestWorkspaceUpdate(afterChange: true)
+        return hook
+    }
+
+    func switchAllToWebhooks() async {
+        guard !switchingAllToWebhooks else { return }
+        switchingAllToWebhooks = true
+        defer { switchingAllToWebhooks = false }
+        #if DEBUG
+        if let demoDataScenario {
+            webhookSwitchResults = DemoData.switchResults(demoDataScenario)
+            return
+        }
+        #endif
+        do {
+            webhookSwitchResults = try await api.switchAllToWebhooks()
+            monitoringRead.invalidate()
+            await refreshAfterChange()
+        } catch { report(error) }
+    }
+
+    func dismissWebhookSwitchResults() {
+        webhookSwitchResults = nil
     }
 
     func connect(_ provider: Provider, token: String, replacing: Connection?) async throws {
@@ -574,6 +633,7 @@ final class MacStore {
         cancelWorkspaceRead()
         activityRead.invalidate()
         monitoringRead.invalidate()
+        webhookSwitchResults = nil
         closeBuild()
         pendingAction = nil
         pendingActionID = nil

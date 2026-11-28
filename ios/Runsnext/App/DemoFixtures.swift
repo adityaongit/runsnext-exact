@@ -254,4 +254,75 @@ enum DemoData {
                      updatedAt: now.addingTimeInterval(-max(age - duration, 0)), url: nil, environment: environment)
     }
 }
+
+// Project monitoring in the demo: API is on webhooks, Web waits for its first delivery, a Vercel project
+// needs its webhook set up by hand, and any other project still polls until "Use webhooks" is pressed.
+extension DemoData {
+    static let webhookRefused =
+        "Vercel did not allow runsnext to add a webhook to this project. Your token may need access to the project's team. Set it up by hand instead."
+
+    private enum MonitoringFixture { case webhooks, pending, setupRequired, polling }
+
+    private static func monitoringFixture(_ project: ProjectSummary) -> MonitoringFixture {
+        if project.provider == .vercel { return .setupRequired }
+        switch project.id {
+        case "circleci:api": return .webhooks
+        case "circleci:web": return .pending
+        default: return .polling
+        }
+    }
+
+    private static func project(_ id: String, scenario: DemoDataScenario) -> ProjectSummary? {
+        dataset(scenario).projects.first { $0.id == id }
+    }
+
+    static func monitoring(_ projectID: String, scenario: DemoDataScenario) -> ProjectMonitoring {
+        guard let project = project(projectID, scenario: scenario) else { return .init(mode: .legacy, hooks: [], pending: false) }
+        let source = "demo-source-" + projectID.replacingOccurrences(of: ":", with: "-")
+        switch monitoringFixture(project) {
+        case .webhooks:
+            return .init(mode: .webhook, hooks: [
+                .init(id: source, kind: .provider, configured: true, verified: true, lastDeliveryAt: now.addingTimeInterval(-163),
+                      automatic: true, pending: false, shared: true)
+            ], pending: false)
+        case .pending:
+            return waiting(source)
+        case .setupRequired:
+            return .init(mode: .legacy, hooks: [
+                .init(id: source, kind: .provider, configured: false, verified: false, lastDeliveryAt: nil,
+                      automatic: false, pending: false, shared: false, setupError: "Vercel did not allow runsnext to add a webhook (HTTP 403).")
+            ], pending: false)
+        case .polling:
+            return .init(mode: .legacy, hooks: [], pending: false)
+        }
+    }
+
+    private static func waiting(_ source: String) -> ProjectMonitoring {
+        .init(mode: .legacy, hooks: [
+            .init(id: source, kind: .provider, configured: true, verified: false, lastDeliveryAt: nil,
+                  automatic: true, pending: true, shared: false)
+        ], pending: true)
+    }
+
+    /// What "Use webhooks" leads to for a demo project.
+    static func requestWebhooks(_ projectID: String, scenario: DemoDataScenario) -> WebhookRequest {
+        guard let project = project(projectID, scenario: scenario) else { return .updated(monitoring(projectID, scenario: scenario)) }
+        switch monitoringFixture(project) {
+        case .webhooks: return .updated(monitoring(projectID, scenario: scenario))
+        case .setupRequired: return .setupRequired(webhookRefused)
+        case .pending, .polling: return .updated(waiting("demo-source-" + projectID.replacingOccurrences(of: ":", with: "-")))
+        }
+    }
+
+    /// One result per watched project, sorted by name the way the server sends them.
+    static func switchResults(_ scenario: DemoDataScenario) -> [WebhookSwitchResult] {
+        dataset(scenario).projects.filter(\.isWatched).sorted { $0.name < $1.name }.map { project in
+            switch monitoringFixture(project) {
+            case .webhooks: .init(projectId: project.id, outcome: .switched)
+            case .setupRequired: .init(projectId: project.id, outcome: .setupRequired, message: webhookRefused)
+            case .pending, .polling: .init(projectId: project.id, outcome: .pending)
+            }
+        }
+    }
+}
 #endif

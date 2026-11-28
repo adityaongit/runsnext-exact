@@ -73,6 +73,32 @@ public enum RunCopy {
         [build.branch, build.openApprovalJob?.name ?? build.workflowName].compactMap { $0 }.joined(separator: " • ")
     }
 
+    // Project monitoring: one-click webhooks, the manual fallback and switching every project at once.
+    public static let projectMonitoring = "Project monitoring"
+    public static let monitoringMode = "Mode"
+    public static let useWebhooks = "Use webhooks"
+    public static let useManualRefresh = "Use manual refresh"
+    public static let waitingForFirstDelivery = "Waiting for the first delivery. Polling continues until then."
+    public static let webhookSetup = "Setup"
+    public static let setUpAutomatically = "Set up automatically"
+    public static let setUpByHand = "Set up by hand"
+    public static let sharedWithOthers = "Shared with other runsnext users"
+    public static let notSwitched = "Not switched"
+    public static let monitoringHelp =
+        "Use webhooks adds a webhook to the project with your saved token. A project your teammates already set up switches at once. Manual refresh checks the provider only when you refresh the project."
+    public static let manualSetupHelp = "Add the delivery URL and signing key to the project's webhook settings yourself."
+    public static let createSigningKey = "Create signing key"
+    public static let secretWithheld = "This webhook is already set up, so its signing key is not shown again."
+    public static let switchAllProjects = "Switch all projects to webhooks"
+    public static let switchAllConfirmTitle = "Switch all projects to webhooks?"
+    public static let switchAllConfirmMessage =
+        "The server will add a webhook to each project in CircleCI or Vercel using the saved token. Each project keeps polling until its first delivery arrives."
+    public static let switchAll = "Switch all"
+    public static let switchingAll = "Switching projects to webhooks"
+    public static let switchAllResults = "Switch results"
+    public static let done = "Done"
+    public static let previewNothingSent = "This is a preview. Nothing was sent."
+
     public static let deploysSection = "Deploys"
     public static let productionBranches = "Production branches"
     public static let productionBranchesPlaceholder = "main, master"

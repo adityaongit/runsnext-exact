@@ -17,6 +17,7 @@ struct MacSettingsView: View {
     @State private var preferenceDraft: NotificationPreferences?
     @State private var deletingAccount = false
     @State private var loginStatus = SMAppService.mainApp.status
+    @State private var confirmingSwitchAll = false
 
     var body: some View {
         Form {
@@ -26,6 +27,9 @@ struct MacSettingsView: View {
             if let workspace = store.workspace {
                 connections(workspace.connections)
                 watchlist(workspace.projects, limit: workspace.watchLimit)
+                if workspace.projects.contains(where: \.isWatched) {
+                    projectMonitoring(workspace.projects)
+                }
                 preferences(preferenceDraft ?? workspace.preferences)
                 MacProductionBranchesSection(store: store, saved: workspace.productionBranches,
                                              isSupported: workspace.supportsProductionBranches)
@@ -91,6 +95,11 @@ struct MacSettingsView: View {
             Button("Disconnect", role: .destructive) { Task { await store.disconnect(connection) } }
         } message: { connection in
             Text("This removes \(connection.label) and its saved runs from both apps.")
+        }
+        .confirmationDialog(RunCopy.switchAllConfirmTitle, isPresented: $confirmingSwitchAll, titleVisibility: .visible) {
+            Button(RunCopy.switchAll) { Task { await store.switchAllToWebhooks() } }
+        } message: {
+            Text(RunCopy.switchAllConfirmMessage)
         }
         .confirmationDialog("Delete runsnext Account?", isPresented: $deletingAccount, titleVisibility: .visible) {
             Button("Delete Account", role: .destructive) { Task { await store.deleteAccount() } }
@@ -200,6 +209,29 @@ struct MacSettingsView: View {
         }
     }
 
+    /// Switches every watched project to webhooks at once and lists what happened to each.
+    private func projectMonitoring(_ projects: [ProjectSummary]) -> some View {
+        Section {
+            HStack {
+                Button(RunCopy.switchAllProjects) { confirmingSwitchAll = true }
+                    .disabled(store.switchingAllToWebhooks)
+                if store.switchingAllToWebhooks {
+                    ProgressView().controlSize(.small).accessibilityLabel(RunCopy.switchingAll)
+                }
+            }
+            if let results = store.webhookSwitchResults {
+                ForEach(results) { result in
+                    MacWebhookSwitchRow(result: result, name: projects.first { $0.id == result.projectId }?.name ?? result.projectId)
+                }
+                Button(RunCopy.done) { store.dismissWebhookSwitchResults() }
+            }
+        } header: {
+            Text(RunCopy.projectMonitoring)
+        } footer: {
+            Text(RunCopy.monitoringHelp)
+        }
+    }
+
     private func preferences(_ notifications: NotificationPreferences) -> some View {
         Section("Build Alerts on All Devices") {
             Toggle("Successful runs", isOn: preference(\.success, current: notifications))
@@ -232,6 +264,41 @@ struct MacSettingsView: View {
             else { try SMAppService.mainApp.unregister() }
         } catch { store.report(error) }
         loginStatus = SMAppService.mainApp.status
+    }
+}
+
+/// One project's result from switching every project to webhooks, in the monitoring screen's words.
+private struct MacWebhookSwitchRow: View {
+    let result: WebhookSwitchResult
+    let name: String
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: symbol).foregroundStyle(tint).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name).font(RunType.rowTitle).foregroundStyle(Palette.text)
+                Text(result.detail).font(RunType.rowMeta).foregroundStyle(Palette.textSecondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var symbol: String {
+        switch result.outcome {
+        case .switched: "checkmark.circle.fill"
+        case .pending: "clock"
+        case .setupRequired: "wrench.and.screwdriver"
+        case .error: "exclamationmark.triangle.fill"
+        }
+    }
+
+    private var tint: Color {
+        switch result.outcome {
+        case .switched: Palette.success
+        case .pending: Palette.textMuted
+        case .setupRequired: Palette.warning
+        case .error: Palette.danger
+        }
     }
 }
 
@@ -340,6 +407,8 @@ private struct MacMonitoringSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var configuration: ProjectMonitoring?
+    /// The provider's refusal from the last "Use webhooks", in the server's words.
+    @State private var setupMessage: String?
     @State private var freshHook: HookConfiguration?
     @State private var vercelSecret = ""
     @State private var busy = false
@@ -351,36 +420,48 @@ private struct MacMonitoringSheet: View {
             Text("Monitoring").font(.title2.weight(.semibold))
             Text(project.repository ?? project.name).foregroundStyle(.secondary)
             if let configuration {
+                let state = MonitoringState.resolve(configuration, setupMessage: setupMessage)
                 Form {
                     Section("Update source") {
-                        let verified = configuration.hooks.contains { $0.kind == .provider && $0.verified }
-                        Picker("Mode", selection: Binding(get: { configuration.mode }, set: updateMode)) {
-                            if configuration.mode == .legacy {
-                                Text("Legacy monitoring").tag(MonitoringMode.legacy)
-                            }
-                            if verified || configuration.mode == .webhook {
-                                Text("Webhook").tag(MonitoringMode.webhook)
-                            }
-                            Text("Manual refresh").tag(MonitoringMode.manual)
+                        LabeledContent(RunCopy.monitoringMode, value: configuration.mode.title)
+                        if let detail = state.detail {
+                            Text(detail).foregroundStyle(.secondary)
                         }
-                        if !verified {
+                        if let hook = configuration.providerHook {
+                            if let method = hook.setupMethod { LabeledContent(RunCopy.webhookSetup, value: method) }
+                            if hook.isShared { Text(RunCopy.sharedWithOthers).foregroundStyle(.secondary) }
+                        }
+                        HStack {
+                            if configuration.mode != .webhook && !configuration.isPending {
+                                Button(RunCopy.useWebhooks) { useWebhooks() }
+                                    .buttonStyle(.borderedProminent)
+                                    .disabled(!configuration.canRequestWebhooks)
+                            }
+                            if configuration.mode != .manual {
+                                Button(RunCopy.useManualRefresh) { updateMode(.manual) }
+                            }
+                        }
+                        if !configuration.supportsAutomaticSetup, configuration.providerHook?.verified != true {
                             Text("Send a real provider event to verify the webhook before switching.")
                                 .foregroundStyle(.secondary)
                         }
                     }
-                    Section("Provider webhook") {
-                        hookFields(.provider, hook: configuration.hooks.first { $0.kind == .provider })
-                        if project.provider == .circleci {
-                            Text("In CircleCI project settings, enable Workflow Completed and Job Completed.")
-                                .foregroundStyle(.secondary)
-                        } else {
-                            Text("In Vercel, scope the webhook to this project and enable deployment created, succeeded, error, and canceled events.")
-                                .foregroundStyle(.secondary)
-                        }
-                        if project.provider == .vercel, let hook = configuration.hooks.first(where: { $0.kind == .provider }) {
-                            SecureField(hook.configured ? "Replacement signing secret" : "Vercel signing secret", text: $vercelSecret)
-                            Button("Save Signing Secret") { setup(.provider, secret: vercelSecret) }
-                                .disabled(vercelSecret.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    if configuration.showsManualSetup(state) {
+                        Section("Provider webhook") {
+                            hookFields(.provider, hook: configuration.providerHook)
+                            Text(RunCopy.manualSetupHelp).foregroundStyle(.secondary)
+                            if project.provider == .circleci {
+                                Text("In CircleCI project settings, enable Workflow Completed and Job Completed.")
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                Text("In Vercel, scope the webhook to this project and enable deployment created, succeeded, error, and canceled events.")
+                                    .foregroundStyle(.secondary)
+                            }
+                            if project.provider == .vercel, let hook = configuration.providerHook {
+                                SecureField(hook.configured ? "Replacement signing secret" : "Vercel signing secret", text: $vercelSecret)
+                                Button("Save Signing Secret") { setup(.provider, secret: vercelSecret) }
+                                    .disabled(vercelSecret.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            }
                         }
                     }
                     if project.provider == .circleci {
@@ -404,7 +485,7 @@ private struct MacMonitoringSheet: View {
             }
         }
         .padding(20)
-        .frame(width: 515, height: 460, alignment: .topLeading)
+        .frame(width: 515, height: 520, alignment: .topLeading)
         .task(id: project.id) { await load() }
         .onDisappear { store.dismissMonitoring() }
         .interactiveDismissDisabled(busy)
@@ -423,14 +504,20 @@ private struct MacMonitoringSheet: View {
                 copyable(endpoint.absoluteString, label: "Copy delivery URL").textSelection(.enabled)
             }
             LabeledContent("Last delivery", value: hook.lastDeliveryAt.map { $0.formatted() } ?? "Waiting")
-            if project.provider == .circleci {
+            if project.provider == .circleci, !hook.configured {
+                Button(RunCopy.createSigningKey) { setup(kind) }
+            } else if project.provider == .circleci, hook.canReplaceSecret {
                 Button("Replace Signing Key…") { replaceHook = kind }
             }
         } else {
             Button("Create Delivery URL") { setup(kind) }
         }
-        if let freshHook, freshHook.kind == kind, let secret = freshHook.secret {
-            Button("Copy New Signing Key") { copy(secret) }
+        if let freshHook, freshHook.kind == kind {
+            if let secret = freshHook.secret {
+                Button("Copy New Signing Key") { copy(secret) }
+            } else if freshHook.secretWithheld {
+                Text(RunCopy.secretWithheld).foregroundStyle(.secondary)
+            }
         }
     }
 
@@ -456,19 +543,31 @@ private struct MacMonitoringSheet: View {
         } catch { self.error = error.localizedDescription }
     }
 
+    private func useWebhooks() {
+        apply {
+            switch try await store.requestWebhooks(project) {
+            case .updated(let status):
+                configuration = status
+                setupMessage = nil
+            case .setupRequired(let message):
+                setupMessage = message
+                await load()
+            }
+        }
+    }
+
     private func updateMode(_ mode: MonitoringMode) {
         apply {
-            configuration = try await store.api.setMonitoringMode(project.id, mode: mode)
-            store.requestWorkspaceUpdate(afterChange: true)
+            configuration = try await store.setMonitoringMode(project, mode: mode)
+            setupMessage = nil
         }
     }
 
     private func setup(_ kind: HookKind, secret: String? = nil) {
         apply {
-            freshHook = try await store.api.configureHook(project.id, kind: kind, secret: secret)
+            freshHook = try await store.configureHook(project, kind: kind, secret: secret)
             vercelSecret = ""
             await load()
-            store.requestWorkspaceUpdate(afterChange: true)
         }
     }
 
