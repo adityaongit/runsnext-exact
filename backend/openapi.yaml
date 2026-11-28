@@ -587,6 +587,7 @@
       },
       "put": {
         "summary": "Choose a monitoring mode for an owned project",
+        "description": "webhook switches at once when the project's shared source is verified. Otherwise the server registers the provider webhook with this account's saved token and answers with pending: true; polling continues until the first verified delivery switches the project. legacy and manual remove the project's subscriptions; the last subscriber's departure removes a webhook runsnext registered.",
         "requestBody": {
           "required": true,
           "content": { "application/json": { "schema": {
@@ -596,7 +597,7 @@
         },
         "responses": {
           "200": { "description": "Monitoring status", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProjectMonitoring" } } } },
-          "409": { "description": "Provider completion is unverified, or legacy monitoring is disabled" },
+          "409": { "description": "webhook_setup_required: the provider refused the webhook, so set it up by hand (the message says why); provider_reconnect: reconnect first; legacy_monitoring_disabled" },
           "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "description": "Error", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
@@ -605,7 +606,8 @@
     "/v1/projects/{id}/hooks": {
       "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
       "post": {
-        "summary": "Create or rotate a webhook endpoint",
+        "summary": "Subscribe to the project's shared webhook source for manual setup",
+        "description": "Kept for the manual fallback and older app builds. Returns a CircleCI signing secret only when this call created the source or rotated it; rotation happens only while the source is unverified and was not registered by runsnext. Otherwise secret is null and shared is true. A Vercel secret sent for a verified or registered source is ignored.",
         "requestBody": {
           "required": true,
           "content": { "application/json": { "schema": {
@@ -622,10 +624,21 @@
             "content": { "application/json": { "schema": {
               "allOf": [
                 { "$ref": "#/components/schemas/HookStatus" },
-                { "type": "object", "required": ["secret"], "properties": { "secret": { "type": ["string", "null"] } } }
+                { "type": "object", "required": ["secret"], "properties": { "secret": { "type": ["string", "null"] }, "shared": { "type": "boolean" } } }
               ]
             } } }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "description": "Error", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/v1/monitoring/webhooks": {
+      "post": {
+        "summary": "Switch every watched project to webhooks",
+        "description": "Runs the webhook flow of PUT /v1/projects/{id}/monitoring for each watched project not yet in webhook mode, adding a webhook in CircleCI or Vercel with the saved token where needed. One result per watched project, in name order; a failure does not stop the rest. Repeating the call adds nothing.",
+        "responses": {
+          "200": { "description": "One outcome per watched project", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WebhookSwitchResult" } } } },
           "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "description": "Error", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
@@ -645,7 +658,8 @@
     "/v1/webhooks/{id}": {
       "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
       "post": {
-        "summary": "Accept a signed provider delivery for a configured endpoint",
+        "summary": "Accept a signed provider delivery for a shared webhook source",
+        "description": "The id is the source id. One delivery is queued per watched project subscribed to the source; each is applied only after that account's own token reads the run.",
         "security": [],
         "parameters": [
           { "name": "Circleci-Signature", "in": "header", "description": "CircleCI HMAC-SHA256 in v1=<hex> format.", "schema": { "type": "string" } },
@@ -1564,13 +1578,18 @@
       "HookKind": { "type": "string", "enum": ["provider", "circleci-signal"] },
       "HookStatus": {
         "type": "object",
+        "description": "The project's subscription to a shared webhook source. One source serves every runsnext account watching the same remote project; its id is the delivery URL's id.",
         "required": ["id", "kind", "configured", "verified", "lastDeliveryAt"],
         "properties": {
           "id": { "type": "string", "format": "uuid" },
           "kind": { "$ref": "#/components/schemas/HookKind" },
           "configured": { "type": "boolean" },
           "verified": { "type": "boolean" },
-          "lastDeliveryAt": { "type": ["string", "null"], "format": "date-time" }
+          "lastDeliveryAt": { "type": ["string", "null"], "format": "date-time" },
+          "automatic": { "type": "boolean", "description": "runsnext registered the provider webhook itself." },
+          "pending": { "type": "boolean", "description": "This project switches to webhooks on the source's first verified delivery." },
+          "shared": { "type": "boolean", "description": "Another runsnext project subscribes to this source. Never says whose." },
+          "setupError": { "type": ["string", "null"], "description": "Why the provider refused to add or remove the webhook, if it did." }
         }
       },
       "ProjectMonitoring": {
@@ -1578,7 +1597,26 @@
         "required": ["mode", "hooks"],
         "properties": {
           "mode": { "$ref": "#/components/schemas/MonitoringMode" },
+          "pending": { "type": "boolean", "description": "Webhooks were requested; polling continues until the first verified delivery." },
           "hooks": { "type": "array", "items": { "$ref": "#/components/schemas/HookStatus" } }
+        }
+      },
+      "WebhookSwitchResult": {
+        "type": "object",
+        "required": ["items"],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["projectId", "outcome"],
+              "properties": {
+                "projectId": { "type": "string", "format": "uuid" },
+                "outcome": { "type": "string", "enum": ["switched", "pending", "setup_required", "error"] },
+                "message": { "type": "string", "description": "Why the project needs manual setup, or what went wrong." }
+              }
+            }
+          }
         }
       },
       "Workspace": {

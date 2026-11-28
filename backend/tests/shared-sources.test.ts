@@ -114,7 +114,8 @@ async function processAll(hooks: Webhooks, eventKey: string) {
 async function sharedCircleSource(providers: ProviderClient, ...members: Awaited<ReturnType<typeof member>>[]) {
     const hooks = new Webhooks(db, providers, enqueue);
     const hook = await hooks.configure(members[0]!.accountId, members[0]!.projectId, 'provider');
-    const probe = circleEvent();
+    const key = (await one<{ remote_key: string }>(db, 'SELECT remote_key FROM webhook_sources WHERE id=$1', [hook.id]))!.remote_key;
+    const probe = circleEvent(undefined, undefined, key);
     await hooks.receive(hook.id, signed(hook.id, probe, hook.secret!));
     await processAll(hooks, probe.id);
     for (const each of members) await hooks.setMode(each.accountId, each.projectId, 'webhook');
@@ -503,6 +504,52 @@ describe('automatic Vercel registration', () => {
             { method: 'DELETE', url: 'https://api.vercel.com/v1/webhooks/hook_1?teamId=team_run', body: undefined },
             { method: 'POST', url: 'https://api.vercel.com/v1/webhooks?teamId=team_scope', body: expect.objectContaining({ projectIds: ['prj_run'] }) },
         ]);
+    });
+});
+
+describe('switch all projects to webhooks', () => {
+    async function another(accountId: string, kind: Provider, remoteId: string, metadata: Record<string, string>, name: string, token = `token-${randomUUID()}`) {
+        const connectionId = randomUUID(), projectId = randomUUID();
+        await db.query('INSERT INTO connections(id,account_id,provider,label,credential) VALUES($1,$2,$3,$4,$5)',
+            [connectionId, accountId, kind, 'Team', sealProviderCredential(token, accountId, connectionId)]);
+        await db.query('INSERT INTO projects(id,connection_id,remote_id,name,watched,metadata) VALUES($1,$2,$3,$4,true,$5)',
+            [projectId, connectionId, remoteId, name, JSON.stringify(metadata)]);
+        return { projectId, token };
+    }
+
+    it('reports one outcome per watched project, keeps going past failures and repeats without new work', async () => {
+        const refusedToken = 'token-refused', flakyToken = 'token-flaky';
+        const providers = stub(() => 'ok', token => token === refusedToken ? 403 : token === flakyToken ? 503 : 'ok');
+        const teammate = await member('circleci', { slug: 'gh/fntune/shared', remoteId: 'github/fntune/shared' });
+        await sharedCircleSource(providers, teammate);
+        const owner = await member('circleci');
+        const shared = await another(owner.accountId, 'circleci', 'github/fntune/shared', { slug: 'gh/fntune/shared' }, 'B shared');
+        const refused = await another(owner.accountId, 'vercel', 'prj_refused', { teamId: 'team_run' }, 'C refused', refusedToken);
+        const flaky = await another(owner.accountId, 'circleci', 'github/fntune/flaky', { slug: 'gh/fntune/flaky' }, 'D flaky', flakyToken);
+        await db.query("UPDATE projects SET name='A app' WHERE id=$1", [owner.projectId]);
+        await db.query('INSERT INTO projects(id,connection_id,remote_id,name,watched) SELECT $1,connection_id,$2,$3,false FROM projects WHERE id=$4',
+            [randomUUID(), 'github/fntune/unwatched', 'E unwatched', owner.projectId]);
+        mock(providers.registerWebhook).mockClear();
+        const app = createApp({ db, providers, enqueue });
+        const run = async () => {
+            const response = await app.request('/v1/monitoring/webhooks', { method: 'POST', headers: { Authorization: `Bearer ${owner.accessToken}` } });
+            expect(response.status).toBe(200);
+            return (await response.json()).items;
+        };
+        const expected = [
+            { projectId: owner.projectId, outcome: 'pending' },
+            { projectId: shared.projectId, outcome: 'switched' },
+            { projectId: refused.projectId, outcome: 'setup_required', message: 'Vercel did not allow runsnext to add a webhook to this project. Your token may need access to the project\'s team. Set it up by hand instead.' },
+            { projectId: flaky.projectId, outcome: 'error', message: 'CircleCI is temporarily unavailable. Try again.' },
+        ];
+        expect(await run()).toEqual(expected);
+        expect(providers.registerWebhook).toHaveBeenCalledTimes(3);
+        expect((await db.query('SELECT id FROM webhook_sources WHERE remote_webhook_id IS NOT NULL')).rows).toHaveLength(1);
+        expect(await run()).toEqual(expected);
+        // Only the refused and the unavailable projects asked again; the pending one is already registered.
+        expect(providers.registerWebhook).toHaveBeenCalledTimes(5);
+        expect((await db.query('SELECT id FROM webhook_sources WHERE remote_webhook_id IS NOT NULL')).rows).toHaveLength(1);
+        expect((await db.query('SELECT project_id FROM webhook_subscriptions WHERE switch_on_verify')).rows).toEqual([{ project_id: owner.projectId }]);
     });
 });
 

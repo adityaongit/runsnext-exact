@@ -237,6 +237,33 @@ export class Webhooks {
         return undefined;
     }
 
+    // Switch all: the webhook flow for every watched project of the account, one outcome each. A project already in
+    // webhook mode reports switched without any work, so repeating the call repeats the answer and adds nothing.
+    async switchAll(accountId: string) {
+        const projects = await this.db.query<HookOwner>(`${ownerSQL} WHERE c.account_id=$1 AND p.watched ORDER BY p.name,p.id`, [accountId]);
+        const items: { projectId: string; outcome: 'switched' | 'pending' | 'setup_required' | 'error'; message?: string }[] = [];
+        for (const project of projects.rows) {
+            if (project.monitoring_mode === 'webhook') {
+                items.push({ projectId: project.id, outcome: 'switched' });
+                continue;
+            }
+            try {
+                const status = await this.useWebhooks(accountId, project);
+                items.push({ projectId: project.id, outcome: status.mode === 'webhook' ? 'switched' : 'pending' });
+            } catch (error) {
+                if (error instanceof ApiError) {
+                    items.push({ projectId: project.id, outcome: error.code === 'webhook_setup_required' ? 'setup_required' : 'error', message: error.message });
+                } else {
+                    // Provider payloads and credentials stay out of logs and responses.
+                    if (!(error instanceof ProviderError)) console.error('switch_all_failed', { kind: error instanceof Error ? error.name : typeof error });
+                    items.push({ projectId: project.id, outcome: 'error', message: error instanceof ProviderError
+                        ? `${providerName(project.provider)} is temporarily unavailable. Try again.` : 'This project could not be switched. Try again.' });
+                }
+            }
+        }
+        return { items };
+    }
+
     async refresh(accountId: string, projectId: string) {
         await ownedProject(this.db, accountId, projectId);
         const ids = await pollProject(this.db, this.providers, projectId, accountId);

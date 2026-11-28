@@ -157,6 +157,7 @@ export function createApp(deps: AppDependencies) {
         const { mode } = await json(c, z.object({ mode: z.enum(['legacy', 'webhook', 'manual']) }).strict());
         return c.json(await webhooks.setMode(c.get('accountId'), UUID.parse(c.req.param('id')), mode));
     });
+    app.post('/v1/monitoring/webhooks', requireSession, writeLimit, async c => c.json(await webhooks.switchAll(c.get('accountId'))));
     app.post('/v1/projects/:id/hooks', requireSession, writeLimit, async c => {
         const { kind, secret } = await json(c, z.object({
             kind: z.enum(['provider', 'circleci-signal']),
