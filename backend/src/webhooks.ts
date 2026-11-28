@@ -32,10 +32,17 @@ const subscribedSQL = `SELECT s.*,w.switch_on_verify,
 const connectionOf = (owner: HookOwner): Connection => ({ id: owner.connection_id, account_id: owner.account_id, provider: owner.provider,
     label: owner.label, credential: owner.credential, scope_id: owner.scope_id, needs_reconnect: owner.needs_reconnect });
 
+// shared says only that another project subscribes, never whose.
 function hookJSON(hook: Subscribed) {
     return { id: hook.id, kind: hook.kind, configured: hook.secret !== null, verified: hook.verified_at !== null,
-        lastDeliveryAt: hook.last_delivery_at ? new Date(hook.last_delivery_at).toISOString() : null };
+        lastDeliveryAt: hook.last_delivery_at ? new Date(hook.last_delivery_at).toISOString() : null,
+        automatic: hook.remote_webhook_id !== null, pending: hook.switch_on_verify, shared: hook.subscribers > 1,
+        setupError: hook.registration_error };
 }
+
+const providerName = (provider: Provider) => provider === 'circleci' ? 'CircleCI' : 'Vercel';
+// The apps show this message beside the manual setup steps.
+export function setupRequired(message: string) { return new ApiError(409, 'webhook_setup_required', message); }
 
 async function ownedProject(db: Query, accountId: string, projectId: string, lock = false) {
     const project = await one<HookOwner>(db, `${ownerSQL} WHERE p.id=$1 AND c.account_id=$2${lock ? ' FOR UPDATE OF p' : ''}`,
@@ -46,7 +53,8 @@ async function ownedProject(db: Query, accountId: string, projectId: string, loc
 
 async function statusFor(db: Query, project: Watched) {
     const hooks = await db.query<Subscribed>(`${subscribedSQL} WHERE w.project_id=$1 ORDER BY s.kind`, [project.id]);
-    return { mode: project.monitoring_mode, hooks: hooks.rows.map(hookJSON) };
+    const provider = hooks.rows.find(hook => hook.kind === 'provider');
+    return { mode: project.monitoring_mode, pending: provider?.switch_on_verify ?? false, hooks: hooks.rows.map(hookJSON) };
 }
 
 // Find or create the shared source and lock it. Locks go source first, then project, everywhere.
@@ -64,11 +72,13 @@ async function lockSource(tx: Query, provider: Provider, key: string, kind: Hook
 }
 
 // A project holds one subscription per kind. Returns the source it left, if its key changed.
+// Asking to switch on verification sets the flag; the manual path never clears a pending switch.
 async function subscribe(tx: Query, projectId: string, source: Source, switchOnVerify: boolean) {
     const left = await tx.query<{ source_id: string }>('DELETE FROM webhook_subscriptions WHERE project_id=$1 AND kind=$2 AND source_id<>$3 RETURNING source_id',
         [projectId, source.kind, source.id]);
     await tx.query(`INSERT INTO webhook_subscriptions(project_id,source_id,kind,switch_on_verify) VALUES($1,$2,$3,$4)
-        ON CONFLICT(project_id,source_id) DO NOTHING`, [projectId, source.id, source.kind, switchOnVerify]);
+        ON CONFLICT(project_id,source_id) DO UPDATE SET switch_on_verify=webhook_subscriptions.switch_on_verify OR EXCLUDED.switch_on_verify`,
+        [projectId, source.id, source.kind, switchOnVerify]);
     return left.rows.map(row => row.source_id);
 }
 
@@ -150,17 +160,25 @@ export class Webhooks {
         return result.status;
     }
 
+    // Webhooks for one project. A verified source (perhaps a teammate's) switches at once. A source still waiting for
+    // its first delivery subscribes with a pending switch, and polling carries on until that delivery verifies it.
     private async useWebhooks(accountId: string, found: HookOwner) {
+        if (found.needs_reconnect) throw new ApiError(409, 'provider_reconnect', 'Reconnect the provider account before switching to webhooks.');
         const result = await this.db.transaction(async tx => {
             const source = await lockSource(tx, found.provider, webhookSourceKey(found.provider, found), 'provider');
             const project = await ownedProject(tx, accountId, found.id, true);
-            if (!source?.verified_at || project.needs_reconnect) {
-                throw new ApiError(409, 'webhook_unverified', 'Verify a provider completion event before switching to webhooks.');
+            if (source?.verified_at) {
+                const left = await subscribe(tx, project.id, source, false);
+                await switchToWebhooks(tx, [project.id]);
+                return { left, status: await statusFor(tx, { ...project, monitoring_mode: 'webhook' }) };
             }
-            const left = await subscribe(tx, project.id, source, false);
-            await switchToWebhooks(tx, [project.id]);
-            return { left, status: await statusFor(tx, { ...project, monitoring_mode: 'webhook' }) };
+            if (source && (source.secret !== null || source.remote_webhook_id !== null)) {
+                const left = await subscribe(tx, project.id, source, project.monitoring_mode !== 'webhook');
+                return { left, status: await statusFor(tx, project) };
+            }
+            return null;
         });
+        if (!result) throw setupRequired(`runsnext cannot add a ${providerName(found.provider)} webhook to this project yet. Set it up by hand instead.`);
         await this.release(result.left);
         return result.status;
     }
@@ -316,6 +334,15 @@ export class Webhooks {
             }
             if (verified && event.verifiesHook) {
                 await tx.query('UPDATE webhook_sources SET verified_at=now() WHERE id=$1 AND verified_at IS NULL', [receipt.source_id]);
+                // Every project waiting on this source switches now. This event predates their switch, so it is not applied to them.
+                const waiting = await tx.query<{ id: string }>(`SELECT p.id FROM webhook_subscriptions w JOIN projects p ON p.id=w.project_id
+                    JOIN connections c ON c.id=p.connection_id
+                    WHERE w.source_id=$1 AND w.switch_on_verify AND p.watched AND NOT c.needs_reconnect ORDER BY p.id FOR UPDATE OF p`, [receipt.source_id]);
+                const ids = waiting.rows.map(row => row.id);
+                if (ids.length) {
+                    await switchToWebhooks(tx, ids);
+                    await tx.query('UPDATE webhook_subscriptions SET switch_on_verify=false WHERE source_id=$1 AND project_id=ANY($2::uuid[])', [receipt.source_id, ids]);
+                }
             }
             await tx.query('UPDATE webhook_deliveries SET processed_at=now(),outbox_ids=$2 WHERE id=$1', [id, pushes]);
             return { pushes, observedBuilds, connection, project };
@@ -334,9 +361,11 @@ export async function publishPushIds(ids: string[], enqueue: Enqueue) {
     for (const id of ids) await enqueue('push', id, `push:${id}:${bucket}`);
 }
 
+// legacy counts every polled project; pending is the part of it already waiting for its source's first delivery.
 export async function cutoverReadiness(db: Query) {
-    const count = await one<{ legacy: number; unverified: number }>(db, `SELECT
+    const count = await one<{ legacy: number; pending: number; unverified: number }>(db, `SELECT
         (count(*) FILTER (WHERE p.monitoring_mode='legacy'))::integer AS legacy,
+        (count(*) FILTER (WHERE p.monitoring_mode='legacy' AND w.switch_on_verify))::integer AS pending,
         (count(*) FILTER (WHERE p.monitoring_mode='webhook' AND (c.needs_reconnect OR s.verified_at IS NULL)))::integer AS unverified
         FROM projects p JOIN connections c ON c.id=p.connection_id
         LEFT JOIN webhook_subscriptions w ON w.project_id=p.id AND w.kind='provider'

@@ -94,7 +94,8 @@ describe('provider-event monitoring', () => {
         expect((await app.fetch(request)).status).toBe(202);
         expect(enqueue).not.toHaveBeenCalled();
         expect((await hooks.get(owner.accountId, owner.projectId)).hooks).toEqual([
-            { id: hook.id, configured: true, kind: 'provider', lastDeliveryAt: null, verified: false },
+            { id: hook.id, configured: true, kind: 'provider', lastDeliveryAt: null, verified: false,
+                automatic: false, pending: false, shared: false, setupError: null },
         ]);
         expect((await db.query('SELECT id FROM webhook_events')).rows).toHaveLength(0);
     });
@@ -103,7 +104,8 @@ describe('provider-event monitoring', () => {
         const owner = await seed(), stranger = await seed(), hooks = new Webhooks(db, provider, enqueue);
         const hook = await hooks.configure(owner.accountId, owner.projectId, 'provider');
         await expect(hooks.get(stranger.accountId, owner.projectId)).rejects.toMatchObject({ status: 404 });
-        await expect(hooks.setMode(owner.accountId, owner.projectId, 'webhook')).rejects.toMatchObject({ code: 'webhook_unverified' });
+        // Before verification the switch waits for the first delivery, and polling carries on.
+        expect(await hooks.setMode(owner.accountId, owner.projectId, 'webhook')).toMatchObject({ mode: 'legacy', pending: true, hooks: [{ pending: true }] });
         const app = createApp({ db, providers: provider, enqueue });
         const event = circleEvent('workflow-completed');
         expect((await app.fetch(signed(hook.id, event, 'wrong-secret'))).status).toBe(401);

@@ -11,6 +11,7 @@ import type { ProviderClient, ProviderProject } from '../src/providers/contracts
 import { one, type Database } from '../src/storage.js';
 import { ProviderError, type Provider, type ProviderBuild } from '../src/types.js';
 import { webhookSourceKey } from '../src/webhook-payload.js';
+import { pollProject } from '../src/monitor.js';
 import { cutoverReadiness, Webhooks } from '../src/webhooks.js';
 
 let pg: PGlite;
@@ -229,6 +230,45 @@ describe('shared webhook sources', () => {
         expect((await db.query('SELECT id FROM builds WHERE project_id=$1', [moved.projectId])).rows).toHaveLength(0);
         expect((await deliveries(event.id)).every(row => row.processed_at)).toBe(true);
         expect((providers.detail as ReturnType<typeof vi.fn>).mock.calls.map(call => call[2].token)).not.toContain(moved.token);
+    });
+
+    it('keeps polling a pending project and switches every waiting project on the first verified delivery', async () => {
+        const providers = stub(), first = await member(), second = await member();
+        const hooks = new Webhooks(db, providers, enqueue);
+        const hook = await hooks.configure(first.accountId, first.projectId, 'provider');
+        expect(await hooks.setMode(second.accountId, second.projectId, 'webhook')).toMatchObject({ mode: 'legacy', pending: true,
+            hooks: [{ id: hook.id, pending: true, shared: true, verified: false, automatic: false }] });
+        expect(await hooks.setMode(first.accountId, first.projectId, 'webhook')).toMatchObject({ mode: 'legacy', pending: true });
+        expect(await cutoverReadiness(db)).toMatchObject({ ready: false, legacy: 2, pending: 2, unverified: 0 });
+        await pollProject(db, providers, second.projectId);
+        expect(providers.builds).toHaveBeenCalledTimes(1);
+        const event = circleEvent();
+        await hooks.receive(hook.id, signed(hook.id, event, hook.secret!));
+        const [delivery] = await deliveries(event.id);
+        await db.query('UPDATE webhook_deliveries SET next_attempt_at=now() WHERE id=$1', [delivery!.id]);
+        await hooks.process(delivery!.id);
+        // One verified delivery switched both projects in the same transaction.
+        expect((await db.query("SELECT id FROM projects WHERE monitoring_mode='webhook'")).rows).toHaveLength(2);
+        expect((await db.query('SELECT project_id FROM webhook_subscriptions WHERE switch_on_verify')).rows).toHaveLength(0);
+        expect(await hooks.get(second.accountId, second.projectId)).toMatchObject({ mode: 'webhook', pending: false, hooks: [{ verified: true, pending: false }] });
+        await processAll(hooks, event.id);
+        expect((await db.query('SELECT id FROM builds')).rows).toHaveLength(0);
+        expect(await cutoverReadiness(db)).toMatchObject({ ready: true, legacy: 0, pending: 0, unverified: 0 });
+        await pollProject(db, providers, second.projectId);
+        expect(providers.builds).toHaveBeenCalledTimes(1);
+        const next = circleEvent();
+        await hooks.receive(hook.id, signed(hook.id, next, hook.secret!));
+        await processAll(hooks, next.id);
+        expect((await db.query('SELECT id FROM builds')).rows).toHaveLength(2);
+    });
+
+    it('switches a second account at once when the source is already verified', async () => {
+        const providers = stub(), first = await member(), second = await member();
+        const { hooks } = await sharedCircleSource(providers, first);
+        const reads = (providers.webhookDetail as ReturnType<typeof vi.fn>).mock.calls.length;
+        expect(await hooks.setMode(second.accountId, second.projectId, 'webhook')).toMatchObject({ mode: 'webhook', pending: false, hooks: [{ verified: true, shared: true }] });
+        expect((providers.webhookDetail as ReturnType<typeof vi.fn>).mock.calls.length).toBe(reads);
+        expect(providers.builds).not.toHaveBeenCalled();
     });
 
     it('counts webhook projects without a verified source as unverified', async () => {
