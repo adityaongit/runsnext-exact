@@ -196,7 +196,8 @@ export class Webhooks {
         return result.status;
     }
 
-    // Registers the source's webhook, or replaces the secret of one registered earlier whose secret was cleared.
+    // Registers the source's webhook, or replaces the secret of one registered earlier whose secret was cleared:
+    // CircleCI takes a new secret in place; a Vercel webhook is removed and created again, since Vercel issues the secret.
     // Runs inside the caller's transaction, holding the source lock, so two accounts never both register it.
     private async register(tx: Query, source: Source, project: HookOwner): Promise<{ reason: string; message: string } | undefined> {
         const name = providerName(source.provider);
@@ -209,6 +210,12 @@ export class Webhooks {
         const secret = source.provider === 'circleci' ? opaqueToken() : undefined;
         let registered;
         try {
+            if (source.remote_webhook_id !== null && source.provider === 'vercel') {
+                // The old webhook may already be gone, for example with the team the project left.
+                await this.providers.removeWebhook?.(source.remote_webhook_id, target, access).catch(error => {
+                    console.warn('webhook_removal_failed', { source: source.id, status: error instanceof ProviderError ? error.status : undefined });
+                });
+            }
             registered = source.remote_webhook_id !== null && this.providers.updateWebhook && source.provider === 'circleci'
                 ? await this.providers.updateWebhook(source.remote_webhook_id, target, { url, secret }, access).catch(error => {
                     if (error instanceof ProviderError && error.status === 404) return registerWebhook.call(this.providers, target, { url, secret }, access);

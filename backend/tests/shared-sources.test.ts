@@ -445,6 +445,67 @@ describe('automatic CircleCI registration', () => {
     });
 });
 
+describe('automatic Vercel registration', () => {
+    it('stores the secret Vercel issues and verifies its signed deliveries', async () => {
+        const providers = stub(), owner = await member('vercel'), teammate = await member('vercel');
+        const hooks = new Webhooks(db, providers, enqueue);
+        const pending = await hooks.setMode(owner.accountId, owner.projectId, 'webhook');
+        expect(pending).toMatchObject({ mode: 'legacy', pending: true, hooks: [{ automatic: true, configured: true }] });
+        const source = pending.hooks[0]!.id;
+        expect(mock(providers.registerWebhook).mock.calls[0]![1]).toEqual({ url: `https://runsnext.example/v1/webhooks/${source}`, secret: undefined });
+        expect(await hooks.setMode(teammate.accountId, teammate.projectId, 'webhook')).toMatchObject({ pending: true, hooks: [{ id: source, shared: true }] });
+        // A secret typed in later for this source is ignored, never swapped in.
+        expect(await hooks.configure(teammate.accountId, teammate.projectId, 'provider', 'x'.repeat(32))).toMatchObject({ id: source, secret: null, shared: true });
+        const secret = await registeredSecret(providers);
+        const app = createApp({ db, providers, enqueue });
+        expect((await app.fetch(signed(source, vercelEvent(), 'x'.repeat(32), 'vercel'))).status).toBe(401);
+        const event = vercelEvent();
+        expect((await app.fetch(signed(source, event, secret, 'vercel'))).status).toBe(202);
+        await processAll(hooks, event.id);
+        expect((await db.query("SELECT id FROM projects WHERE monitoring_mode='webhook'")).rows).toHaveLength(2);
+        expect(providers.registerWebhook).toHaveBeenCalledTimes(1);
+    });
+
+    it('creates the webhook again in the new team after the project moves', async () => {
+        const providers = stub(), owner = await member('vercel'), hooks = new Webhooks(db, providers, enqueue);
+        const source = (await hooks.setMode(owner.accountId, owner.projectId, 'webhook')).hooks[0]!.id;
+        const first = await one<{ remote_webhook_id: string }>(db, 'SELECT remote_webhook_id FROM webhook_sources WHERE id=$1', [source]);
+        const probe = vercelEvent();
+        await hooks.receive(source, signed(source, probe, await registeredSecret(providers), 'vercel'));
+        await processAll(hooks, probe.id);
+        await db.query(`UPDATE projects SET metadata='{"teamId":"team_next"}'::jsonb WHERE id=$1`, [owner.projectId]);
+        expect(await hooks.get(owner.accountId, owner.projectId)).toMatchObject({ mode: 'webhook', hooks: [{ configured: false, verified: false, automatic: true }] });
+        await hooks.setMode(owner.accountId, owner.projectId, 'webhook');
+        expect(mock(providers.removeWebhook).mock.calls[0]![0]).toBe(first!.remote_webhook_id);
+        expect(providers.registerWebhook).toHaveBeenCalledTimes(2);
+        expect(mock(providers.registerWebhook).mock.calls[1]![0]).toMatchObject({ metadata: { teamId: 'team_next' } });
+        const moved = vercelEvent(undefined, 'team_next');
+        await hooks.receive(source, signed(source, moved, await registeredSecret(providers), 'vercel'));
+        await processAll(hooks, moved.id);
+        expect(await cutoverReadiness(db)).toMatchObject({ ready: true });
+    });
+
+    it('calls the Vercel webhooks API in the project team', async () => {
+        const calls: { method: string; url: string; body?: unknown }[] = [];
+        const fetcher = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+            calls.push({ method: init?.method ?? 'GET', url: `${url}`, body: init?.body ? JSON.parse(`${init.body}`) : undefined });
+            return init?.method === 'POST' ? Response.json({ id: 'hook_1', secret: 'issued', projectIds: ['prj_run'] }) : new Response(null, { status: 204 });
+        });
+        const http = new (await import('../src/providers.js')).HTTPProviders(fetcher);
+        const project = { id: 'p-1', remoteId: 'prj_run', name: 'app', metadata: { teamId: 'team_run' } };
+        const access = { provider: 'vercel' as const, token: 'vercel-token' };
+        expect(await http.registerWebhook(project, { url: 'https://runsnext.example/v1/webhooks/s-1' }, access)).toEqual({ id: 'hook_1', secret: 'issued' });
+        await http.removeWebhook('hook_1', project, access);
+        await http.registerWebhook({ ...project, metadata: {} }, { url: 'https://runsnext.example/v1/webhooks/s-1' }, { ...access, scopeId: 'team_scope' });
+        expect(calls).toEqual([
+            { method: 'POST', url: 'https://api.vercel.com/v1/webhooks?teamId=team_run', body: { url: 'https://runsnext.example/v1/webhooks/s-1',
+                events: ['deployment.created', 'deployment.succeeded', 'deployment.error', 'deployment.canceled'], projectIds: ['prj_run'] } },
+            { method: 'DELETE', url: 'https://api.vercel.com/v1/webhooks/hook_1?teamId=team_run', body: undefined },
+            { method: 'POST', url: 'https://api.vercel.com/v1/webhooks?teamId=team_scope', body: expect.objectContaining({ projectIds: ['prj_run'] }) },
+        ]);
+    });
+});
+
 describe('migration 007', () => {
     const before = async () => {
         const instance = new PGlite();

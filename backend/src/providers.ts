@@ -199,9 +199,18 @@ export class HTTPProviders implements ProviderClient {
         if (provider !== 'circleci') throw new ApiError(422, 'unsupported_signal', 'This provider does not support a workflow signal.');
         return this.workflow(remoteId, project, token, undefined, undefined, true);
     }
-    // CircleCI API v2 outbound webhooks, scoped to the project's id.
-    async registerWebhook(project: ProviderProject, { url, secret }: WebhookTarget, { provider, token }: ProviderAccess): Promise<RegisteredWebhook> {
-        if (provider !== 'circleci') throw new ApiError(422, 'unsupported_webhook', 'runsnext cannot add this webhook automatically.');
+    // CircleCI API v2 outbound webhooks, scoped to the project's id. Vercel webhooks, scoped to the project in its team;
+    // Vercel issues the signing secret.
+    async registerWebhook(project: ProviderProject, { url, secret }: WebhookTarget, { provider, token, scopeId }: ProviderAccess): Promise<RegisteredWebhook> {
+        if (provider === 'vercel') {
+            const created = await this.request('vercel', token, `/v1/webhooks${query({ teamId: project.metadata.teamId ?? scopeId })}`, 'POST', {
+                url, events: ['deployment.created', 'deployment.succeeded', 'deployment.error', 'deployment.canceled'], projectIds: [project.remoteId],
+            });
+            if (typeof created.id !== 'string' || typeof created.secret !== 'string') {
+                throw new ApiError(502, 'invalid_provider_response', 'Vercel returned incomplete webhook information.');
+            }
+            return { id: created.id, secret: created.secret };
+        }
         if (!secret) throw new Error('A CircleCI webhook needs a signing secret');
         const remote = await this.request('circleci', token, `/api/v2/project/${slug(project.metadata.slug ?? project.remoteId)}`);
         if (typeof remote.id !== 'string') throw new ApiError(502, 'invalid_provider_response', 'CircleCI returned incomplete project information.');
@@ -217,8 +226,11 @@ export class HTTPProviders implements ProviderClient {
         await this.request('circleci', access.token, `/api/v2/webhook/${component(webhookId)}`, 'PUT', { url, 'signing-secret': secret });
         return { id: webhookId };
     }
-    async removeWebhook(webhookId: string, _project: ProviderProject, { provider, token }: ProviderAccess) {
-        if (provider !== 'circleci') throw new ApiError(422, 'unsupported_webhook', 'runsnext cannot remove this webhook automatically.');
+    async removeWebhook(webhookId: string, project: ProviderProject, { provider, token, scopeId }: ProviderAccess) {
+        if (provider === 'vercel') {
+            await this.request('vercel', token, `/v1/webhooks/${component(webhookId)}${query({ teamId: project.metadata.teamId ?? scopeId })}`, 'DELETE');
+            return;
+        }
         await this.request('circleci', token, `/api/v2/webhook/${component(webhookId)}`, 'DELETE');
     }
     async action(command: ProviderCommand, project: ProviderProject, { provider, token }: ProviderAccess) {
