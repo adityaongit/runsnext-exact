@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { executeArmedAutoApprovals } from './actions.js';
-import { Connections, providerProject } from './connections.js';
+import { Connections, providerAccess, providerProject } from './connections.js';
 import { decrypt, encrypt, opaqueToken, safeEqual } from './crypto.js';
 import type { Enqueue } from './jobs.js';
+import { required } from './environment.js';
 import { legacyPollingEnabled, pollProject, type MonitoringMode } from './monitor.js';
 import { applyObservations } from './observations.js';
 import type { ProviderClient } from './providers/contracts.js';
@@ -22,6 +23,8 @@ type Source = {
 };
 type Subscribed = Source & { switch_on_verify: boolean; subscribers: number };
 type HookOwner = Watched & Pick<Connection, 'account_id' | 'credential' | 'provider' | 'scope_id' | 'label' | 'needs_reconnect'>;
+// A subscription a project just left; its source is released once nobody subscribes.
+type Left = { source_id: string; project_id: string };
 type Delivery = { id: string; event_id: string; project_id: string; next_attempt_at: Date; processed_at: Date | null; outbox_ids: string[] };
 type Receipt = Delivery & { data: HookEvent; received_at: Date; source_id: string; provider: Provider; kind: HookKind };
 const ownerSQL = `SELECT p.*,c.account_id,c.credential,c.provider,c.scope_id,c.label,c.needs_reconnect
@@ -74,12 +77,12 @@ async function lockSource(tx: Query, provider: Provider, key: string, kind: Hook
 // A project holds one subscription per kind. Returns the source it left, if its key changed.
 // Asking to switch on verification sets the flag; the manual path never clears a pending switch.
 async function subscribe(tx: Query, projectId: string, source: Source, switchOnVerify: boolean) {
-    const left = await tx.query<{ source_id: string }>('DELETE FROM webhook_subscriptions WHERE project_id=$1 AND kind=$2 AND source_id<>$3 RETURNING source_id',
+    const left = await tx.query<Left>('DELETE FROM webhook_subscriptions WHERE project_id=$1 AND kind=$2 AND source_id<>$3 RETURNING source_id,project_id',
         [projectId, source.kind, source.id]);
     await tx.query(`INSERT INTO webhook_subscriptions(project_id,source_id,kind,switch_on_verify) VALUES($1,$2,$3,$4)
         ON CONFLICT(project_id,source_id) DO UPDATE SET switch_on_verify=webhook_subscriptions.switch_on_verify OR EXCLUDED.switch_on_verify`,
         [projectId, source.id, source.kind, switchOnVerify]);
-    return left.rows.map(row => row.source_id);
+    return left.rows;
 }
 
 async function switchToWebhooks(tx: Query, projectIds: string[]) {
@@ -153,8 +156,8 @@ export class Webhooks {
                 await tx.query(`UPDATE projects SET monitoring_mode=$2,monitoring_since=now(),
                     next_poll_at=now(),lease_id=NULL,lease_until=NULL WHERE id=$1`, [projectId, mode]);
             }
-            const left = await tx.query<{ source_id: string }>('DELETE FROM webhook_subscriptions WHERE project_id=$1 RETURNING source_id', [project.id]);
-            return { left: left.rows.map(row => row.source_id), status: await statusFor(tx, { ...project, monitoring_mode: mode }) };
+            const left = await tx.query<Left>('DELETE FROM webhook_subscriptions WHERE project_id=$1 RETURNING source_id,project_id', [project.id]);
+            return { left: left.rows, status: await statusFor(tx, { ...project, monitoring_mode: mode }) };
         });
         await this.release(result.left);
         return result.status;
@@ -162,25 +165,69 @@ export class Webhooks {
 
     // Webhooks for one project. A verified source (perhaps a teammate's) switches at once. A source still waiting for
     // its first delivery subscribes with a pending switch, and polling carries on until that delivery verifies it.
+    // Webhooks for one project. A verified source (perhaps a teammate's) switches at once. Otherwise the source is
+    // registered with the provider using this account's token, unless it is already registered or someone is setting
+    // it up by hand, and the project subscribes with a pending switch: polling carries on until the first verified
+    // delivery. A refused registration is recorded and answered with the manual setup.
     private async useWebhooks(accountId: string, found: HookOwner) {
         if (found.needs_reconnect) throw new ApiError(409, 'provider_reconnect', 'Reconnect the provider account before switching to webhooks.');
         const result = await this.db.transaction(async tx => {
-            const source = await lockSource(tx, found.provider, webhookSourceKey(found.provider, found), 'provider');
+            const source = await lockSource(tx, found.provider, webhookSourceKey(found.provider, found), 'provider', true);
             const project = await ownedProject(tx, accountId, found.id, true);
-            if (source?.verified_at) {
+            const waiting = project.monitoring_mode !== 'webhook';
+            if (source.verified_at) {
                 const left = await subscribe(tx, project.id, source, false);
                 await switchToWebhooks(tx, [project.id]);
                 return { left, status: await statusFor(tx, { ...project, monitoring_mode: 'webhook' }) };
             }
-            if (source && (source.secret !== null || source.remote_webhook_id !== null)) {
-                const left = await subscribe(tx, project.id, source, project.monitoring_mode !== 'webhook');
-                return { left, status: await statusFor(tx, project) };
+            if (source.secret === null) {
+                const refused = await this.register(tx, source, project);
+                if (refused) {
+                    await tx.query('UPDATE webhook_sources SET registration_error=$2 WHERE id=$1', [source.id, refused.reason]);
+                    const left = await subscribe(tx, project.id, source, false);
+                    return { left, refused: refused.message };
+                }
             }
-            return null;
+            const left = await subscribe(tx, project.id, source, waiting);
+            return { left, status: await statusFor(tx, project) };
         });
-        if (!result) throw setupRequired(`runsnext cannot add a ${providerName(found.provider)} webhook to this project yet. Set it up by hand instead.`);
         await this.release(result.left);
+        if ('refused' in result) throw setupRequired(result.refused!);
         return result.status;
+    }
+
+    // Registers the source's webhook, or replaces the secret of one registered earlier whose secret was cleared.
+    // Runs inside the caller's transaction, holding the source lock, so two accounts never both register it.
+    private async register(tx: Query, source: Source, project: HookOwner): Promise<{ reason: string; message: string } | undefined> {
+        const name = providerName(source.provider);
+        const manual = { reason: `runsnext cannot add ${name} webhooks automatically.`,
+            message: `runsnext cannot add a ${name} webhook to this project automatically. Set it up by hand instead.` };
+        const { registerWebhook } = this.providers;
+        if (!registerWebhook || !process.env.PUBLIC_BASE_URL) return manual;
+        const url = `${required('PUBLIC_BASE_URL').replace(/\/$/, '')}/v1/webhooks/${source.id}`;
+        const access = providerAccess(connectionOf(project)), target = providerProject(project);
+        const secret = source.provider === 'circleci' ? opaqueToken() : undefined;
+        let registered;
+        try {
+            registered = source.remote_webhook_id !== null && this.providers.updateWebhook && source.provider === 'circleci'
+                ? await this.providers.updateWebhook(source.remote_webhook_id, target, { url, secret }, access).catch(error => {
+                    if (error instanceof ProviderError && error.status === 404) return registerWebhook.call(this.providers, target, { url, secret }, access);
+                    throw error;
+                })
+                : await registerWebhook.call(this.providers, target, { url, secret }, access);
+        } catch (error) {
+            const status = error instanceof ProviderError ? error.status : error instanceof ApiError ? error.status : undefined;
+            if (status === undefined || status === 429 || status >= 500) throw error;
+            return { reason: `${name} did not allow runsnext to add a webhook (HTTP ${status}).`, message: source.provider === 'circleci'
+                ? 'CircleCI did not allow runsnext to add a webhook to this project. Your token may need admin access. Set it up by hand instead.'
+                : 'Vercel did not allow runsnext to add a webhook to this project. Your token may need access to the project\'s team. Set it up by hand instead.' };
+        }
+        const signing = registered.secret ?? secret;
+        if (!signing) throw new ApiError(502, 'invalid_provider_response', `${name} did not return a signing secret.`);
+        await tx.query(`UPDATE webhook_sources SET secret=$2,secret_context=$3,remote_webhook_id=$4,registered_by=$5,registration_error=NULL,
+            generation=CASE WHEN remote_webhook_id IS NULL THEN generation ELSE generation+1 END,verified_at=NULL,last_delivery_at=NULL
+            WHERE id=$1`, [source.id, encrypt(signing, sourceContext(source.id)), sourceContext(source.id), registered.id, project.connection_id]);
+        return undefined;
     }
 
     async refresh(accountId: string, projectId: string) {
@@ -191,9 +238,9 @@ export class Webhooks {
 
     // Unwatching a project drops its subscriptions; a source nobody subscribes to is released.
     async releaseProject(accountId: string, projectId: string) {
-        const left = await this.db.query<{ source_id: string }>(`DELETE FROM webhook_subscriptions w USING projects p JOIN connections c ON c.id=p.connection_id
-            WHERE w.project_id=p.id AND p.id=$1 AND c.account_id=$2 RETURNING w.source_id`, [uuid.parse(projectId), accountId]);
-        await this.release(left.rows.map(row => row.source_id));
+        const left = await this.db.query<Left>(`DELETE FROM webhook_subscriptions w USING projects p JOIN connections c ON c.id=p.connection_id
+            WHERE w.project_id=p.id AND p.id=$1 AND c.account_id=$2 RETURNING w.source_id,w.project_id`, [uuid.parse(projectId), accountId]);
+        await this.release(left.rows);
     }
 
     // Unwatching released the subscription. A project rewatched in webhook mode rejoins its verified source,
@@ -204,27 +251,59 @@ export class Webhooks {
         const left = await this.db.transaction(async tx => {
             const source = await lockSource(tx, found.provider, webhookSourceKey(found.provider, found), 'provider');
             const project = await ownedProject(tx, accountId, projectId, true);
-            if (!project.watched || project.monitoring_mode !== 'webhook') return [];
+            if (!project.watched || project.monitoring_mode !== 'webhook') return [] as Left[];
             if (source?.verified_at) return subscribe(tx, project.id, source, false);
-            if (await one(tx, "SELECT 1 FROM webhook_subscriptions WHERE project_id=$1 AND kind='provider'", [project.id])) return [];
+            if (await one(tx, "SELECT 1 FROM webhook_subscriptions WHERE project_id=$1 AND kind='provider'", [project.id])) return [] as Left[];
             await tx.query(`UPDATE projects SET monitoring_mode=$2,monitoring_since=now(),next_poll_at=now(),lease_id=NULL,lease_until=NULL
                 WHERE id=$1`, [project.id, legacyPollingEnabled() ? 'legacy' : 'manual']);
-            return [];
+            return [] as Left[];
         });
         await this.release(left);
     }
 
     // Run before a connection or account is deleted, while its token can still remove what it registered.
     async releaseConnections(accountId: string, connectionId?: string) {
-        const left = await this.db.query<{ source_id: string }>(`DELETE FROM webhook_subscriptions w USING projects p JOIN connections c ON c.id=p.connection_id
-            WHERE w.project_id=p.id AND c.account_id=$1 AND ($2::uuid IS NULL OR c.id=$2) RETURNING w.source_id`, [accountId, connectionId ?? null]);
-        await this.release(left.rows.map(row => row.source_id));
+        const left = await this.db.query<Left>(`DELETE FROM webhook_subscriptions w USING projects p JOIN connections c ON c.id=p.connection_id
+            WHERE w.project_id=p.id AND c.account_id=$1 AND ($2::uuid IS NULL OR c.id=$2) RETURNING w.source_id,w.project_id`, [accountId, connectionId ?? null]);
+        await this.release(left.rows);
     }
 
-    private async release(sourceIds: string[]) {
-        for (const id of new Set(sourceIds)) {
-            await this.db.query(`DELETE FROM webhook_sources s WHERE id=$1
-                AND NOT EXISTS(SELECT 1 FROM webhook_subscriptions w WHERE w.source_id=s.id)`, [id]);
+    // A source nobody subscribes to is deleted. One runsnext registered is removed from the provider first, with the
+    // registering connection's token while it exists, else with the token of the project that left last. A removal
+    // the provider refuses is recorded on the source, which stays so a later subscriber can reuse the webhook.
+    private async release(left: Left[]) {
+        for (const { source_id: id, project_id: projectId } of new Map(left.map(row => [row.source_id, row])).values()) {
+            const leaving = await one<HookOwner>(this.db, `${ownerSQL} WHERE p.id=$1`, [projectId]);
+            await this.db.transaction(async tx => {
+                const source = await one<Source>(tx, `SELECT * FROM webhook_sources s WHERE id=$1
+                    AND NOT EXISTS(SELECT 1 FROM webhook_subscriptions w WHERE w.source_id=s.id) FOR UPDATE`, [id]);
+                if (!source) return;
+                if (source.remote_webhook_id !== null) {
+                    const registrar = source.registered_by
+                        ? await one<Connection>(tx, 'SELECT * FROM connections WHERE id=$1', [source.registered_by]) : undefined;
+                    const connection = registrar ?? (leaving ? connectionOf(leaving) : undefined);
+                    const problem = await this.removeRemote(source, connection, leaving);
+                    if (problem) {
+                        await tx.query('UPDATE webhook_sources SET registration_error=$2 WHERE id=$1', [id, problem]);
+                        return;
+                    }
+                }
+                await tx.query('DELETE FROM webhook_sources WHERE id=$1', [id]);
+            });
+        }
+    }
+
+    // Returns a short reason when the provider did not remove the webhook; a webhook already gone counts as removed.
+    private async removeRemote(source: Source, connection: Connection | undefined, project: HookOwner | undefined) {
+        const { removeWebhook } = this.providers;
+        if (!connection || !project || !removeWebhook) return `runsnext could not remove the ${providerName(source.provider)} webhook.`;
+        try {
+            await removeWebhook.call(this.providers, source.remote_webhook_id!, providerProject(project), providerAccess(connection));
+            return undefined;
+        } catch (error) {
+            if (error instanceof ProviderError && error.status === 404) return undefined;
+            console.warn('webhook_removal_failed', { source: source.id, status: error instanceof ProviderError ? error.status : undefined });
+            return `runsnext could not remove the ${providerName(source.provider)} webhook${error instanceof ProviderError ? ` (HTTP ${error.status})` : ''}.`;
         }
     }
 

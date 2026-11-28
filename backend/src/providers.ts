@@ -1,6 +1,6 @@
 import type { Job, Provider, ProviderBuild, Status, WorkflowAction } from './types.js';
 import { activeStatuses, ApiError, ProviderError, terminal } from './types.js';
-import type { ProviderAccess, ProviderClient, ProviderCommand, ProviderProject, RemoteProject } from './providers/contracts.js';
+import type { ProviderAccess, ProviderClient, ProviderCommand, ProviderProject, RegisteredWebhook, RemoteProject, WebhookTarget } from './providers/contracts.js';
 import { circleProjectMatches } from './providers/contracts.js';
 
 type Json = Record<string, any>;
@@ -198,6 +198,28 @@ export class HTTPProviders implements ProviderClient {
     async webhookDetail(remoteId: string, project: ProviderProject, { provider, token }: ProviderAccess) {
         if (provider !== 'circleci') throw new ApiError(422, 'unsupported_signal', 'This provider does not support a workflow signal.');
         return this.workflow(remoteId, project, token, undefined, undefined, true);
+    }
+    // CircleCI API v2 outbound webhooks, scoped to the project's id.
+    async registerWebhook(project: ProviderProject, { url, secret }: WebhookTarget, { provider, token }: ProviderAccess): Promise<RegisteredWebhook> {
+        if (provider !== 'circleci') throw new ApiError(422, 'unsupported_webhook', 'runsnext cannot add this webhook automatically.');
+        if (!secret) throw new Error('A CircleCI webhook needs a signing secret');
+        const remote = await this.request('circleci', token, `/api/v2/project/${slug(project.metadata.slug ?? project.remoteId)}`);
+        if (typeof remote.id !== 'string') throw new ApiError(502, 'invalid_provider_response', 'CircleCI returned incomplete project information.');
+        const created = await this.request('circleci', token, '/api/v2/webhook', 'POST', {
+            name: 'runsnext', events: ['workflow-completed', 'job-completed'], url, 'verify-tls': true,
+            'signing-secret': secret, scope: { id: remote.id, type: 'project' },
+        });
+        if (typeof created.id !== 'string') throw new ApiError(502, 'invalid_provider_response', 'CircleCI returned incomplete webhook information.');
+        return { id: created.id };
+    }
+    async updateWebhook(webhookId: string, project: ProviderProject, { url, secret }: WebhookTarget, access: ProviderAccess): Promise<RegisteredWebhook> {
+        if (access.provider !== 'circleci') throw new ApiError(422, 'unsupported_webhook', 'runsnext cannot change this webhook automatically.');
+        await this.request('circleci', access.token, `/api/v2/webhook/${component(webhookId)}`, 'PUT', { url, 'signing-secret': secret });
+        return { id: webhookId };
+    }
+    async removeWebhook(webhookId: string, _project: ProviderProject, { provider, token }: ProviderAccess) {
+        if (provider !== 'circleci') throw new ApiError(422, 'unsupported_webhook', 'runsnext cannot remove this webhook automatically.');
+        await this.request('circleci', token, `/api/v2/webhook/${component(webhookId)}`, 'DELETE');
     }
     async action(command: ProviderCommand, project: ProviderProject, { provider, token }: ProviderAccess) {
         if (provider !== 'circleci') throw new ApiError(422, 'unsupported_action', 'Open the Vercel dashboard to manage this deployment.');

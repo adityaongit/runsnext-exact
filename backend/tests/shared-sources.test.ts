@@ -22,7 +22,7 @@ const readable = async (remoteId: string, project: ProviderProject): Promise<Pro
     provider: project.metadata.slug ? 'circleci' : 'vercel', projectName: project.name, branch: 'main', status: 'success',
     updatedAt: timestamp(), jobs: [], availableActions: [] });
 // Each stub decides per account token, so one account can lose access while another keeps it.
-function stub(read: (token: string) => 'ok' | number = () => 'ok'): ProviderClient {
+function stub(read: (token: string) => 'ok' | number = () => 'ok', register: (token: string) => 'ok' | number = () => 'ok'): ProviderClient {
     const check = (remoteId: string, project: ProviderProject, token: string) => {
         const outcome = read(token);
         if (outcome !== 'ok') throw new ProviderError(outcome, 30);
@@ -32,7 +32,21 @@ function stub(read: (token: string) => 'ok' | number = () => 'ok'): ProviderClie
         validate: async () => 'Team', projects: async () => [], builds: vi.fn(async () => []), action: vi.fn(),
         detail: vi.fn(async (remoteId, project, access) => check(remoteId, project, access.token)),
         webhookDetail: vi.fn(async (remoteId, project, access) => check(remoteId, project, access.token)),
+        registerWebhook: vi.fn(async (_project, target, access) => {
+            const outcome = register(access.token);
+            if (outcome !== 'ok') throw new ProviderError(outcome, 30);
+            return { id: `hook-${randomUUID()}`, ...(target.secret ? {} : { secret: `vercel-${randomUUID()}` }) };
+        }),
+        updateWebhook: vi.fn(async webhookId => ({ id: webhookId })),
+        removeWebhook: vi.fn(async () => {}),
     };
+}
+type Mocked = ReturnType<typeof vi.fn>;
+const mock = (value: unknown) => value as Mocked;
+// The signing secret runsnext handed CircleCI, or the one Vercel issued, on the latest registration.
+async function registeredSecret(providers: ProviderClient) {
+    const call = mock(providers.registerWebhook).mock.calls.at(-1)!;
+    return call[1].secret ?? (await mock(providers.registerWebhook).mock.results.at(-1)!.value).secret as string;
 }
 
 function database(instance: PGlite): Database {
@@ -269,6 +283,7 @@ describe('shared webhook sources', () => {
         expect(await hooks.setMode(second.accountId, second.projectId, 'webhook')).toMatchObject({ mode: 'webhook', pending: false, hooks: [{ verified: true, shared: true }] });
         expect((providers.webhookDetail as ReturnType<typeof vi.fn>).mock.calls.length).toBe(reads);
         expect(providers.builds).not.toHaveBeenCalled();
+        expect(providers.registerWebhook).not.toHaveBeenCalled();
     });
 
     it('counts webhook projects without a verified source as unverified', async () => {
@@ -289,6 +304,144 @@ describe('shared webhook sources', () => {
         expect((await watch(true)).status).toBe(200);
         expect((await db.query('SELECT project_id FROM webhook_subscriptions WHERE source_id=$1', [hook.id])).rows).toHaveLength(2);
         expect(await one(db, 'SELECT monitoring_mode FROM projects WHERE id=$1', [second.projectId])).toEqual({ monitoring_mode: 'webhook' });
+    });
+});
+
+describe('automatic CircleCI registration', () => {
+    it('registers one webhook for two accounts and switches both on its first verified delivery', async () => {
+        const providers = stub(), first = await member(), second = await member();
+        const hooks = new Webhooks(db, providers, enqueue);
+        const pending = await hooks.setMode(first.accountId, first.projectId, 'webhook');
+        expect(pending).toMatchObject({ mode: 'legacy', pending: true, hooks: [{ automatic: true, configured: true, verified: false, shared: false, setupError: null }] });
+        const source = pending.hooks[0]!.id;
+        expect(providers.registerWebhook).toHaveBeenCalledTimes(1);
+        const [project, target, access] = mock(providers.registerWebhook).mock.calls[0]!;
+        expect(project).toMatchObject({ id: first.projectId, metadata: { slug: 'gh/fntune/app' } });
+        expect(target).toEqual({ url: `https://runsnext.example/v1/webhooks/${source}`, secret: expect.any(String) });
+        expect(access.token).toBe(first.token);
+        expect(await one(db, 'SELECT registered_by FROM webhook_sources WHERE id=$1', [source])).toEqual({ registered_by: first.connectionId });
+        expect(await hooks.setMode(second.accountId, second.projectId, 'webhook')).toMatchObject({ mode: 'legacy', pending: true, hooks: [{ id: source, shared: true }] });
+        expect(providers.registerWebhook).toHaveBeenCalledTimes(1);
+        // The secret is never handed to a client once runsnext registered the webhook.
+        const manual = await hooks.configure(second.accountId, second.projectId, 'provider');
+        expect(manual).toMatchObject({ id: source, secret: null, shared: true, automatic: true });
+        expect(JSON.stringify(await hooks.get(second.accountId, second.projectId))).not.toContain(await registeredSecret(providers));
+        const event = circleEvent();
+        await hooks.receive(source, signed(source, event, await registeredSecret(providers)));
+        await processAll(hooks, event.id);
+        expect((await db.query("SELECT id FROM projects WHERE monitoring_mode='webhook'")).rows).toHaveLength(2);
+        const next = circleEvent();
+        await hooks.receive(source, signed(source, next, await registeredSecret(providers)));
+        await processAll(hooks, next.id);
+        expect((await db.query('SELECT DISTINCT project_id FROM builds')).rows).toHaveLength(2);
+        expect((await db.query('SELECT DISTINCT account_id FROM outbox')).rows).toHaveLength(2);
+        expect(providers.registerWebhook).toHaveBeenCalledTimes(1);
+    });
+
+    it('answers a refused registration with webhook_setup_required and keeps the manual path working', async () => {
+        const providers = stub(() => 'ok', () => 403), owner = await member();
+        const app = createApp({ db, providers, enqueue });
+        const response = await app.request(`/v1/projects/${owner.projectId}/monitoring`, { method: 'PUT',
+            headers: { Authorization: `Bearer ${owner.accessToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: 'webhook' }) });
+        expect(response.status).toBe(409);
+        expect(await response.json()).toEqual({ error: { code: 'webhook_setup_required',
+            message: 'CircleCI did not allow runsnext to add a webhook to this project. Your token may need admin access. Set it up by hand instead.' } });
+        const hooks = new Webhooks(db, providers, enqueue);
+        const status = await hooks.get(owner.accountId, owner.projectId);
+        expect(status).toMatchObject({ mode: 'legacy', pending: false, hooks: [{ automatic: false, configured: false, setupError: 'CircleCI did not allow runsnext to add a webhook (HTTP 403).' }] });
+        const manual = await hooks.configure(owner.accountId, owner.projectId, 'provider');
+        expect(manual).toMatchObject({ id: status.hooks[0]!.id, secret: expect.any(String), configured: true });
+        const probe = circleEvent();
+        await hooks.receive(manual.id, signed(manual.id, probe, manual.secret!));
+        await processAll(hooks, probe.id);
+        expect(await hooks.setMode(owner.accountId, owner.projectId, 'webhook')).toMatchObject({ mode: 'webhook', hooks: [{ verified: true }] });
+        expect(providers.registerWebhook).toHaveBeenCalledTimes(1);
+        // Once verified, the manual path keeps the secret to itself.
+        expect(await hooks.configure(owner.accountId, owner.projectId, 'provider')).toMatchObject({ id: manual.id, secret: null, shared: true });
+    });
+
+    it('reports a provider outage as retryable and leaves nothing behind', async () => {
+        const providers = stub(() => 'ok', () => 503), owner = await member();
+        const app = createApp({ db, providers, enqueue });
+        const response = await app.request(`/v1/projects/${owner.projectId}/monitoring`, { method: 'PUT',
+            headers: { Authorization: `Bearer ${owner.accessToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: 'webhook' }) });
+        expect(response.status).toBe(502);
+        expect((await db.query('SELECT id FROM webhook_sources')).rows).toHaveLength(0);
+    });
+
+    it('replaces the signing secret of a registered webhook in place', async () => {
+        const providers = stub(), owner = await member(), hooks = new Webhooks(db, providers, enqueue);
+        const source = (await hooks.setMode(owner.accountId, owner.projectId, 'webhook')).hooks[0]!.id;
+        const remote = await one<{ remote_webhook_id: string }>(db, 'SELECT remote_webhook_id FROM webhook_sources WHERE id=$1', [source]);
+        await db.query('UPDATE webhook_sources SET secret=NULL WHERE id=$1', [source]);
+        await hooks.setMode(owner.accountId, owner.projectId, 'webhook');
+        expect(providers.registerWebhook).toHaveBeenCalledTimes(1);
+        expect(mock(providers.updateWebhook).mock.calls[0]!.slice(0, 2)).toEqual([remote!.remote_webhook_id, expect.objectContaining({ id: owner.projectId })]);
+        const secret = mock(providers.updateWebhook).mock.calls[0]![2].secret as string;
+        expect(await one(db, 'SELECT generation,remote_webhook_id FROM webhook_sources WHERE id=$1', [source])).toEqual({ generation: 2, remote_webhook_id: remote!.remote_webhook_id });
+        const event = circleEvent();
+        await hooks.receive(source, signed(source, event, secret));
+        expect(await deliveries(event.id)).toHaveLength(1);
+    });
+
+    it('keeps the source while another account subscribes and removes the webhook once with the last one', async () => {
+        const providers = stub(), registrar = await member(), other = await member();
+        const hooks = new Webhooks(db, providers, enqueue);
+        const source = (await hooks.setMode(registrar.accountId, registrar.projectId, 'webhook')).hooks[0]!.id;
+        await hooks.setMode(other.accountId, other.projectId, 'webhook');
+        const app = createApp({ db, providers, enqueue, revokeApple: async () => {} });
+        const deleted = await app.request('/v1/account', { method: 'DELETE', headers: { Authorization: `Bearer ${registrar.accessToken}` } });
+        expect(deleted.status).toBe(204);
+        expect(providers.removeWebhook).not.toHaveBeenCalled();
+        expect(await one(db, 'SELECT registered_by FROM webhook_sources WHERE id=$1', [source])).toEqual({ registered_by: null });
+        expect(await hooks.get(other.accountId, other.projectId)).toMatchObject({ hooks: [{ id: source, shared: false, automatic: true }] });
+        const removed = await app.request(`/v1/connections/${other.connectionId}`, { method: 'DELETE', headers: { Authorization: `Bearer ${other.accessToken}` } });
+        expect(removed.status).toBe(204);
+        expect(providers.removeWebhook).toHaveBeenCalledTimes(1);
+        const [webhookId, , access] = mock(providers.removeWebhook).mock.calls[0]!;
+        expect(webhookId).toMatch(/^hook-/);
+        expect(access.token).toBe(other.token);
+        expect((await db.query('SELECT id FROM webhook_sources')).rows).toHaveLength(0);
+    });
+
+    it('records a refused removal and keeps the webhook for the next subscriber', async () => {
+        const providers = stub(), owner = await member(), hooks = new Webhooks(db, providers, enqueue);
+        const source = (await hooks.setMode(owner.accountId, owner.projectId, 'webhook')).hooks[0]!.id;
+        mock(providers.removeWebhook).mockRejectedValueOnce(new ProviderError(403));
+        await hooks.setMode(owner.accountId, owner.projectId, 'legacy');
+        expect(await one(db, 'SELECT registration_error FROM webhook_sources WHERE id=$1', [source]))
+            .toEqual({ registration_error: 'runsnext could not remove the CircleCI webhook (HTTP 403).' });
+        expect(await hooks.setMode(owner.accountId, owner.projectId, 'webhook')).toMatchObject({ pending: true, hooks: [{ id: source, automatic: true }] });
+        expect(providers.registerWebhook).toHaveBeenCalledTimes(1);
+        await hooks.setMode(owner.accountId, owner.projectId, 'manual');
+        expect(providers.removeWebhook).toHaveBeenCalledTimes(2);
+        expect((await db.query('SELECT id FROM webhook_sources')).rows).toHaveLength(0);
+    });
+
+    it('calls CircleCI API v2 to register, rotate and remove a webhook', async () => {
+        const calls: { method: string; url: string; body?: unknown; token: string | null }[] = [];
+        const fetcher = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+            calls.push({ method: init?.method ?? 'GET', url: `${url}`, body: init?.body ? JSON.parse(`${init.body}`) : undefined,
+                token: new Headers(init?.headers).get('Circle-Token') });
+            if (`${url}`.endsWith('/api/v2/project/gh/fntune/app')) return Response.json({ id: 'project-uuid', slug: 'gh/fntune/app' });
+            if (init?.method === 'POST') return Response.json({ id: 'webhook-uuid', signing_secret: '********' }, { status: 201 });
+            return Response.json({ message: 'ok' });
+        });
+        const http = new (await import('../src/providers.js')).HTTPProviders(fetcher);
+        const project = { id: 'p-1', remoteId: 'github/fntune/app', name: 'app', metadata: { slug: 'gh/fntune/app' } };
+        const access = { provider: 'circleci' as const, token: 'circle-token' };
+        expect(await http.registerWebhook(project, { url: 'https://runsnext.example/v1/webhooks/s-1', secret: 'shh' }, access)).toEqual({ id: 'webhook-uuid' });
+        await http.updateWebhook('webhook-uuid', project, { url: 'https://runsnext.example/v1/webhooks/s-1', secret: 'new' }, access);
+        await http.removeWebhook('webhook-uuid', project, access);
+        expect(calls).toEqual([
+            { method: 'GET', url: 'https://circleci.com/api/v2/project/gh/fntune/app', body: undefined, token: 'circle-token' },
+            { method: 'POST', url: 'https://circleci.com/api/v2/webhook', token: 'circle-token', body: { name: 'runsnext',
+                events: ['workflow-completed', 'job-completed'], url: 'https://runsnext.example/v1/webhooks/s-1', 'verify-tls': true,
+                'signing-secret': 'shh', scope: { id: 'project-uuid', type: 'project' } } },
+            { method: 'PUT', url: 'https://circleci.com/api/v2/webhook/webhook-uuid', token: 'circle-token',
+                body: { url: 'https://runsnext.example/v1/webhooks/s-1', 'signing-secret': 'new' } },
+            { method: 'DELETE', url: 'https://circleci.com/api/v2/webhook/webhook-uuid', body: undefined, token: 'circle-token' },
+        ]);
     });
 });
 
