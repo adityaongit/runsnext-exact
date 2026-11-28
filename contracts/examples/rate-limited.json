@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "rate_limited",
+    "message": "Too many changes in a short time. Try again in 30 seconds."
+  }
+}

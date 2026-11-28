@@ -16,15 +16,16 @@ struct RunsnextMacApp {
 }
 
 @MainActor
-final class MacApplication: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopoverDelegate, UNUserNotificationCenterDelegate {
+final class MacApplication: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUserNotificationCenterDelegate {
     private let store = MacStore()
     private let notifications = MacNotifications()
-    private let popover = NSPopover()
+    private var menu: MenuPanelController?
     private var item: NSStatusItem?
     private var workspaceWindow: NSWindow?
     private var popoverOpen = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        CrashReporting.start()
         UNUserNotificationCenter.current().delegate = self
         let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         statusItem.button?.image = NSImage(systemSymbolName: "bolt.horizontal.circle",
@@ -34,11 +35,20 @@ final class MacApplication: NSObject, NSApplicationDelegate, NSWindowDelegate, N
         statusItem.button?.target = self
         statusItem.button?.action = #selector(togglePopover(_:))
         item = statusItem
+        menu = MenuPanelController(item: statusItem, content: { [weak self] _ in
+            guard let self else { return AnyView(EmptyView()) }
+            return AnyView(MenuContentView(
+                store: store,
+                openWorkspace: { [weak self] in self?.openWorkspace() },
+                openSettings: { [weak self] in self?.showSettings() },
+                showDetails: { [weak self] id in self?.openWorkspace(buildID: id) },
+                closePanel: { [weak self] in self?.menu?.close() }
+            ))
+        }, openChanged: { [weak self] open in
+            self?.popoverOpen = open
+            self?.syncVisibility()
+        })
         installMenus()
-
-        popover.behavior = .transient
-        popover.animates = false
-        popover.delegate = self
         store.accountDidLoad = { [weak self] in
             guard let self else { return }
             Task { await self.notifications.inspect(store: self.store) }
@@ -46,32 +56,40 @@ final class MacApplication: NSObject, NSApplicationDelegate, NSWindowDelegate, N
         store.presentationDidChange = { [weak self] presentation in
             self?.updateStatusItem(for: presentation)
         }
+        store.menuBarIconStyleDidChange = { [weak self] in
+            guard let self else { return }
+            self.updateStatusItem(for: self.store.presentation)
+        }
         store.restoreSession()
+        updateStatusItem(for: store.presentation)
+        #if DEBUG
+        if MacStore.demoScenario != nil, let appearance = MacStore.launchValue(after: "--appearance") {
+            NSApp.appearance = NSAppearance(named: appearance == "light" ? .aqua : .darkAqua)
+        }
+        if MacStore.demoScenario != nil, ProcessInfo.processInfo.arguments.contains("--open-settings") { showSettings() }
+        // `--open-workspace` with `--workspace-section activity`, `--workspace-project <id>` or
+        // `--workspace-build <id>` opens a given workspace screen for demo screenshots.
+        if MacStore.demoScenario != nil, ProcessInfo.processInfo.arguments.contains("--open-workspace") {
+            if MacStore.launchValue(after: "--workspace-section") == "activity" { store.section = .activity }
+            openWorkspace(buildID: MacStore.launchValue(after: "--workspace-build"))
+            // `--snapshot-workspace <path>` draws the window into a PNG and quits, so a screenshot
+            // does not depend on where the window server shows the window.
+            if let path = MacStore.launchValue(after: "--snapshot-workspace") {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+                    self?.snapshotWorkspace(to: path)
+                    NSApp.terminate(nil)
+                }
+            }
+        }
+        if MacStore.demoScenario != nil, ProcessInfo.processInfo.arguments.contains("--open-menu") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.menu?.open() }
+        }
+        #endif
     }
 
     private func updateStatusItem(for presentation: WorkspacePresentation) {
-        guard let button = item?.button else { return }
-        if presentation.hasPendingApproval {
-            let config = NSImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
-                .applying(NSImage.SymbolConfiguration(hierarchicalColor: .systemOrange))
-            let image = NSImage(systemSymbolName: "pause.circle.fill", accessibilityDescription: "Approval pending")?
-                .withSymbolConfiguration(config)
-            image?.isTemplate = false
-            button.image = image
-            button.toolTip = "runsnext — Approval pending"
-        } else if presentation.hasActiveBuilds {
-            let config = NSImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
-            let image = NSImage(systemSymbolName: "arrow.triangle.2.circlepath", accessibilityDescription: "Builds running")?
-                .withSymbolConfiguration(config)
-            image?.isTemplate = true
-            button.image = image
-            button.toolTip = "runsnext — Builds running"
-        } else {
-            let image = NSImage(systemSymbolName: "bolt.horizontal.circle", accessibilityDescription: "runsnext")
-            image?.isTemplate = true
-            button.image = image
-            button.toolTip = "runsnext"
-        }
+        guard let item else { return }
+        MenuBarIconRenderer.apply(store.menuBarIconStyle, status: MenuBarStatus(presentation), to: item)
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -92,32 +110,7 @@ final class MacApplication: NSObject, NSApplicationDelegate, NSWindowDelegate, N
     }
 
     @objc private func togglePopover(_ sender: NSStatusBarButton) {
-        if popover.isShown {
-            popover.performClose(sender)
-        } else {
-            if popover.contentViewController == nil {
-                popover.contentViewController = NSHostingController(rootView: MacPopoverView(
-                    store: store,
-                    openWorkspace: { [weak self] in self?.openWorkspace() },
-                    openBuild: { [weak self] id in self?.openWorkspace(buildID: id) }
-                ))
-            }
-            popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
-        }
-    }
-
-    func popoverDidShow(_ notification: Notification) {
-        popoverOpen = true
-        syncVisibility()
-    }
-
-    func popoverWillClose(_ notification: Notification) {
-        popoverOpen = false
-        syncVisibility()
-    }
-
-    func popoverDidClose(_ notification: Notification) {
-        popover.contentViewController = nil
+        menu?.toggle()
     }
 
     func windowDidChangeOcclusionState(_ notification: Notification) { syncVisibility() }
@@ -149,12 +142,26 @@ final class MacApplication: NSObject, NSApplicationDelegate, NSWindowDelegate, N
             workspaceWindow = window
             window.makeKeyAndOrderFront(nil)
         }
-        popover.performClose(nil)
+        menu?.close()
         NSApp.activate()
         syncVisibility()
     }
 
     @objc private func showWorkspace() { openWorkspace() }
+
+    #if DEBUG
+    private func snapshotWorkspace(to path: String) {
+        guard let window = workspaceWindow else { return }
+        let windows = [window] + (window.attachedSheet.map { [$0] } ?? [])
+        for (index, window) in windows.enumerated() {
+            guard let view = window.contentView?.superview ?? window.contentView,
+                  let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
+            view.cacheDisplay(in: view.bounds, to: rep)
+            let target = index == 0 ? path : path.replacingOccurrences(of: ".png", with: "-sheet.png")
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: target))
+        }
+    }
+    #endif
 
     @objc private func showSettings() {
         store.section = .settings
@@ -195,9 +202,13 @@ final class MacApplication: NSObject, NSApplicationDelegate, NSWindowDelegate, N
     }
 
     private func syncVisibility() {
-        let windowVisible = workspaceWindow.map {
+        var windowVisible = workspaceWindow.map {
             $0.isVisible && !$0.isMiniaturized && $0.occlusionState.contains(.visible)
         } ?? false
+        #if DEBUG
+        // A snapshot draws the window whether or not the window server shows it.
+        if workspaceWindow != nil, MacStore.launchValue(after: "--snapshot-workspace") != nil { windowVisible = true }
+        #endif
         store.updateVisibility(windowVisible: windowVisible, popoverVisible: popoverOpen)
     }
 

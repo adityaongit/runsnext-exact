@@ -1,5 +1,6 @@
 import AppKit
 import RunsnextClient
+import RunsnextDesign
 import ServiceManagement
 import SwiftUI
 
@@ -26,10 +27,26 @@ struct MacSettingsView: View {
                 connections(workspace.connections)
                 watchlist(workspace.projects, limit: workspace.watchLimit)
                 preferences(preferenceDraft ?? workspace.preferences)
+                MacProductionBranchesSection(store: store, saved: workspace.productionBranches,
+                                             isSupported: workspace.supportsProductionBranches)
             } else if store.loadingWorkspace {
                 Section { ProgressView("Loading account settings").controlSize(.small) }
             }
             Section("This Mac") {
+                Picker("Menu bar icon", selection: Binding(get: { store.menuBarIconStyle },
+                                                           set: { store.menuBarIconStyle = $0 })) {
+                    ForEach(MenuBarIconStyle.allCases) { style in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(style.title)
+                            Text(style.detail)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .tag(style)
+                    }
+                }
+                .pickerStyle(.radioGroup)
                 LabeledContent("Build alerts") {
                     Text(notifications.status).foregroundStyle(.secondary)
                 }
@@ -215,6 +232,59 @@ struct MacSettingsView: View {
             else { try SMAppService.mainApp.unregister() }
         } catch { store.report(error) }
         loginStatus = SMAppService.mainApp.status
+    }
+}
+
+/// The branches whose build-and-deploy runs are production. Same words and checks as the iPhone's section.
+private struct MacProductionBranchesSection: View {
+    let store: MacStore
+    let saved: [String]
+    let isSupported: Bool
+
+    @State private var text = ""
+    @State private var serverError: String?
+    @State private var saving = false
+
+    private var patterns: [String] { ProductionBranches.parse(text) }
+    private var hasChanges: Bool { patterns != saved }
+    private var problem: String? {
+        hasChanges ? ProductionBranches.problem(in: patterns).map(RunCopy.productionBranchProblem) : nil
+    }
+    private var canSave: Bool { isSupported && hasChanges && problem == nil && !saving }
+
+    var body: some View {
+        Section {
+            HStack {
+                TextField(RunCopy.productionBranches, text: $text, prompt: Text(RunCopy.productionBranchesPlaceholder))
+                    .onSubmit(save)
+                Button(RunCopy.saveProductionBranches, action: save).disabled(!canSave)
+            }
+            if let message = problem ?? serverError { FieldProblem(message) }
+            if saving { ProgressView(RunCopy.savingProductionBranches).controlSize(.small) }
+        } header: {
+            Text(RunCopy.deploysSection)
+        } footer: {
+            Text(isSupported ? RunCopy.productionBranchesHelp : RunCopy.productionBranchesUnsupported)
+        }
+        .disabled(!isSupported || saving)
+        .onAppear { text = ProductionBranches.text(saved) }
+        .onChange(of: text) { serverError = nil }
+        .onChange(of: saved) { previous, current in
+            if ProductionBranches.parse(text) == previous { text = ProductionBranches.text(current) }
+        }
+    }
+
+    private func save() {
+        guard canSave else { return }
+        let patterns = patterns
+        saving = true
+        Task {
+            defer { saving = false }
+            do {
+                try await store.saveProductionBranches(patterns)
+                text = ProductionBranches.text(patterns)
+            } catch { serverError = error.localizedDescription }
+        }
     }
 }
 

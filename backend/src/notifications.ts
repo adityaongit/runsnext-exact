@@ -35,7 +35,7 @@ export async function notifyBuilds(tx: Query, changes: { build: Build; eventId: 
         for (const { build, eventId } of alerts) for (const device of devices.rows) {
             add(eventId, device, 'device', {
                 aps: { alert: { title: `${build.projectName}: ${build.status}`, body: build.branch }, sound: 'default', 'thread-id': build.projectId },
-                buildId: build.id, url: `buildnotifier://build?id=${encodeURIComponent(build.id)}`,
+                buildId: build.id, url: `runsnext://build?id=${encodeURIComponent(build.id)}`,
             });
         }
     }

@@ -3,21 +3,23 @@ set -euo pipefail
 
 usage() {
     cat <<'USAGE'
-Archive runsnext and upload an internal TestFlight build using Xcode's account.
+Archive runsnext and upload a TestFlight build using Xcode's account.
 
 Usage:
-  ./scripts/release-testflight.sh --build-number NUMBER [--platform ios|macos] [--archive-only] [--archive-path PATH]
-  ./scripts/release-testflight.sh --build-number NUMBER [--platform ios|macos] --upload-archive PATH
+  ./scripts/release-testflight.sh --build-number NUMBER [--platform ios|macos] [--external] [--archive-only] [--archive-path PATH]
+  ./scripts/release-testflight.sh --build-number NUMBER [--platform ios|macos] [--external] --upload-archive PATH
 
   --build-number    Required unique build integer, from 1 through 9999.
   --platform        Target platform: ios (default) or macos.
   --archive-only    Create and validate the archive without uploading it.
   --archive-path    Where to create the archive; must not already exist.
   --upload-archive  Validate and upload an existing archive without rebuilding.
+  --external        Upload a build that external TestFlight groups and App Store review can use.
   --help            Show this help.
 
 Uses the paid team 6STBABMQGJ and bundle com.fntune.buildnotifier.ios.
 The default command uploads to App Store Connect for internal TestFlight only.
+With --external the build can be added to external groups after beta review.
 Xcode must already be signed in; no API key or password is passed to this script.
 See docs/testflight.md for setup, tester installation, and release checks.
 USAGE
@@ -33,6 +35,7 @@ platform='ios'
 archive_path=''
 upload_archive=''
 archive_only=false
+external=false
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --build-number|--platform|--archive-path|--upload-archive)
@@ -46,6 +49,7 @@ while [[ $# -gt 0 ]]; do
             shift 2
             ;;
         --archive-only) archive_only=true; shift ;;
+        --external) external=true; shift ;;
         --help|-h) usage; exit 0 ;;
         *) fail "Unknown argument: $1. Run with --help for usage." ;;
     esac
@@ -217,7 +221,7 @@ if [[ "$archive_only" == true ]]; then
 fi
 
 upload_dir="$(mktemp -d "$release_dir/upload-${build_number}.XXXXXX")"
-python3 - "$upload_dir/ExportOptions.plist" <<'PY'
+python3 - "$upload_dir/ExportOptions.plist" "$external" <<'PY'
 import plistlib
 import sys
 
@@ -229,14 +233,15 @@ with open(sys.argv[1], "wb") as handle:
         "teamID": "6STBABMQGJ",
         "manageAppVersionAndBuildNumber": False,
         "uploadSymbols": True,
-        "testFlightInternalTestingOnly": True,
+        "testFlightInternalTestingOnly": sys.argv[2] != "true",
     }, handle)
 PY
-printf 'Uploading internal TestFlight build %s…\n' "$build_number"
+if [[ "$external" == true ]]; then scope='external'; else scope='internal'; fi
+printf 'Uploading %s TestFlight build %s…\n' "$scope" "$build_number"
 xcrun xcodebuild -exportArchive \
     -archivePath "$archive_path" \
     -exportPath "$upload_dir/export" \
     -exportOptionsPlist "$upload_dir/ExportOptions.plist" \
     -allowProvisioningUpdates
-printf 'Upload completed. Wait for Apple processing, then check the internal TestFlight group.\n'
+printf 'Upload completed. Wait for Apple processing, then check the %s TestFlight group.\n' "$scope"
 printf 'Export records: %s\n' "$upload_dir"

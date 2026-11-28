@@ -1,4 +1,5 @@
 import RunsnextClient
+import RunsnextDesign
 import SwiftUI
 
 struct ManageProjectsView: View {
@@ -23,8 +24,9 @@ struct ManageProjectsView: View {
         List {
             Section {
                 LabeledContent("Watched projects") {
-                    Text("\(watchedCount) of \(store.watchLimit)").foregroundStyle(Color.secondaryText)
+                    Text("\(watchedCount) of \(store.watchLimit)").monospacedDigit().foregroundStyle(Palette.textMuted)
                 }
+                .font(RunType.rowBody)
             } footer: {
                 Text(watchedCount >= store.watchLimit ? "Turn off a project before watching another." : "Choose the projects you want to monitor and receive alerts for.")
                     .foregroundStyle(Color.secondaryText)
@@ -53,12 +55,14 @@ struct ManageProjectsView: View {
                         Section {
                             ForEach(providerProjects) { project in
                                 ProjectWatchToggle(project: project, changingProjectID: $changingProjectID)
+                                    .runRowInsets()
                             }
-                        } header: { Text(provider.title).foregroundStyle(Color.secondaryText) }
+                        } header: { Text(provider.title) }
                     }
                 }
             }
         }
+        .listSectionSpacing(.compact)
         .navigationTitle("Manage projects").navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, prompt: "Search projects or repositories")
         .task { await store.loadSettings() }

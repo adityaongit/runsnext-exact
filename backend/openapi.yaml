@@ -69,6 +69,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": {
             "description": "Error",
             "content": {
@@ -124,6 +125,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": {
             "description": "Error",
             "content": {
@@ -163,6 +165,7 @@
           "204": {
             "description": "Success"
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": {
             "description": "Error",
             "content": {
@@ -202,6 +205,7 @@
           "204": {
             "description": "Success"
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": {
             "description": "Error",
             "content": {
@@ -265,6 +269,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": {
             "description": "Error",
             "content": {
@@ -307,6 +312,7 @@
           "204": {
             "description": "Success"
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": {
             "description": "Error",
             "content": {
@@ -376,6 +382,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": {
             "description": "Error",
             "content": {
@@ -411,6 +418,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": {
             "description": "Error",
             "content": {
@@ -431,6 +439,7 @@
           "302": {
             "description": "Success"
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": {
             "description": "Error",
             "content": {
@@ -525,6 +534,7 @@
               "application/json": { "schema": { "$ref": "#/components/schemas/ProjectList" } }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": {
             "description": "Error",
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
@@ -587,6 +597,7 @@
         "responses": {
           "200": { "description": "Monitoring status", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProjectMonitoring" } } } },
           "409": { "description": "Provider completion is unverified, or legacy monitoring is disabled" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "description": "Error", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       }
@@ -615,6 +626,7 @@
               ]
             } } }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "description": "Error", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       }
@@ -625,6 +637,7 @@
         "summary": "Read recent runs for one watched project from its provider",
         "responses": {
           "204": { "description": "Refresh finished" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "description": "Error", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       }
@@ -664,6 +677,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": {
             "description": "Error",
             "content": {
@@ -802,6 +816,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": {
             "description": "Error",
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
@@ -812,6 +827,7 @@
         "summary": "Disarm server-side auto-approval for a workflow",
         "responses": {
           "204": { "description": "Auto-approve disarmed" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": {
             "description": "Error",
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
@@ -833,6 +849,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": {
             "description": "Error",
             "content": {
@@ -918,6 +935,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": {
             "description": "Error",
             "content": {
@@ -1101,7 +1119,8 @@
         }
       },
       "put": {
-        "summary": "Replace notification preferences",
+        "summary": "Update notification preferences and production branches",
+        "description": "Send all four alert switches to replace them, productionBranches to replace the patterns, or both. A field left out keeps its saved value. Invalid patterns return 400 with code invalid_production_branches and a message naming the problem.",
         "responses": {
           "200": {
             "description": "Success",
@@ -1113,6 +1132,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": {
             "description": "Error",
             "content": {
@@ -1129,7 +1149,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Preferences"
+                "$ref": "#/components/schemas/PreferencesUpdate"
               }
             }
           }
@@ -1143,6 +1163,7 @@
           "204": {
             "description": "Success"
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": {
             "description": "Error",
             "content": {
@@ -1188,6 +1209,7 @@
           "204": {
             "description": "Success"
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": {
             "description": "Error",
             "content": {
@@ -1218,6 +1240,7 @@
           "204": {
             "description": "Success"
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": {
             "description": "Error",
             "content": {
@@ -1272,6 +1295,7 @@
           "204": {
             "description": "Success"
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": {
             "description": "Error",
             "content": {
@@ -1317,6 +1341,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": {
             "description": "Error",
             "content": {
@@ -1382,6 +1407,15 @@
     }
   },
   "components": {
+    "responses": {
+      "RateLimited": {
+        "description": "Too many requests in the current window. The error code is rate_limited; wait the Retry-After seconds before trying again.",
+        "headers": {
+          "Retry-After": { "description": "Seconds until the current window ends.", "schema": { "type": "integer", "minimum": 1 } }
+        },
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      }
+    },
     "securitySchemes": {
       "accountBearer": {
         "type": "http",
@@ -1590,6 +1624,9 @@
           },
           "started": {
             "type": "boolean"
+          },
+          "productionBranches": {
+            "$ref": "#/components/schemas/ProductionBranches"
           }
         },
         "required": [
@@ -1597,6 +1634,30 @@
           "failure",
           "approval",
           "started"
+        ]
+      },
+      "ProductionBranches": {
+        "type": "array",
+        "description": "Branch patterns whose build-and-deploy runs are production deploys, not devnet. Matched case-insensitively; each is an exact branch name or holds one * that stands for any run of characters. Servers before this field omit it; clients then use main and master.",
+        "items": { "type": "string", "minLength": 1, "maxLength": 250, "pattern": "^[^\\s~^:?[\\\\*]*(\\*[^\\s~^:?[\\\\*]*)?$" },
+        "minItems": 1,
+        "maxItems": 20,
+        "uniqueItems": true,
+        "default": ["main", "master"]
+      },
+      "PreferencesUpdate": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "success": { "type": "boolean" },
+          "failure": { "type": "boolean" },
+          "approval": { "type": "boolean" },
+          "started": { "type": "boolean" },
+          "productionBranches": { "$ref": "#/components/schemas/ProductionBranches" }
+        },
+        "anyOf": [
+          { "required": ["success", "failure", "approval", "started"] },
+          { "required": ["productionBranches"] }
         ]
       },
       "Job": {
@@ -1782,6 +1843,13 @@
                 "type": "null"
               }
             ]
+          },
+          "jobs": {
+            "description": "The workflow's jobs as last read from the provider. CircleCI approval jobs carry approvalRequestId whatever their state. Vercel deployments send an empty list.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Job"
+            }
           },
           "finishedAt": {
             "anyOf": [

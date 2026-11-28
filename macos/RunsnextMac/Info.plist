@@ -46,5 +46,7 @@
 	<string>public.app-category.developer-tools</string>
 	<key>LSUIElement</key>
 	<true/>
+	<key>SentryDSN</key>
+	<string>$(BN_SENTRY_DSN)</string>
 </dict>
 </plist>

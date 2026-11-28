@@ -119,9 +119,12 @@ public actor APIClient {
         }
         if response.statusCode == 401, authenticated { await rejectSession(expectedEpoch: epoch) }
         guard (200..<300).contains(response.statusCode) || (response.statusCode == 304 && ifNoneMatch != nil) else {
+            // Only a 401 is retried here, once, after a refresh. A 429 goes straight to the person with the server's words.
             let envelope = try? APIJSON.decoder().decode(ErrorEnvelope.self, from: data)
+            let fallback = response.statusCode == 429 ? RunCopy.rateLimited : "The server could not complete the request. Try again."
             throw APIError(code: envelope?.error.code ?? "http_\(response.statusCode)",
-                           message: envelope?.error.message ?? "The server could not complete the request. Try again.", status: response.statusCode)
+                           message: envelope?.error.message ?? fallback, status: response.statusCode,
+                           retryAfter: response.value(forHTTPHeaderField: "Retry-After").flatMap { Int($0.trimmingCharacters(in: .whitespaces)) })
         }
         return (data, response)
     }

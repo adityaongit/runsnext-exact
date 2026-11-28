@@ -4,13 +4,15 @@ import type { Query } from './storage.js';
 import { one } from './storage.js';
 import { ApiError, type Preferences, type Provider } from './types.js';
 
+export type WorkspacePreferences = Preferences & { productionBranches: string[] };
+
 interface WorkspaceRows {
     connections: { id: string; provider: Provider; label: string; needsReconnect: boolean }[];
     projects: {
         id: string; connectionId: string; provider: Provider; name: string; repository: string | null;
         isWatched: boolean; monitoringMode: 'legacy' | 'webhook' | 'manual'; followMode: 'all' | 'mine';
     }[];
-    preferences: Preferences;
+    preferences: WorkspacePreferences;
     armedBuildIds: string[];
     repositoryProjects: RepositoryProjectRow[];
 }
@@ -20,7 +22,8 @@ interface WorkspaceRows {
 // Increment the ETag format version when changing the response projection.
 const readWorkspace = `
     WITH owner AS MATERIALIZED (
-        SELECT a.preferences,format('"workspace-2-%s-%s-%s"',a.id,r.revision,$3::text) AS etag
+        SELECT a.preferences || jsonb_build_object('productionBranches',to_jsonb(a.production_branches)) AS preferences,
+            format('"workspace-3-%s-%s-%s"',a.id,r.revision,$3::text) AS etag
         FROM accounts a JOIN workspace_revisions r ON r.account_id=a.id WHERE a.id=$1
     )
     SELECT etag,CASE WHEN NOT ('*'=ANY($2::text[]) OR etag=ANY($2::text[])) THEN

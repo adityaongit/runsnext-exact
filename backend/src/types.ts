@@ -40,7 +40,7 @@ export interface Push {
 export interface PushResult { status: number; reason?: string }
 export type PushSender = (push: Push) => Promise<PushResult>;
 export class ApiError extends Error {
-    constructor(public status: number, public code: string, message: string) { super(message); }
+    constructor(public status: number, public code: string, message: string, public retryAfter?: number) { super(message); }
 }
 export class ProviderError extends Error {
     constructor(public status: number, public retryAfter = 60) { super(`Provider request failed (${status})`); }

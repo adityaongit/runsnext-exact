@@ -62,6 +62,12 @@ public struct MergedBranchRow: Identifiable, Equatable {
         circleCIBuild?.author ?? vercelDeployments.compactMap(\.author).first
     }
 
+    /// The author, unless it is one of the viewer's own logins.
+    public func author(excluding logins: Set<String>) -> String? {
+        guard let author, !logins.contains(author.lowercased()) else { return nil }
+        return author
+    }
+
     public var previewURL: URL? {
         vercelDeployments.compactMap(\.safePreviewURL).first
     }
@@ -178,7 +184,8 @@ public struct WorkspacePresentation: Equatable {
     public static func build(
         projects: [ProjectSummary],
         builds: [BuildSummary],
-        armedBuildIDs: Set<String> = []
+        armedBuildIDs: Set<String> = [],
+        productionBranches: [String]
     ) -> WorkspacePresentation {
         let watched = projects.filter(\.isWatched)
         let buildsByProject = Dictionary(grouping: builds, by: \.projectId)
@@ -222,7 +229,7 @@ public struct WorkspacePresentation: Equatable {
                 // Compute live/deploying branch badges per DeployEnvironment for this repo.
                 var badgesByBranch: [String: [DeployBadgeModel]] = [:]
                 for env in DeployEnvironment.allCases {
-                    let envBuilds = circleBuilds.filter { $0.deployEnvironment == env }
+                    let envBuilds = circleBuilds.filter { $0.deployEnvironment(productionBranches: productionBranches) == env }
                     if let active = envBuilds.first(where: { $0.normalizedStatus.isRunning }) {
                         badgesByBranch[active.branch, default: []].append(DeployBadgeModel(environment: env, isDeploying: true))
                     } else if let live = envBuilds.first(where: { $0.normalizedStatus.isSuccess }) {
@@ -232,8 +239,8 @@ public struct WorkspacePresentation: Equatable {
 
                 // Detect quiet deploy holds and check whether a newer build exists on the same branch.
                 let latestCircleByBranch = Dictionary(grouping: circleBuilds, by: \.branch).mapValues { $0[0] }
-                for build in circleBuilds where build.isDeployHold {
-                    guard let env = build.deployEnvironment else { continue }
+                for build in circleBuilds where build.isDeployHold(productionBranches: productionBranches) {
+                    guard let env = build.deployEnvironment(productionBranches: productionBranches) else { continue }
                     let newest = latestCircleByBranch[build.branch]
                     let isSuperseded = newest != nil && newest?.id != build.id &&
                         ((newest!.startedAt ?? newest!.updatedAt) > (build.startedAt ?? build.updatedAt))

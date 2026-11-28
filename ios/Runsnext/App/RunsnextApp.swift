@@ -7,6 +7,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     let events = AppPlatformEvents()
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        CrashReporting.start()
         UNUserNotificationCenter.current().delegate = self
         application.registerForRemoteNotifications()
         return true

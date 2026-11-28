@@ -16,6 +16,11 @@ packages:
     path: ../Packages/RunsnextCore
   RunsnextClient:
     path: ../Packages/RunsnextClient
+  RunsnextDesign:
+    path: ../Packages/RunsnextDesign
+  Sentry:
+    url: https://github.com/getsentry/sentry-cocoa
+    from: 9.36.0
 settings:
   base:
     SWIFT_VERSION: '5.9'
@@ -55,6 +60,7 @@ targets:
         BNPushEnvironment: '$(BN_PUSH_ENVIRONMENT)'
         BNPrivacyURL: '$(BN_PRIVACY_URL)'
         BNSupportURL: '$(BN_SUPPORT_URL)'
+        SentryDSN: '$(BN_SENTRY_DSN)'
         ITSAppUsesNonExemptEncryption: false
     entitlements:
       path: Runsnext/Runsnext.entitlements
@@ -72,6 +78,9 @@ targets:
       - target: RunsnextWidgets
       - package: RunsnextCore
       - package: RunsnextClient
+      - package: RunsnextDesign
+      - package: Sentry
+        product: Sentry
   RunsnextWidgets:
     type: app-extension
     platform: iOS
@@ -96,6 +105,7 @@ targets:
     dependencies:
       - package: RunsnextCore
       - package: RunsnextClient
+      - package: RunsnextDesign
     settings:
       base:
         TARGETED_DEVICE_FAMILY: '1'
@@ -135,7 +145,10 @@ targets:
     type: application
     platform: macOS
     deploymentTarget: '14.0'
-    sources: [../macos/RunsnextMac]
+    sources:
+      - ../macos/RunsnextMac
+      - path: Runsnext/App/DemoFixtures.swift
+      - path: Runsnext/Services/Platform/CrashReporting.swift
     info:
       path: ../macos/RunsnextMac/Info.plist
       properties:
@@ -152,6 +165,7 @@ targets:
         BNPrivateKeychainGroup: '$(AppIdentifierPrefix)$(BN_BUNDLE_ID)'
         BNPushEnvironment: '$(BN_PUSH_ENVIRONMENT)'
         BNPrivacyURL: '$(BN_PRIVACY_URL)'
+        SentryDSN: '$(BN_SENTRY_DSN)'
         ITSAppUsesNonExemptEncryption: false
     entitlements:
       path: ../macos/RunsnextMac/RunsnextMac.entitlements
@@ -171,6 +185,9 @@ targets:
     dependencies:
       - package: RunsnextCore
       - package: RunsnextClient
+      - package: RunsnextDesign
+      - package: Sentry
+        product: Sentry
   RunsnextMacTests:
     type: bundle.unit-test
     platform: macOS

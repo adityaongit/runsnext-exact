@@ -80,4 +80,6 @@ export async function retainRecentHistory(db: Database) {
         await db.query(`DELETE FROM ${table} WHERE ctid IN (SELECT ctid FROM ${table} WHERE ${where} ORDER BY ${order} LIMIT 1000)`,
             table === 'builds' ? [terminalStatuses] : []);
     }
+    // Rate-limit counters are small, one per policy and subject, so every expired one goes in one statement.
+    await db.query('DELETE FROM rate_limits WHERE expires_at<now()');
 }

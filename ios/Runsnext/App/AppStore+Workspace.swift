@@ -155,6 +155,22 @@ extension AppStore {
         } catch { if isCurrentAccount(epoch) { report(error) } }
     }
 
+    var supportsProductionBranches: Bool { preferences.productionBranches != nil }
+
+    /// Saves the production branch patterns. It throws so the settings field can show why inline.
+    func saveProductionBranches(_ patterns: [String]) async throws {
+        if configuration.isDemo {
+            preferences.productionBranches = patterns
+            return
+        }
+        let epoch = accountEpoch
+        try requireLiveAccount()
+        let saved = try await api.setProductionBranches(patterns)
+        guard isCurrentAccount(epoch) else { return }
+        preferences = saved
+        await reloadSettings()
+    }
+
     func reloadSettings() async {
         workspaceReload.invalidate()
         await loadSettings()

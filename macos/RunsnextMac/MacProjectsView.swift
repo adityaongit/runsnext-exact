@@ -1,8 +1,14 @@
 import AppKit
 import RunsnextClient
+import RunsnextDesign
 import SwiftUI
 
+/// Projects in the workspace window: the menu's deploy holds, pending approvals and repository
+/// sections, so the window, the menu and the iPhone dashboard show the same rows in the same
+/// order. A repository's header opens its page.
 struct MacProjectsView: View {
+    private static let branchesPerRepository = 5
+
     let store: MacStore
     @Binding var projectID: String?
     @Binding var search: String
@@ -10,9 +16,9 @@ struct MacProjectsView: View {
     @Binding var projectSearch: String
     @Binding var showProjectHistory: Bool
     let deploy: (ProjectSummary, String) -> Void
-    let confirmAction: (MacAction) -> Void
+    let confirmAction: (WorkspacePrompt) -> Void
 
-    @State private var loadingApprovalID: String?
+    @State private var preparingApprovalID: String?
 
     var body: some View {
         if let card = store.repoCards.first(where: { $0.id == projectID || $0.projects.contains { $0.id == projectID } }) {
@@ -21,7 +27,7 @@ struct MacProjectsView: View {
                 card: card,
                 back: { projectID = nil },
                 deploy: deploy,
-                confirmAction: confirmAction,
+                rowActions: rowActions,
                 showHistory: $showProjectHistory,
                 search: $projectSearch
             )
@@ -53,6 +59,11 @@ struct MacProjectsView: View {
         !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || filter != .all
     }
 
+    /// Approval gates waiting on someone. Deploy holds have their own quiet strip.
+    private var approvals: [BuildSummary] {
+        store.presentation.attentionRuns.filter { $0.normalizedStatus.isPending }
+    }
+
     @ViewBuilder private var overview: some View {
         let matches = isFiltering ? store.repoCards.filter { $0.matches(search: search, filter: filter) } : store.repoCards
         if store.workspace == nil {
@@ -82,142 +93,113 @@ struct MacProjectsView: View {
                 Button("Clear Filters") { search = ""; filter = .all }
             }
         } else {
-            List {
-                if let error = store.workspaceError {
-                    MacLoadError(message: error) { store.refreshVisible() }
-                }
-                if !isFiltering && !store.deployHolds.isEmpty {
-                    Section("Deploy holds") {
-                        ForEach(store.deployHolds) { hold in
-                            HStack(spacing: 10) {
-                                Button { store.openBuild(hold.build.id) } label: {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        HStack(spacing: 6) {
-                                            Text(hold.build.projectName).font(.subheadline.weight(.semibold))
-                                            Text(hold.environment.label)
-                                                .font(.caption2.weight(.medium))
-                                                .padding(.horizontal, 5)
-                                                .padding(.vertical, 1)
-                                                .background(.orange.opacity(0.15), in: Capsule())
-                                                .foregroundStyle(.orange)
-                                            if hold.isSuperseded {
-                                                Text("Superseded").font(.caption2.weight(.semibold)).foregroundStyle(.orange)
-                                            }
-                                        }
-                                        Text(hold.build.branch).font(.caption).foregroundStyle(.secondary)
-                                    }
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                Button("Reject", role: .destructive) {
-                                    let req = WorkflowActionRequest(buildID: hold.build.id, action: .cancel)
-                                    confirmAction(MacAction(req, target: "\(hold.build.projectName) · \(hold.build.branch)", titleOverride: "Reject"))
-                                }
-                                .buttonStyle(.borderless)
-                                if loadingApprovalID == hold.id {
-                                    ProgressView().controlSize(.small)
-                                } else {
-                                    Button("Deploy") {
-                                        loadingApprovalID = hold.id
-                                        Task {
-                                            defer { loadingApprovalID = nil }
-                                            if let action = await store.prepareApprovalAction(for: hold.build, title: "Deploy") {
-                                                confirmAction(action)
-                                            }
-                                        }
-                                    }
-                                    .buttonStyle(.bordered)
-                                    .controlSize(.small)
-                                }
-                            }
-                            .padding(.vertical, 4)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 12) {
+                    if let error = store.workspaceError {
+                        MacLoadError(message: error) { store.refreshVisible() }
+                    }
+                    if !isFiltering && !store.deployHolds.isEmpty {
+                        DeployHoldStrip(
+                            holds: store.deployHolds,
+                            busyID: preparingApprovalID,
+                            onDeploy: { hold in prepareApproval(hold.build, kind: .deployHold(hold)) },
+                            onReject: { hold in
+                                confirmAction(WorkspacePrompt(MenuPrompt(kind: .rejectHold(hold), action: cancelAction(hold.build))))
+                            },
+                            onOpen: { store.openBuild($0.id) }
+                        )
+                    }
+                    if !isFiltering && !approvals.isEmpty {
+                        PendingApprovalsSection(
+                            approvals: approvals,
+                            armedBuildIDs: store.armedBuildIDs,
+                            busyID: preparingApprovalID,
+                            onApprove: { build in prepareApproval(build, kind: .approve(build)) },
+                            onReject: { build in
+                                confirmAction(WorkspacePrompt(MenuPrompt(kind: .reject(build), action: cancelAction(build))))
+                            },
+                            onToggleAutoApprove: { build, armed in
+                                Task { await store.setAutoApprove(buildID: build.id, armed: armed) }
+                            },
+                            onOpen: { build in
+                                if let url = build.safeURL { NSWorkspace.shared.open(url) } else { store.openBuild(build.id) }
+                            },
+                            onShowDetails: { store.openBuild($0.id) }
+                        )
+                    }
+                    ForEach(Array(matches.enumerated()), id: \.element.id) { index, card in
+                        if index > 0 {
+                            Rectangle().fill(AppChrome.separator).frame(height: 1)
                         }
+                        let rows = isFiltering ? card.matchingBranches(search: search, filter: filter) : card.branches
+                        RepoCardSection(
+                            card: card,
+                            branches: Array(rows.prefix(Self.branchesPerRepository)),
+                            viewerLogins: store.viewerLogins,
+                            actions: rowActions,
+                            openProject: {
+                                projectSearch = ""
+                                showProjectHistory = false
+                                projectID = card.id
+                            },
+                            branchCount: rows.count
+                        )
                     }
                 }
-                if !isFiltering && !store.attention.isEmpty {
-                    Section("Needs attention") {
-                        ForEach(store.attention) { build in
-                            Button { store.openBuild(build.id) } label: {
-                                MacRunRow(build: build, showProject: true)
-                            }
-                            .buttonStyle(.plain)
-                            .listRowSeparator(.hidden)
-                        }
-                    }
-                }
-                Section(isFiltering ? "Matching repositories" : "Watched repositories") {
-                    ForEach(matches) { card in
-                        let row = isFiltering ? card.matchingBranches(search: search, filter: filter).first : card.branches.first
-                        Button {
-                            projectSearch = ""
-                            showProjectHistory = false
-                            projectID = card.id
-                        } label: {
-                            MacRepoCardRow(card: card, row: row)
-                        }
-                        .buttonStyle(.plain)
-                        .listRowSeparator(.hidden)
-                    }
-                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
             }
-            .listStyle(.inset)
+        }
+    }
+
+    // MARK: Actions
+
+    private var rowActions: MenuRowActions {
+        MenuRowActions(
+            openURL: { NSWorkspace.shared.open($0) },
+            showDetails: { store.openBuild($0) },
+            retry: { build in
+                let action = MacAction(WorkflowActionRequest(buildID: build.id, action: .retry), target: target(build))
+                confirmAction(WorkspacePrompt(MenuPrompt(kind: .retry(build), action: action)))
+            },
+            cancel: { build in
+                confirmAction(WorkspacePrompt(MenuPrompt(kind: .cancel(build), action: cancelAction(build))))
+            },
+            deploy: deploy,
+            toggleAutoApprove: { build, armed in
+                Task { await store.setAutoApprove(buildID: build.id, armed: armed) }
+            },
+            opensDetails: true
+        )
+    }
+
+    private func target(_ build: BuildSummary) -> String { "\(build.projectName) · \(build.branch)" }
+
+    private func cancelAction(_ build: BuildSummary) -> MacAction {
+        MacAction(WorkflowActionRequest(buildID: build.id, action: .cancel), target: target(build))
+    }
+
+    /// Approving needs the gate's request id, which only the run's details carry.
+    private func prepareApproval(_ build: BuildSummary, kind: MenuPrompt.Kind) {
+        guard preparingApprovalID == nil else { return }
+        preparingApprovalID = build.id
+        Task {
+            defer { preparingApprovalID = nil }
+            if let action = await store.prepareApprovalAction(for: build, title: kind.confirmTitle) {
+                confirmAction(WorkspacePrompt(MenuPrompt(kind: kind, action: action)))
+            }
         }
     }
 }
 
-private struct MacRepoCardRow: View {
-    let card: MergedRepoCardModel
-    let row: MergedBranchRow?
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: card.primaryProject.provider.symbol)
-                .foregroundStyle(.secondary)
-                .frame(width: 20)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    Text(card.title).font(.body.weight(.semibold)).lineLimit(1)
-                    if let row {
-                        ForEach(row.deployBadges) { badge in
-                            Text(badge.isDeploying ? "\(badge.environment.label)…" : badge.environment.label)
-                                .font(.caption2.weight(.medium))
-                                .foregroundStyle(badge.isDeploying ? Color.blue : Color.green)
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 1)
-                                .background((badge.isDeploying ? Color.blue : Color.green).opacity(0.12), in: Capsule())
-                        }
-                    }
-                }
-                Text([card.providersLabel, row?.branch].compactMap { $0 }.joined(separator: " · "))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 16)
-            if let primary = row?.primaryBuild {
-                MacBuildStatus(status: primary.status)
-            } else {
-                Text("No runs yet").font(.caption).foregroundStyle(.secondary)
-            }
-            Image(systemName: "chevron.right")
-                .font(.caption.weight(.medium))
-                .foregroundStyle(.tertiary)
-                .accessibilityHidden(true)
-        }
-        .padding(.vertical, 7)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-    }
-}
-
+/// One repository: its summary, then the newest run on every branch in the menu's rows, or every
+/// recent run.
 private struct MacRepoDetailView: View {
     let store: MacStore
     let card: MergedRepoCardModel
     let back: () -> Void
     let deploy: (ProjectSummary, String) -> Void
-    let confirmAction: (MacAction) -> Void
+    let rowActions: MenuRowActions
     @Binding var showHistory: Bool
     @Binding var search: String
     @State private var refreshing = false
@@ -235,59 +217,39 @@ private struct MacRepoDetailView: View {
     }
 
     var body: some View {
-        List {
-            VStack(alignment: .leading, spacing: 5) {
-                Text(card.title).font(.title2.weight(.semibold))
-                    .accessibilityAddTraits(.isHeader)
-                Text(card.providersLabel).foregroundStyle(.secondary)
-                if let repository = card.repository {
-                    Text(repository).font(.caption).textSelection(.enabled).foregroundStyle(.secondary)
-                }
-            }
-            .padding(.vertical, 10)
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 2) {
+                RepositorySummary(title: card.title, providers: card.providersLabel, repository: card.repository,
+                                  status: card.branches.isEmpty ? nil : card.aggregateStatus)
+                    .padding(.horizontal, 8)
+                    .padding(.top, 4)
+                    .padding(.bottom, 10)
 
-            if showHistory {
-                Section("Recent runs") {
+                if showHistory {
+                    WorkspaceSectionHeader(title: RunCopy.recentRuns)
                     if filteredHistory.isEmpty {
-                        Text(search.isEmpty ? "No runs yet" : "No matching runs").foregroundStyle(.secondary)
+                        emptyRow(search.isEmpty ? RunCopy.noRunsYet : "No matching runs")
                     }
                     ForEach(filteredHistory) { build in
-                        Button { store.openBuild(build.id) } label: {
-                            MacRunRow(build: build, showProject: card.projects.count > 1, showTime: true)
+                        WorkspaceRowButton(action: { store.openBuild(build.id) }) {
+                            BuildHistoryRow(build: build,
+                                            isArmed: store.armedBuildIDs.contains(build.id) || build.autoApproveArmed == true,
+                                            viewerLogins: store.viewerLogins, animated: store.isWorkspaceVisible)
                         }
-                        .buttonStyle(.plain)
                     }
-                }
-            } else {
-                Section("Latest by branch") {
+                } else {
+                    WorkspaceSectionHeader(title: RunCopy.branches)
                     if filteredBranches.isEmpty {
-                        Text(search.isEmpty ? "No runs yet" : "No matching branches").foregroundStyle(.secondary)
+                        emptyRow(search.isEmpty ? RunCopy.noRunsYet : "No matching branches")
                     }
                     ForEach(filteredBranches) { row in
-                        MacMergedBranchRowView(
-                            row: row,
-                            circleProject: card.circleCIProject,
-                            onOpenBuild: { store.openBuild($0) },
-                            onRedeploy: { branch in
-                                if let circle = card.circleCIProject { deploy(circle, branch) }
-                            },
-                            onRetry: { build in
-                                let req = WorkflowActionRequest(buildID: build.id, action: .retry)
-                                confirmAction(MacAction(req, target: "\(build.projectName) · \(build.branch)"))
-                            },
-                            onCancel: { build in
-                                let req = WorkflowActionRequest(buildID: build.id, action: .cancel)
-                                confirmAction(MacAction(req, target: "\(build.projectName) · \(build.branch)"))
-                            },
-                            onToggleAutoApprove: { build, armed in
-                                Task { await store.setAutoApprove(buildID: build.id, armed: armed) }
-                            }
-                        )
+                        BranchRowView(row: row, circleProject: card.circleCIProject, viewerLogins: store.viewerLogins, actions: rowActions)
                     }
                 }
             }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
         }
-        .listStyle(.inset)
         .navigationTitle(card.title)
         .searchable(text: $search, prompt: "Branch or commit")
         .toolbar {
@@ -297,15 +259,15 @@ private struct MacRepoDetailView: View {
             }
             ToolbarItem {
                 Picker("Show", selection: $showHistory) {
-                    Text("Branches").tag(false)
-                    Text("History").tag(true)
+                    Text(RunCopy.branches).tag(false)
+                    Text(RunCopy.recentRuns).tag(true)
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
             }
             ToolbarItem(placement: .primaryAction) {
                 Menu {
-                    Button("Refresh Projects", systemImage: "arrow.clockwise") {
+                    Button("Refresh Project", systemImage: "arrow.clockwise") {
                         refreshing = true
                         Task {
                             for project in card.projects {
@@ -316,7 +278,7 @@ private struct MacRepoDetailView: View {
                     }
                     .disabled(refreshing)
                     if let circle = card.circleCIProject {
-                        Button("Deploy Branch…", systemImage: "play") { deploy(circle, "") }
+                        Button(PipelineCopy.title + "…", systemImage: "play") { deploy(circle, "") }
                             .disabled(store.pendingAction != nil || store.performingAction)
                     }
                 } label: {
@@ -324,5 +286,13 @@ private struct MacRepoDetailView: View {
                 }
             }
         }
+    }
+
+    private func emptyRow(_ text: String) -> some View {
+        Text(text)
+            .font(RunType.rowMeta)
+            .foregroundStyle(AppChrome.textMuted)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
     }
 }

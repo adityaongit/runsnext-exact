@@ -36,6 +36,9 @@ public struct BuildSummary: Codable, Identifiable, Hashable {
     public let url: String?
     public let environment: String?
     public let autoApproveArmed: Bool?
+    /// The workflow's jobs as the server last read them. CircleCI runs carry them, Vercel
+    /// deployments send an empty list, and caches written by older builds have none.
+    public let jobs: [BuildJob]?
 
     public var normalizedStatus: BuildStatus { BuildStatus(from: status) }
     public var isActive: Bool { normalizedStatus.isRunning || normalizedStatus.isPending }
@@ -43,14 +46,16 @@ public struct BuildSummary: Codable, Identifiable, Hashable {
     public var safePullRequestURL: URL? { SafeLink.web(pullRequestUrl) }
     public var safePreviewURL: URL? { SafeLink.web(previewUrl) }
 
-    public var deployEnvironment: DeployEnvironment? {
+    /// The environment this run deploys to. `build-and-deploy` on a production branch ships to
+    /// production, so it is not a devnet deploy whatever else the run says.
+    public func deployEnvironment(productionBranches: [String]) -> DeployEnvironment? {
         guard provider == .circleci else { return nil }
         if let workflowName = workflowName?.lowercased() {
-            for env in DeployEnvironment.allCases where env.deployWorkflows.contains(workflowName) {
-                if workflowName == "build-and-deploy",
-                   ProductionBranchMatcher.isProduction(branch: branch, patterns: ["main", "master"]) {
-                    continue
-                }
+            if workflowName == "build-and-deploy",
+               ProductionBranchMatcher.isProduction(branch: branch, patterns: productionBranches) {
+                return nil
+            }
+            if let env = DeployEnvironment.allCases.first(where: { $0.deployWorkflows.contains(workflowName) }) {
                 return env
             }
         }
@@ -60,8 +65,8 @@ public struct BuildSummary: Codable, Identifiable, Hashable {
         return nil
     }
 
-    public var isDeployHold: Bool {
-        provider == .circleci && normalizedStatus.isPending && deployEnvironment != nil
+    public func isDeployHold(productionBranches: [String]) -> Bool {
+        provider == .circleci && normalizedStatus.isPending && deployEnvironment(productionBranches: productionBranches) != nil
     }
 
     public init(
@@ -85,7 +90,8 @@ public struct BuildSummary: Codable, Identifiable, Hashable {
         pullRequestTitle: String? = nil,
         pullRequestUrl: String? = nil,
         previewUrl: String? = nil,
-        autoApproveArmed: Bool? = nil
+        autoApproveArmed: Bool? = nil,
+        jobs: [BuildJob]? = nil
     ) {
         self.id = id
         self.projectId = projectId
@@ -108,6 +114,29 @@ public struct BuildSummary: Codable, Identifiable, Hashable {
         self.url = url
         self.environment = environment
         self.autoApproveArmed = autoApproveArmed
+        self.jobs = jobs
+    }
+}
+
+extension BuildSummary {
+    /// The approval gate the run is stopped at. Its name is what a person approves or rejects.
+    public var openApprovalJob: BuildJob? {
+        jobs?.first { $0.isApprovalGate && BuildStatus(from: $0.status).isPending }
+    }
+
+    /// Whether arming auto-approve can do anything: a CircleCI run still in progress with an
+    /// approval gate that is open or still ahead. When the jobs are unknown (an older cache),
+    /// any active CircleCI run qualifies, as before.
+    public var canArmAutoApprove: Bool {
+        guard provider == .circleci, isActive else { return false }
+        guard let jobs else { return true }
+        return jobs.contains { $0.isApprovalGate && !BuildStatus(from: $0.status).isTerminal }
+    }
+
+    /// The author, unless it is one of the viewer's own logins.
+    public func author(excluding logins: Set<String>) -> String? {
+        guard let author, !logins.contains(author.lowercased()) else { return nil }
+        return author
     }
 }
 
@@ -139,7 +168,7 @@ public struct BuildDetail: Codable {
     }
 }
 
-public struct BuildJob: Codable, Identifiable {
+public struct BuildJob: Codable, Identifiable, Hashable {
     public let id: String
     public let name: String
     public let status: String
@@ -151,6 +180,9 @@ public struct BuildJob: Codable, Identifiable {
         self.status = status
         self.approvalRequestId = approvalRequestId
     }
+
+    /// CircleCI approval jobs carry a request id whatever their state; other jobs never do.
+    public var isApprovalGate: Bool { approvalRequestId != nil }
 }
 
 public struct RepositorySummary: Codable, Identifiable, Equatable {
@@ -254,12 +286,18 @@ public struct NotificationPreferences: Codable, Equatable {
     public var failure = true
     public var approval = true
     public var started = false
+    /// Absent from servers that predate the setting.
+    public var productionBranches: [String]?
 
-    public init(success: Bool = true, failure: Bool = true, approval: Bool = true, started: Bool = false) {
+    public var effectiveProductionBranches: [String] { productionBranches ?? ProductionBranches.defaults }
+
+    public init(success: Bool = true, failure: Bool = true, approval: Bool = true, started: Bool = false,
+                productionBranches: [String]? = nil) {
         self.success = success
         self.failure = failure
         self.approval = approval
         self.started = started
+        self.productionBranches = productionBranches
     }
 }
 
@@ -289,13 +327,18 @@ public struct APIError: LocalizedError, Equatable {
     public let code: String
     public let message: String
     public let status: Int
+    /// Seconds the server asked the app to wait (`Retry-After`), when it said.
+    public let retryAfter: Int?
     public var errorDescription: String? { message }
     public var requiresSignIn: Bool { status == 401 }
+    /// The server refused the request for now. Show the message; the person decides when to try again.
+    public var isRateLimited: Bool { status == 429 }
 
-    public init(code: String, message: String, status: Int) {
+    public init(code: String, message: String, status: Int, retryAfter: Int? = nil) {
         self.code = code
         self.message = message
         self.status = status
+        self.retryAfter = retryAfter
     }
 }
 

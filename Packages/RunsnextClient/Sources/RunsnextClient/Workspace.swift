@@ -10,6 +10,21 @@ public struct WorkspaceResponse: Codable {
 
     public var armedBuildIDSet: Set<String> { Set(armedBuildIds ?? []) }
 
+    public var productionBranches: [String] { preferences.effectiveProductionBranches }
+
+    /// Whether the server stores production branches. Older servers leave them out and reject them.
+    public var supportsProductionBranches: Bool { preferences.productionBranches != nil }
+
+    public func replacing(preferences: NotificationPreferences) -> WorkspaceResponse {
+        WorkspaceResponse(connections: connections, projects: projects, preferences: preferences,
+                          watchLimit: watchLimit, repositories: repositories, armedBuildIds: armedBuildIds)
+    }
+
+    /// The signed-in person's logins, lowercased. A CircleCI connection's label is the login
+    /// CircleCI returned for its token, the same value the server matches for "My builds only".
+    /// CircleCI and Vercel both report GitHub logins as authors, so one set covers both.
+    public var viewerLogins: Set<String> { connections.viewerLogins }
+
     public init(connections: [Connection], projects: [ProjectSummary], preferences: NotificationPreferences,
                 watchLimit: Int, repositories: RepositoriesResponse, armedBuildIds: [String]? = nil) {
         self.connections = connections
@@ -18,6 +33,13 @@ public struct WorkspaceResponse: Codable {
         self.watchLimit = watchLimit
         self.repositories = repositories
         self.armedBuildIds = armedBuildIds
+    }
+}
+
+extension Array where Element == Connection {
+    /// The signed-in person's logins, lowercased. See `WorkspaceResponse.viewerLogins`.
+    public var viewerLogins: Set<String> {
+        Set(filter { $0.provider == .circleci }.map { $0.label.lowercased() })
     }
 }
 
@@ -99,6 +121,11 @@ extension APIClient {
 
     public func setFollowMode(_ projectID: String, followMode: ProjectFollowMode) async throws -> ProjectSummary {
         try await mutate("/v1/projects/\(Self.component(projectID))/watch", method: "PUT", body: ["followMode": followMode.rawValue])
+    }
+
+    /// Replaces the production branch patterns and leaves the alert switches as they are.
+    public func setProductionBranches(_ patterns: [String]) async throws -> NotificationPreferences {
+        try await mutate("/v1/preferences", method: "PUT", body: ["productionBranches": patterns])
     }
 
     public func armAutoApprove(_ buildID: String) async throws -> AutoApproveResponse {

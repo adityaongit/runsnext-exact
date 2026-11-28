@@ -66,6 +66,24 @@ async function insertBuilds(builds: Build[]) {
 }
 
 describe('workspace projection', () => {
+    it('carries each run\'s jobs so the apps can name the approval gate and offer auto-approve', async () => {
+        const owner = await account();
+        const projectId = await project(await connection(owner.id), 'Gated');
+        const gated: Build = {
+            ...build(projectId, 'approval', 1, '2026-01-01T00:00:00.000Z'),
+            jobs: [
+                { id: 'job-build', name: 'build', status: 'success' },
+                { id: 'job-gate', name: 'hold-for-deploy', status: 'approval', approvalRequestId: 'approval-7' },
+            ],
+            availableActions: ['approve', 'cancel'],
+        };
+        await insertBuilds([gated]);
+        const builds = (await workspace(db, owner.id)).data?.repositories.items.flatMap(item => item.builds) ?? [];
+        expect(builds).toHaveLength(1);
+        expect(builds[0]?.jobs).toEqual(gated.jobs);
+        expect(builds[0]?.availableActions).toEqual(['approve', 'cancel']);
+    });
+
     it('backfills existing accounts and returns the cached account catalog without discovering anything', async () => {
         const owner = await account(), other = await account();
         const saved = await connection(owner.id), hidden = await connection(other.id);
@@ -263,5 +281,33 @@ describe('explicit project discovery', () => {
         finish([{ remoteId: 'old', name: 'Obsolete', metadata: {} }]);
         await rejected;
         expect((await workspace(db, owner.id)).data?.projects).toEqual([]);
+    });
+});
+
+describe('production branch storage', () => {
+    it('gives accounts that predate the setting the default patterns and survives a second migration run', async () => {
+        expect((await one<{ production_branches: string[] }>(db, 'SELECT production_branches FROM accounts WHERE id=$1', [existingId]))!.production_branches)
+            .toEqual(['main', 'master']);
+        await db.query("UPDATE accounts SET production_branches=ARRAY['trunk'] WHERE id=$1", [existingId]);
+        const migration = (await migrations()).find(item => item.name === '006_production_branches.sql')!;
+        await pg.exec(migration.sql);
+        expect((await one<{ production_branches: string[] }>(db, 'SELECT production_branches FROM accounts WHERE id=$1', [existingId]))!.production_branches)
+            .toEqual(['trunk']);
+        await expect(db.query("UPDATE accounts SET production_branches='{}' WHERE id=$1", [existingId])).rejects.toThrow();
+    });
+
+    it('moves the workspace revision when the patterns change and not when they are saved unchanged', async () => {
+        const owner = await account();
+        const before = await workspace(db, owner.id);
+        expect(before.data?.preferences.productionBranches).toEqual(['main', 'master']);
+        await db.query("UPDATE accounts SET production_branches=ARRAY['main','release/*'] WHERE id=$1", [owner.id]);
+        const after = await workspace(db, owner.id, before.etag);
+        expect(after.etag).not.toBe(before.etag);
+        expect(after.data?.preferences).toEqual({ success: true, failure: true, approval: true, started: false,
+            productionBranches: ['main', 'release/*'] });
+        await db.query("UPDATE accounts SET production_branches=ARRAY['main','release/*'] WHERE id=$1", [owner.id]);
+        const unchanged = await workspace(db, owner.id, after.etag);
+        expect(unchanged.etag).toBe(after.etag);
+        expect(unchanged.data).toBeNull();
     });
 });

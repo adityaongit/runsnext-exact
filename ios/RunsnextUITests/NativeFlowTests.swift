@@ -94,11 +94,53 @@ final class NativeFlowTests: XCTestCase {
         attachScreenshot("Duplicate project selection confirmation")
     }
 
+    func testDashboardNamesTheGateBeforeApprovingOrDeploying() {
+        launch(scenario: "team")
+        XCTAssertTrue(app.navigationBars["Projects"].waitForExistence(timeout: 60))
+
+        let approve = app.buttons["Approve web-app release/web-3.8"]
+        reveal(approve)
+        approve.tap()
+        XCTAssertTrue(app.staticTexts["Approve hold-for-release?"].waitForExistence(timeout: 15))
+        XCTAssertFalse(app.navigationBars["Run details"].exists, "the Approve button must not open the run")
+        attachScreenshot("Approve confirmation")
+        dismissDialog(titled: "Approve hold-for-release?")
+
+        let deploy = app.buttons["Deploy release/2.15 to sigma"]
+        reveal(deploy)
+        deploy.tap()
+        XCTAssertTrue(app.staticTexts["Deploy release/2.15 to sigma?"].waitForExistence(timeout: 15))
+        XCTAssertFalse(app.navigationBars["Run details"].exists, "the Deploy button must not open the run")
+        attachScreenshot("Deploy hold confirmation")
+        dismissDialog(titled: "Deploy release/2.15 to sigma?")
+
+        let project = projectLink(named: "payments-api")
+        reveal(project)
+        attachScreenshot("Repository sections")
+        project.tap()
+        XCTAssertTrue(app.navigationBars["Project details"].waitForExistence(timeout: 15))
+    }
+
     private func launch(scenario: String = "demo", screen: String? = nil, controls: Bool = false) {
         app.launchArguments = ["--demo", "--demo-data", scenario, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         if let screen { app.launchArguments += ["--screenshot-screen", screen] }
         if controls { app.launchArguments.append("--demo-controls") }
         app.launch()
+    }
+
+    /// On iPhone a confirmation dialog is a popover with no Cancel button; tapping outside closes it.
+    private func dismissDialog(titled title: String) {
+        let cancel = app.buttons["Cancel"].firstMatch
+        if cancel.exists && cancel.isHittable {
+            cancel.tap()
+        } else {
+            let region = app.otherElements["PopoverDismissRegion"]
+            if region.exists { region.tap() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).tap() }
+        }
+        let gone = NSPredicate(format: "exists == false")
+        let closed = expectation(for: gone, evaluatedWith: app.staticTexts[title])
+        wait(for: [closed], timeout: 10)
+        XCTAssertFalse(app.staticTexts[title].exists)
     }
 
     private func projectLink(named name: String) -> XCUIElement {

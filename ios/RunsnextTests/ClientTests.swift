@@ -1,16 +1,18 @@
 import XCTest
 @testable import RunsnextClient
 
+private func contractFixture(_ name: String) throws -> Data {
+    #if canImport(Runsnext)
+    let bundle = Bundle(for: ContractTests.self)
+    let url = try XCTUnwrap(bundle.url(forResource: name, withExtension: "json", subdirectory: "examples"))
+    #else
+    let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("contracts/examples/\(name).json")
+    #endif
+    return try Data(contentsOf: url)
+}
+
 final class ContractTests: XCTestCase {
-    private func fixture(_ name: String) throws -> Data {
-        #if canImport(Runsnext)
-        let bundle = Bundle(for: Self.self)
-        let url = try XCTUnwrap(bundle.url(forResource: name, withExtension: "json", subdirectory: "examples"))
-        #else
-        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("contracts/examples/\(name).json")
-        #endif
-        return try Data(contentsOf: url)
-    }
+    private func fixture(_ name: String) throws -> Data { try contractFixture(name) }
 
     func testRepositoryContractDecodesFractionalAndWholeSecondsWithMissingOptionalFields() throws {
         let response = try APIJSON.decoder().decode(RepositoriesResponse.self, from: fixture("repositories"))
@@ -21,6 +23,107 @@ final class ContractTests: XCTestCase {
         XCTAssertNil(builds[1].author)
         XCTAssertEqual(builds[1].provider, .vercel)
         XCTAssertTrue(builds[1].normalizedStatus.isSuccess)
+    }
+
+    func testRepositoryContractNamesTheOpenApprovalGate() throws {
+        let response = try APIJSON.decoder().decode(RepositoriesResponse.self, from: fixture("repositories"))
+        let builds = try XCTUnwrap(response.items.first?.builds)
+        XCTAssertEqual(builds[0].openApprovalJob?.name, "hold-for-deploy")
+        XCTAssertEqual(builds[0].openApprovalJob?.approvalRequestId, "approval-42")
+        XCTAssertTrue(builds[0].canArmAutoApprove)
+        XCTAssertEqual(builds[1].jobs, [])
+        XCTAssertNil(builds[1].openApprovalJob)
+        XCTAssertFalse(builds[1].canArmAutoApprove)
+    }
+
+    func testAutoApproveIsOfferedOnlyWhileAGateIsStillAhead() {
+        func run(_ status: String, jobs: [BuildJob]?, provider: Provider = .circleci) -> BuildSummary {
+            BuildSummary(id: "run", projectId: "project", provider: provider, projectName: "API", branch: "main", status: status,
+                         commit: nil, author: nil, startedAt: nil, finishedAt: nil, updatedAt: Date(timeIntervalSince1970: 0),
+                         url: nil, environment: nil, jobs: jobs)
+        }
+        let build = BuildJob(id: "1", name: "build", status: "running", approvalRequestId: nil)
+        func gate(_ status: String) -> BuildJob { BuildJob(id: "2", name: "hold", status: status, approvalRequestId: "request") }
+
+        XCTAssertTrue(run("running", jobs: [build, gate("queued")]).canArmAutoApprove, "a gate the run has not reached yet")
+        XCTAssertTrue(run("approval", jobs: [build, gate("approval")]).canArmAutoApprove, "the gate the run is stopped at")
+        XCTAssertFalse(run("running", jobs: [build, gate("success")]).canArmAutoApprove, "the gate was already approved")
+        XCTAssertFalse(run("running", jobs: [build]).canArmAutoApprove, "the workflow has no gate")
+        XCTAssertFalse(run("success", jobs: [gate("approval")]).canArmAutoApprove, "the run has finished")
+        XCTAssertFalse(run("running", jobs: [], provider: .vercel).canArmAutoApprove, "Vercel has no gates")
+        XCTAssertTrue(run("running", jobs: nil).canArmAutoApprove, "unknown jobs keep the earlier behaviour")
+        XCTAssertNil(run("running", jobs: [build, gate("queued")]).openApprovalJob, "not stopped at the gate yet")
+    }
+
+    func testBuildSummaryKeepsJobsWhenCached() throws {
+        let response = try APIJSON.decoder().decode(RepositoriesResponse.self, from: fixture("repositories"))
+        let encoded = try APIJSON.encoder().encode(response)
+        let cached = try APIJSON.decoder().decode(RepositoriesResponse.self, from: encoded)
+        XCTAssertEqual(cached, response)
+        XCTAssertEqual(cached.items.first?.builds.first?.openApprovalJob?.name, "hold-for-deploy")
+    }
+
+    func testBothAppsNameTheGateAndWarnWhenAHoldIsSuperseded() throws {
+        let build = BuildSummary(
+            id: "b1", projectId: "p1", provider: .circleci, projectName: "payments-api", branch: "develop",
+            status: "approval", commit: nil, author: nil, startedAt: nil, finishedAt: nil, updatedAt: Date(),
+            url: nil, environment: nil, workflowName: "devnet-manual-deploy"
+        )
+        let hold = DeployHoldModel(build: build, environment: .devnet, isSuperseded: true)
+        let copy = ActionPromptCopy.deployHold(hold, gate: "approve-devnet-deploy")
+        XCTAssertEqual(copy.title, "Deploy develop to devnet?")
+        XCTAssertTrue(copy.message.hasPrefix("This approves approve-devnet-deploy for develop in payments-api."))
+        XCTAssertTrue(copy.message.contains("ships older code"))
+        XCTAssertEqual(ActionPromptCopy.approve(build, gate: nil).title, "Approve devnet-manual-deploy?")
+        XCTAssertEqual(RunCopy.approvalSubtitle(build), "develop • devnet-manual-deploy")
+    }
+
+    func testBothAppsSpellStatusesDaysAndPipelinesTheSameWay() throws {
+        XCTAssertEqual(RunCopy.statusTitle("success"), "Succeeded")
+        XCTAssertEqual(RunCopy.statusTitle("approval"), "Needs approval")
+        XCTAssertEqual(RunCopy.statusTitle("infrastructure_fail"), "Infrastructure failed")
+        XCTAssertEqual(RunCopy.statusTitle("not_run"), "Not run")
+        XCTAssertEqual(RunCopy.statusTitle("something-new"), "Unknown status")
+        XCTAssertEqual(RunCopy.openPullRequest(1207), "Open pull request #1207")
+        XCTAssertEqual(RunCopy.openPullRequest(nil), "Open pull request")
+
+        let calendar = Calendar(identifier: .gregorian)
+        XCTAssertEqual(RunCopy.dayTitle(Date(), calendar: calendar), "Today")
+        XCTAssertEqual(RunCopy.dayTitle(Date().addingTimeInterval(-86_400), calendar: calendar), "Yesterday")
+
+        let project = ProjectSummary(id: "circleci:api", connectionId: "c", provider: .circleci, name: "API",
+                                     repository: "example/api", isWatched: true)
+        let copy = ActionPromptCopy.runPipeline(project: project, connection: "example", branch: "main", environment: "")
+        XCTAssertEqual(copy.title, "Run this pipeline?")
+        XCTAssertEqual(copy.confirmTitle, "Run pipeline")
+        XCTAssertEqual(copy.message, "Project: API\nRepository: example/api\nConnection: example\nBranch: main\nEnvironment: provider default")
+    }
+
+    func testActivityGroupsByDayNewestFirst() {
+        let calendar = Calendar(identifier: .gregorian)
+        let noon = calendar.date(from: DateComponents(year: 2026, month: 11, day: 27, hour: 12))!
+        func event(_ id: String, _ date: Date) -> ActivityEvent {
+            ActivityEvent(id: id, buildId: id, projectName: "API", branch: "main", status: "success", occurredAt: date)
+        }
+        let days = ActivityDay.group([
+            event("a", noon.addingTimeInterval(-86_400)),
+            event("b", noon),
+            event("c", noon.addingTimeInterval(3_600))
+        ], calendar: calendar)
+        XCTAssertEqual(days.map { $0.events.map(\.id) }, [["c", "b"], ["a"]])
+    }
+
+    func testViewerLoginsComeFromCircleCIConnectionsAndHideTheViewersOwnName() throws {
+        let workspace = try APIJSON.decoder().decode(WorkspaceResponse.self, from: fixture("workspace"))
+        XCTAssertEqual(workspace.viewerLogins, ["example"])
+
+        let mine = BuildSummary(id: "run", projectId: "project", provider: .circleci, projectName: "API", branch: "main",
+                                status: "success", commit: nil, author: "Example", startedAt: nil, finishedAt: nil,
+                                updatedAt: Date(timeIntervalSince1970: 0), url: nil, environment: nil)
+        let row = MergedBranchRow(branch: "main", circleCIBuild: mine, vercelDeployments: [], deployBadges: [], isAutoApproveArmed: false)
+        XCTAssertNil(row.author(excluding: workspace.viewerLogins))
+        XCTAssertEqual(row.author(excluding: ["someone-else"]), "Example")
+        XCTAssertNil(mine.author(excluding: workspace.viewerLogins))
     }
 
     func testBuildContractIncludesActionScopedApprovalIdentifier() throws {
@@ -40,6 +143,8 @@ final class ContractTests: XCTestCase {
         XCTAssertTrue(project.isWatched)
         XCTAssertEqual(project.monitoringMode, .webhook)
         XCTAssertTrue(workspace.preferences.approval)
+        XCTAssertEqual(workspace.productionBranches, ["main", "release/*"])
+        XCTAssertTrue(workspace.supportsProductionBranches)
         XCTAssertEqual(workspace.watchLimit, 10)
         XCTAssertEqual(workspace.repositories.items.first?.builds, [])
     }
@@ -116,15 +221,18 @@ final class InMemorySessionVault: SessionStorage, @unchecked Sendable {
 final class MockURLProtocol: URLProtocol {
     static let lock = NSLock()
     static var handler: ((URLRequest) throws -> (Int, Data))?
+    static var headers: [String: String] = [:]
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         do {
             Self.lock.lock()
             let handler = Self.handler
+            let headers = Self.headers
             Self.lock.unlock()
             let (status, data) = try XCTUnwrap(handler)(request)
-            let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
+            let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil,
+                                           headerFields: headers.merging(["Content-Type": "application/json"]) { current, _ in current })!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: data)
             client?.urlProtocolDidFinishLoading(self)
@@ -137,6 +245,7 @@ final class APIClientTests: XCTestCase {
     private func makeClient(handler: @escaping (URLRequest) throws -> (Int, Data)) -> (APIClient, InMemorySessionVault) {
         MockURLProtocol.lock.lock()
         MockURLProtocol.handler = handler
+        MockURLProtocol.headers = [:]
         MockURLProtocol.lock.unlock()
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [MockURLProtocol.self]
@@ -186,6 +295,56 @@ final class APIClientTests: XCTestCase {
             return XCTFail("Expected the account's saved workspace to remain in use")
         }
         XCTAssertEqual(requests.value, 2)
+    }
+
+    private func respond(with headers: [String: String]) {
+        MockURLProtocol.lock.lock()
+        MockURLProtocol.headers = headers
+        MockURLProtocol.lock.unlock()
+    }
+
+    func testRateLimitedResponseCarriesServerMessageAndIsNotRetried() async throws {
+        let requests = LockedCounter()
+        let body = try contractFixture("rate-limited")
+        let (client, vault) = makeClient { request in
+            requests.increment()
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Idempotency-Key"), "request-429")
+            return (429, body)
+        }
+        respond(with: ["Retry-After": "30"])
+        _ = try await client.restore()
+        do {
+            let _: ActionResponse = try await client.mutate("/v1/builds/build-1/actions", body: ["action": "retry"], idempotencyKey: "request-429")
+            XCTFail("Expected the rate limit to reach the caller")
+        } catch let error as APIError {
+            XCTAssertEqual(error, APIError(code: "rate_limited", message: "Too many changes in a short time. Try again in 30 seconds.", status: 429, retryAfter: 30))
+            XCTAssertEqual(error.localizedDescription, "Too many changes in a short time. Try again in 30 seconds.")
+            XCTAssertTrue(error.isRateLimited)
+            XCTAssertFalse(error.requiresSignIn)
+        }
+        XCTAssertEqual(requests.value, 1)
+        XCTAssertEqual(try vault.read()?.refreshToken, "old-refresh")
+    }
+
+    func testRateLimitedRefreshKeepsSessionAndUsesSharedWordsWithoutServerMessage() async throws {
+        let requests = LockedCounter()
+        let (client, vault) = makeClient { request in
+            requests.increment()
+            if request.url?.path == "/v1/auth/refresh" { return (429, Data("Too Many Requests".utf8)) }
+            return (401, Data(#"{"error":{"code":"session_expired","message":"Please sign in again."}}"#.utf8))
+        }
+        _ = try await client.restore()
+        do {
+            let _: ItemList<Connection> = try await client.get("/v1/connections")
+            XCTFail("Expected the rate limit to reach the caller")
+        } catch let error as APIError {
+            XCTAssertEqual(error.status, 429)
+            XCTAssertEqual(error.code, "http_429")
+            XCTAssertEqual(error.message, RunCopy.rateLimited)
+            XCTAssertNil(error.retryAfter)
+        }
+        XCTAssertEqual(requests.value, 2)
+        XCTAssertEqual(try vault.read()?.refreshToken, "old-refresh")
     }
 
     func testRejectedRefreshClearsSessionAndDoesNotLoop() async throws {

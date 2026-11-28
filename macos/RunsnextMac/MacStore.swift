@@ -26,8 +26,11 @@ struct MacAction: Identifiable {
     let path: String
     let body: [String: Any]
     let destructive: Bool
+    /// The approval job a confirmation names, when the action approves one.
+    var jobName: String?
 
-    init(_ request: WorkflowActionRequest, target: String, titleOverride: String? = nil) {
+    init(_ request: WorkflowActionRequest, target: String, titleOverride: String? = nil, jobName: String? = nil) {
+        self.jobName = jobName
         id = request.id
         title = titleOverride ?? request.title
         self.target = target
@@ -64,6 +67,8 @@ final class MacStore {
     private(set) var repoCards: [MergedRepoCardModel] = []
     private(set) var deployHolds: [DeployHoldModel] = []
     private(set) var armedBuildIDs: Set<String> = []
+    /// The signed-in person's logins, so rows can leave out their own name.
+    private(set) var viewerLogins: Set<String> = []
     private(set) var attention: [BuildSummary] = []
     private(set) var recent: [BuildSummary] = []
     private(set) var activity: [ActivityEvent] = []
@@ -82,6 +87,8 @@ final class MacStore {
     @ObservationIgnored private var etag: String?
     @ObservationIgnored private var didRestore = false
     @ObservationIgnored private var windowVisible = false
+    /// Whether the workspace window can be seen, so its rows animate only then.
+    private(set) var isWorkspaceVisible = false
     @ObservationIgnored private var popoverVisible = false
     @ObservationIgnored private var restoreTask: Task<Void, Never>?
     @ObservationIgnored private var workspaceTask: Task<Void, Never>?
@@ -91,6 +98,19 @@ final class MacStore {
     @ObservationIgnored private var pendingActionID: String?
     @ObservationIgnored var accountDidLoad: (() -> Void)?
     @ObservationIgnored var presentationDidChange: ((WorkspacePresentation) -> Void)?
+    @ObservationIgnored var menuBarIconStyleDidChange: (() -> Void)?
+    @ObservationIgnored private let defaults: UserDefaults
+    #if DEBUG
+    @ObservationIgnored private var demoDataScenario: DemoDataScenario?
+    #endif
+
+    var menuBarIconStyle: MenuBarIconStyle {
+        didSet {
+            guard menuBarIconStyle != oldValue else { return }
+            defaults.set(menuBarIconStyle.rawValue, forKey: MenuBarIconStyle.preferenceKey)
+            menuBarIconStyleDidChange?()
+        }
+    }
 
     private let workspaceRead = AsyncReload<WorkspaceRead>()
     private let activityRead = AsyncReload<ActivityResponse>()
@@ -103,17 +123,20 @@ final class MacStore {
     var loadingMonitoring: Bool { monitoringRead.isLoading }
     var canRead: Bool { isSignedIn && (windowVisible || popoverVisible) }
 
-    init(bundle: Bundle = .main, api: APIClient? = nil) {
+    init(bundle: Bundle = .main, api: APIClient? = nil, defaults: UserDefaults = .standard) {
         let baseURL = SafeLink.web(bundle.object(forInfoDictionaryKey: "BNAPIBaseURL") as? String)
         self.baseURL = baseURL
         environment = bundle.object(forInfoDictionaryKey: "BNPushEnvironment") as? String == "production" ? "production" : "sandbox"
         self.api = api ?? APIClient(baseURL: baseURL)
+        self.defaults = defaults
+        menuBarIconStyle = MenuBarIconStyle.saved(in: defaults)
     }
 
     func updateVisibility(windowVisible: Bool, popoverVisible: Bool) {
         let openedWindow = !self.windowVisible && windowVisible
         let openedPopover = !self.popoverVisible && popoverVisible
         self.windowVisible = windowVisible
+        if isWorkspaceVisible != windowVisible { isWorkspaceVisible = windowVisible }
         self.popoverVisible = popoverVisible
         guard windowVisible || popoverVisible else {
             cancelWorkspaceRead()
@@ -138,6 +161,12 @@ final class MacStore {
 
     func restoreSession() {
         guard !didRestore, restoreTask == nil else { return }
+        #if DEBUG
+        if let scenario = Self.demoScenario {
+            installDemoFixtures(scenario)
+            return
+        }
+        #endif
         isStarting = true
         restoreTask = Task { [weak self] in
             guard let self else { return }
@@ -296,8 +325,15 @@ final class MacStore {
     }
 
     func loadDetail() async {
-        guard windowVisible, let id = selectedBuildID, let session = accountSession?.id,
-              !detailRead.isLoading else { return }
+        guard windowVisible, let id = selectedBuildID, !detailRead.isLoading else { return }
+        #if DEBUG
+        if let demoDataScenario {
+            selectedDetail = DemoData.detail(id, scenario: demoDataScenario)
+            detailError = selectedDetail == nil ? "This demo run has no details." : nil
+            return
+        }
+        #endif
+        guard let session = accountSession?.id else { return }
         detailError = nil
         do {
             let detail = try await detailRead.load { [api] in
@@ -383,7 +419,17 @@ final class MacStore {
     func prepareApprovalAction(for build: BuildSummary, title: String = "Approve") async -> MacAction? {
         guard isSignedIn else { return nil }
         do {
-            let detail: BuildDetail = try await api.get("/v1/builds/\(APIClient.component(build.id))")
+            let detail: BuildDetail
+            #if DEBUG
+            if let demoDataScenario {
+                guard let demo = DemoData.detail(build.id, scenario: demoDataScenario) else { return nil }
+                detail = demo
+            } else {
+                detail = try await api.get("/v1/builds/\(APIClient.component(build.id))")
+            }
+            #else
+            detail = try await api.get("/v1/builds/\(APIClient.component(build.id))")
+            #endif
             guard let gate = detail.jobs.first(where: { $0.status == "approval" && $0.approvalRequestId != nil }),
                   let approvalID = gate.approvalRequestId else {
                 presentedError = "No pending approval gate was found for \(build.projectName) · \(build.branch)."
@@ -391,7 +437,7 @@ final class MacStore {
             }
             let request = WorkflowActionRequest(buildID: build.id, action: .approve(approvalID))
             let target = [build.projectName, build.branch, gate.name].joined(separator: " · ")
-            return MacAction(request, target: target, titleOverride: title)
+            return MacAction(request, target: target, titleOverride: title, jobName: gate.name)
         } catch {
             report(error)
             return nil
@@ -414,6 +460,22 @@ final class MacStore {
         } catch { report(error) }
     }
 
+    /// Saves the production branch patterns. It throws so the settings field can show why inline.
+    func saveProductionBranches(_ patterns: [String]) async throws {
+        guard let workspace else { return }
+        var preferences = workspace.preferences
+        #if DEBUG
+        if demoDataScenario != nil {
+            preferences.productionBranches = patterns
+            applyWorkspace(workspace.replacing(preferences: preferences))
+            return
+        }
+        #endif
+        preferences = try await api.setProductionBranches(patterns)
+        if let current = self.workspace { applyWorkspace(current.replacing(preferences: preferences)) }
+        await refreshAfterChange()
+    }
+
     private func refreshAfterChange() async {
         requestWorkspaceUpdate(afterChange: true)
         await workspaceTask?.value
@@ -431,6 +493,13 @@ final class MacStore {
             guard pendingAction == nil, !performingAction else { return }
             pendingAction = confirmedAction
         }
+        #if DEBUG
+        if demoDataScenario != nil {
+            pendingAction = nil
+            actionMessage = "This is a preview. Nothing was sent."
+            return
+        }
+        #endif
         guard let action = pendingAction, let session = accountSession?.id, !performingAction else { return }
         performingAction = true
         actionMessage = nil
@@ -491,6 +560,7 @@ final class MacStore {
         repoCards = []
         deployHolds = []
         armedBuildIDs = []
+        viewerLogins = []
         attention = []
         recent = []
         presentationDidChange?(presentation)
@@ -558,8 +628,10 @@ final class MacStore {
         let builds = workspace.repositories.items.flatMap(\.builds)
         let armed = overrideArmed ?? workspace.armedBuildIDSet
         armedBuildIDs = armed
+        viewerLogins = workspace.viewerLogins
         cards = ProjectCardModel.watchedProjects(workspace.projects, builds: builds)
-        let next = WorkspacePresentation.build(projects: workspace.projects, builds: builds, armedBuildIDs: armed)
+        let next = WorkspacePresentation.build(projects: workspace.projects, builds: builds, armedBuildIDs: armed,
+                                               productionBranches: workspace.productionBranches)
         presentation = next
         repoCards = next.repoCards
         deployHolds = next.deployHolds
@@ -568,3 +640,45 @@ final class MacStore {
         presentationDidChange?(next)
     }
 }
+
+#if DEBUG
+extension MacStore {
+    /// `--demo` shows fixtures instead of an account, like the iPhone app. `--demo-data worst` picks a scenario.
+    static var demoScenario: DemoDataScenario? {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard arguments.contains("--demo") else { return nil }
+        if let index = arguments.firstIndex(of: "--demo-data"), arguments.indices.contains(index + 1),
+           let scenario = DemoDataScenario(argument: arguments[index + 1]) {
+            return scenario
+        }
+        return .demo
+    }
+
+    /// The value after a launch argument such as `--workspace-build team:ledger`, for demo
+    /// screenshots of a given workspace screen.
+    static func launchValue(after argument: String) -> String? {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let index = arguments.firstIndex(of: argument), arguments.indices.contains(index + 1) else { return nil }
+        return arguments[index + 1]
+    }
+
+    func installDemoFixtures(_ scenario: DemoDataScenario) {
+        let dataset = DemoData.dataset(scenario)
+        let workspace = WorkspaceResponse(
+            connections: dataset.connections,
+            projects: dataset.projects,
+            preferences: NotificationPreferences(productionBranches: self.workspace?.preferences.productionBranches
+                ?? ProductionBranches.defaults),
+            watchLimit: 25,
+            repositories: RepositoriesResponse(items: dataset.repositories, updatedAt: .now)
+        )
+        demoDataScenario = scenario
+        didRestore = true
+        isSignedIn = true
+        isStarting = false
+        actionMessage = nil
+        applyWorkspace(workspace)
+        activity = dataset.activity
+    }
+}
+#endif

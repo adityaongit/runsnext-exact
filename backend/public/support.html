@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>runsnext support</title>
+<style>:root{color-scheme:light dark;--text:#1d1d1f;--muted:#5f6368;--line:#d9dce1;--link:#0a66d8;--bg:#ffffff}
+@media (prefers-color-scheme:dark){:root{--text:#edf1f7;--muted:#aab4c2;--line:#2d333c;--link:#6cb2ff;--bg:#101318}}
+body{font:17px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif;margin:0 auto;max-width:42rem;padding:3rem 1.25rem 4rem;background:var(--bg);color:var(--text)}
+h1{font-size:2rem;line-height:1.2;margin:0 0 .25rem}h2{font-size:1.2rem;margin:2.25rem 0 .5rem}
+p,li{color:var(--text)}.meta,footer{color:var(--muted);font-size:.95rem}a{color:var(--link)}
+ul{padding-left:1.25rem}li{margin:.3rem 0}table{border-collapse:collapse;width:100%;font-size:.95rem}
+th,td{text-align:left;vertical-align:top;padding:.5rem .5rem .5rem 0;border-bottom:1px solid var(--line)}
+footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line)}</style>
+<main>
+<h1>Support</h1>
+<p class="meta">runsnext for iPhone and Mac. Last updated 28 November 2026.</p>
+
+<p>runsnext follows your CircleCI builds and Vercel deployments, sends build alerts, and lets you approve, retry, cancel or start runs from your iPhone or Mac.</p>
+
+<h2>Get in touch</h2>
+<ul>
+<li><strong>During the TestFlight beta:</strong> send feedback through TestFlight. Take a screenshot in runsnext and choose Share Beta Feedback, or open the TestFlight app, select runsnext and choose Send Beta Feedback. A crash also offers to send feedback.</li>
+<li><strong>From the App Store:</strong> use the App Support link on the runsnext App Store page.</li>
+</ul>
+<p>Include what you tried, what happened, and the provider involved. Never send an API token in feedback.</p>
+
+<h2>Getting started</h2>
+<ol>
+<li>Sign in with Apple.</li>
+<li>Connect a provider with a personal API token: create one in your CircleCI user settings or your Vercel account settings, then paste it into runsnext.</li>
+<li>Choose the projects to watch, up to the limit the app shows.</li>
+<li>Allow notifications to get build alerts.</li>
+</ol>
+
+<h2>Common questions</h2>
+<ul>
+<li><strong>No projects appear.</strong> Check that the token can see the projects. For CircleCI, follow the projects in CircleCI first, then use Refresh projects.</li>
+<li><strong>A connection asks you to reconnect.</strong> The provider rejected the saved token. Use Replace API token with a new token.</li>
+<li><strong>Alerts do not arrive.</strong> Check notification settings for runsnext and any Focus mode. Builds refresh about once a minute.</li>
+<li><strong>"Too many … Try again in …"</strong> runsnext limits how often sign-in and changes can be repeated in a short time. Wait for the time shown, then try again. The app does not repeat the request on its own.</li>
+<li><strong>An action shows as unconfirmed.</strong> Refresh the build to see what the provider did before you try again.</li>
+</ul>
+
+<h2>Delete your account</h2>
+<p>On iPhone, go to Settings, then Account, then Delete account. On Mac, open Settings and choose Delete Account…. This revokes Sign in with Apple for runsnext and deletes your runsnext data. Your CircleCI and Vercel accounts are not changed. The <a href="/privacy">privacy policy</a> lists exactly what is deleted.</p>
+</main>
+<footer><a href="/">runsnext</a> · <a href="/support">Support</a> · <a href="/privacy">Privacy</a></footer>
+</html>

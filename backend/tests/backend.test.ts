@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
+import { SignJWT } from 'jose';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import type { Database } from '../src/storage.js';
@@ -61,6 +62,18 @@ function request(app: ReturnType<typeof createApp>, token: string, path: string,
     return app.request(path, { method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...headers }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
 }
 describe('credentials and sessions', () => {
+    it('accepts access tokens signed before the runsnext rename until they expire', async () => {
+        const owner = await account();
+        const session = await one<{ id: string }>(db, 'SELECT id FROM sessions WHERE account_id=$1', [owner.id]);
+        const legacy = await new SignJWT({ sid: session!.id }).setProtectedHeader({ alg: 'HS256' })
+            .setIssuer('build-notifier').setAudience('build-notifier-ios').setSubject(owner.id)
+            .setIssuedAt().setExpirationTime('15m').sign(Buffer.from(process.env.SESSION_SIGNING_KEY!, 'base64'));
+        expect(await authenticate(db, legacy)).toBe(owner.id);
+        const foreign = await new SignJWT({ sid: session!.id }).setProtectedHeader({ alg: 'HS256' })
+            .setIssuer('someone-else').setAudience('runsnext').setSubject(owner.id)
+            .setIssuedAt().setExpirationTime('15m').sign(Buffer.from(process.env.SESSION_SIGNING_KEY!, 'base64'));
+        await expect(authenticate(db, foreign)).rejects.toMatchObject({ code: 'session_expired' });
+    });
     it('encrypts credentials with identity-bound authenticated encryption', () => {
         const value = encrypt('secret', 'owner-1');
         expect(value).not.toContain('secret');
@@ -530,5 +543,73 @@ describe('provider contracts', () => {
         expect(url).toBe('https://circleci.com/api/v2/project/gh/fntune/demo/pipeline');
         expect(JSON.parse(init.body)).toEqual({ branch: 'feature/test', parameters: { env: 'devnet' } });
         expect(init.headers['Circle-Token']).toBe('super-secret');
+    });
+});
+
+describe('production branches', () => {
+    const put = (app: ReturnType<typeof createApp>, token: string, body: unknown) => request(app, token, '/v1/preferences', 'PUT', body);
+    const alerts = { success: false, failure: true, approval: true, started: false };
+
+    it('defaults every account to main and master and returns them beside the alert switches', async () => {
+        const owner = await account(), app = createApp({ db, providers });
+        expect(await (await request(app, owner.accessToken, '/v1/preferences')).json())
+            .toEqual({ success: true, failure: true, approval: true, started: false, productionBranches: ['main', 'master'] });
+        const workspace = await (await request(app, owner.accessToken, '/v1/workspace')).json();
+        expect(workspace.preferences.productionBranches).toEqual(['main', 'master']);
+    });
+
+    it('saves trimmed patterns on their own and keeps them when an older app replaces the alerts', async () => {
+        const owner = await account(), other = await account(), app = createApp({ db, providers });
+        const saved = await put(app, owner.accessToken, { productionBranches: [' main ', 'release/*', '*-prod'] });
+        expect(saved.status).toBe(200);
+        expect(await saved.json()).toEqual({ success: true, failure: true, approval: true, started: false,
+            productionBranches: ['main', 'release/*', '*-prod'] });
+
+        // The request an older app sends: the four switches and nothing else.
+        const older = await put(app, owner.accessToken, alerts);
+        expect(older.status).toBe(200);
+        expect(await older.json()).toEqual({ ...alerts, productionBranches: ['main', 'release/*', '*-prod'] });
+
+        const repeated = await put(app, owner.accessToken, { productionBranches: ['main', 'release/*', '*-prod'] });
+        expect(await repeated.json()).toEqual({ ...alerts, productionBranches: ['main', 'release/*', '*-prod'] });
+        expect((await (await request(app, other.accessToken, '/v1/preferences')).json()).productionBranches).toEqual(['main', 'master']);
+
+        const both = await put(app, owner.accessToken, { ...alerts, started: true, productionBranches: ['trunk'] });
+        expect(await both.json()).toEqual({ ...alerts, started: true, productionBranches: ['trunk'] });
+        expect((await one<{ preferences: object }>(db, 'SELECT preferences FROM accounts WHERE id=$1', [owner.id]))!.preferences)
+            .toEqual({ ...alerts, started: true });
+    });
+
+    it('accepts the limits and names the problem when a pattern breaks one, leaving the saved patterns as they were', async () => {
+        const owner = await account(), app = createApp({ db, providers });
+        const longest = 'r'.repeat(250), most = Array.from({ length: 20 }, (_, index) => `release-${index}`);
+        expect((await put(app, owner.accessToken, { productionBranches: [longest, '*'] })).status).toBe(200);
+        expect((await put(app, owner.accessToken, { productionBranches: most })).status).toBe(200);
+        const cases: [string[], string][] = [
+            [[], 'Add at least one production branch, such as main.'],
+            [[...most, 'one-more'], 'Use 20 production branch patterns or fewer.'],
+            [['r'.repeat(251)], 'Keep each production branch pattern to 250 characters or fewer.'],
+            [['main', '   '], 'A production branch pattern is empty.'],
+            [['release/*/*'], '"release/*/*" has more than one *. Use a single * per pattern.'],
+            [['hot fix'], '"hot fix" can\'t contain spaces or any of these characters: ~ ^ : ? [ \\'],
+            [['main~1'], '"main~1" can\'t contain spaces or any of these characters: ~ ^ : ? [ \\'],
+            [['feature/[x]'], '"feature/[x]" can\'t contain spaces or any of these characters: ~ ^ : ? [ \\'],
+            [['Main', 'main'], '"main" is listed twice.'],
+        ];
+        for (const [productionBranches, message] of cases) {
+            const response = await put(app, owner.accessToken, { productionBranches });
+            expect(response.status, JSON.stringify(productionBranches)).toBe(400);
+            expect(await response.json()).toEqual({ error: { code: 'invalid_production_branches', message } });
+        }
+        expect((await (await request(app, owner.accessToken, '/v1/preferences')).json()).productionBranches).toEqual(most);
+    });
+
+    it('rejects bodies that are neither the four alert switches nor a pattern list', async () => {
+        const owner = await account(), app = createApp({ db, providers });
+        for (const body of [{}, { success: true }, { ...alerts, extra: true }, { productionBranches: 'main' }, { productionBranches: [7] }]) {
+            const response = await put(app, owner.accessToken, body);
+            expect(response.status, JSON.stringify(body)).toBe(400);
+            expect((await response.json()).error.code).toBe('invalid_request');
+        }
     });
 });
