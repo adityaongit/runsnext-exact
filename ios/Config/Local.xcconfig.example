@@ -5,3 +5,5 @@ BN_APP_GROUP = group.com.yourcompany.runsnext
 BN_API_BASE_URL = https:/$()/your-backend.vercel.app
 BN_PRIVACY_URL = https:/$()/your-domain.example/privacy
 BN_SUPPORT_URL = https:/$()/your-domain.example/support
+// Optional Sentry client key for Release crash reports; leave empty to turn reporting off.
+BN_SENTRY_DSN =
