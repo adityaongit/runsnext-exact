@@ -122,7 +122,7 @@ export function createApp(deps: AppDependencies) {
         return c.json(await registrations.issueWidgetToken(c.get('accountId'), input.deviceId));
     });
     app.delete('/v1/account', requireSession, deletionLimit, async c => {
-        await deleteAccount(db, c.get('accountId'), deps.revokeApple);
+        await deleteAccount(db, c.get('accountId'), deps.revokeApple, () => webhooks.releaseConnections(c.get('accountId')));
         await forgetAccountRateLimits(db, c.get('accountId'));
         return c.body(null, 204);
     });
@@ -137,7 +137,9 @@ export function createApp(deps: AppDependencies) {
         return c.json(await connections.replace(c.get('accountId'), c.req.param('id'), input.token));
     });
     app.delete('/v1/connections/:id', requireSession, writeLimit, async c => {
-        await connections.remove(c.get('accountId'), c.req.param('id'));
+        const connection = await connections.owned(c.get('accountId'), c.req.param('id'));
+        await webhooks.releaseConnections(c.get('accountId'), connection.id);
+        await connections.remove(c.get('accountId'), connection.id);
         return c.body(null, 204);
     });
     app.post('/v1/connections/vercel/oauth', requireSession, writeLimit, async c => c.json(await vercelAuthorization.begin(c.get('accountId'))));
@@ -155,6 +157,7 @@ export function createApp(deps: AppDependencies) {
         const { mode } = await json(c, z.object({ mode: z.enum(['legacy', 'webhook', 'manual']) }).strict());
         return c.json(await webhooks.setMode(c.get('accountId'), UUID.parse(c.req.param('id')), mode));
     });
+    app.post('/v1/monitoring/webhooks', requireSession, writeLimit, async c => c.json(await webhooks.switchAll(c.get('accountId'))));
     app.post('/v1/projects/:id/hooks', requireSession, writeLimit, async c => {
         const { kind, secret } = await json(c, z.object({
             kind: z.enum(['provider', 'circleci-signal']),
@@ -175,7 +178,10 @@ export function createApp(deps: AppDependencies) {
             isWatched: z.boolean().optional(),
             followMode: z.enum(['all', 'mine']).optional(),
         }).refine(value => value.isWatched !== undefined || value.followMode !== undefined));
-        return c.json(await connections.setWatched(c.get('accountId'), c.req.param('id'), input.isWatched, input.followMode));
+        const project = await connections.setWatched(c.get('accountId'), c.req.param('id'), input.isWatched, input.followMode);
+        if (input.isWatched === false) await webhooks.releaseProject(c.get('accountId'), project.id);
+        if (input.isWatched === true) await webhooks.rewatched(c.get('accountId'), project.id);
+        return c.json(project);
     });
     app.get('/v1/repositories', requireSession, async c => c.json(await repositories(db, c.get('accountId'))));
     app.get('/v1/builds/:id', requireSession, async c => {

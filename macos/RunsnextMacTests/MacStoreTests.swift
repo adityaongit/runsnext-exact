@@ -184,6 +184,120 @@ final class MacStoreTests: XCTestCase {
     }
     #endif
 
+    private func monitoringStore(_ handler: @escaping (URLRequest) throws -> (Int, Data)) async throws -> MacStore {
+        MacMockURLProtocol.handler = handler
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MacMockURLProtocol.self]
+        let client = APIClient(baseURL: URL(string: "https://runsnext.example"), session: URLSession(configuration: config), vault: MacStubSession())
+        _ = try await client.restore()
+        return MacStore(api: client)
+    }
+
+    func testSwitchAllKeepsOneResultPerProjectUntilClosed() async throws {
+        var requests: [String] = []
+        let store = try await monitoringStore { request in
+            requests.append("\(request.httpMethod ?? "GET") \(request.url?.path ?? "")")
+            if request.url?.path == "/v1/monitoring/webhooks" {
+                return (200, Data(#"{"items":[{"projectId":"p1","outcome":"switched"},{"projectId":"p2","outcome":"pending"},{"projectId":"p3","outcome":"setup_required","message":"Vercel did not allow runsnext to add a webhook to this project. Your token may need access to the project's team. Set it up by hand instead."}]}"#.utf8))
+            }
+            return (404, Data(#"{"error":{"code":"not_found","message":"Not found"}}"#.utf8))
+        }
+        defer { MacMockURLProtocol.handler = nil }
+
+        await store.switchAllToWebhooks()
+        XCTAssertEqual(requests.filter { $0.hasPrefix("POST") }, ["POST /v1/monitoring/webhooks"])
+        XCTAssertFalse(store.switchingAllToWebhooks)
+        let results = try XCTUnwrap(store.webhookSwitchResults)
+        XCTAssertEqual(results.map(\.outcome), [.switched, .pending, .setupRequired])
+        XCTAssertEqual(results.map(\.detail), [
+            "Webhooks",
+            "Waiting for the first delivery. Polling continues until then.",
+            "Vercel did not allow runsnext to add a webhook to this project. Your token may need access to the project's team. Set it up by hand instead."
+        ])
+        XCTAssertNil(store.presentedError)
+
+        store.dismissWebhookSwitchResults()
+        XCTAssertNil(store.webhookSwitchResults)
+    }
+
+    func testSwitchAllFailureIsReportedWithoutResults() async throws {
+        let store = try await monitoringStore { _ in
+            (429, Data(#"{"error":{"code":"rate_limited","message":"Too many changes in a short time. Try again in 30 seconds."}}"#.utf8))
+        }
+        defer { MacMockURLProtocol.handler = nil }
+        await store.switchAllToWebhooks()
+        XCTAssertNil(store.webhookSwitchResults)
+        XCTAssertEqual(store.presentedError, "Too many changes in a short time. Try again in 30 seconds.")
+    }
+
+    func testUseWebhooksShowsPendingOrTheManualSetupInTheServersWords() async throws {
+        let refusal = "CircleCI did not allow runsnext to add a webhook to this project. Your token may need admin access. Set it up by hand instead."
+        let store = try await monitoringStore { request in
+            XCTAssertEqual(request.httpMethod, "PUT")
+            switch request.url?.path {
+            case "/v1/projects/p1/monitoring":
+                return (200, Data(#"{"mode":"legacy","pending":true,"hooks":[{"id":"s1","kind":"provider","configured":true,"verified":false,"lastDeliveryAt":null,"automatic":true,"pending":true,"shared":true,"setupError":null}]}"#.utf8))
+            case "/v1/projects/p2/monitoring":
+                return (409, Data(#"{"error":{"code":"webhook_setup_required","message":"\#(refusal)"}}"#.utf8))
+            default:
+                return (404, Data(#"{"error":{"code":"not_found","message":"Not found"}}"#.utf8))
+            }
+        }
+        defer { MacMockURLProtocol.handler = nil }
+        func project(_ id: String) -> ProjectSummary {
+            ProjectSummary(id: id, connectionId: "c1", provider: .circleci, name: id, repository: nil, isWatched: true, monitoringMode: .legacy)
+        }
+
+        guard case .updated(let pending) = try await store.requestWebhooks(project("p1")) else { return XCTFail("Expected a pending status") }
+        let state = MonitoringState.resolve(pending)
+        XCTAssertEqual(state, .pending)
+        XCTAssertFalse(pending.showsManualSetup(state))
+        XCTAssertEqual(pending.providerHook?.setupMethod, RunCopy.setUpAutomatically)
+        XCTAssertEqual(pending.providerHook?.isShared, true)
+
+        let refused = try await store.requestWebhooks(project("p2"))
+        XCTAssertEqual(refused, .setupRequired(refusal))
+    }
+
+    func testDemoReachesEveryMonitoringStateWithoutSendingAnything() async throws {
+        let store = try await monitoringStore { request in
+            XCTFail("The demo sent \(request.url?.path ?? "a request")")
+            return (500, Data())
+        }
+        defer { MacMockURLProtocol.handler = nil }
+        store.installDemoFixtures(.demo)
+        let projects = try XCTUnwrap(store.workspace?.projects)
+        func named(_ id: String) throws -> ProjectSummary { try XCTUnwrap(projects.first { $0.id == id }) }
+
+        let api = try await store.monitor(try named("circleci:api"))
+        XCTAssertEqual(MonitoringState.resolve(api), .webhooks)
+        XCTAssertEqual(api.providerHook?.isShared, true)
+        let web = try await store.monitor(try named("circleci:web"))
+        XCTAssertEqual(MonitoringState.resolve(web), .pending)
+        let docs = try await store.monitor(try named("vercel:docs"))
+        guard case .setupRequired = MonitoringState.resolve(docs) else { return XCTFail("Expected the Vercel project to need setup by hand") }
+        XCTAssertTrue(docs.showsManualSetup(.resolve(docs)))
+
+        let request = try await store.requestWebhooks(try named("vercel:docs"))
+        guard case .setupRequired(let message) = request else { return XCTFail("Expected the refusal") }
+        XCTAssertTrue(message.hasSuffix("Set it up by hand instead."))
+
+        let manual = try await store.setMonitoringMode(try named("circleci:web"), mode: .manual)
+        XCTAssertEqual(manual.mode, .manual)
+
+        do {
+            _ = try await store.configureHook(try named("vercel:docs"), kind: .provider)
+            XCTFail("Expected the demo to refuse to issue a key")
+        } catch {
+            XCTAssertEqual(error.localizedDescription, RunCopy.previewNothingSent)
+        }
+
+        await store.switchAllToWebhooks()
+        let results = try XCTUnwrap(store.webhookSwitchResults)
+        XCTAssertEqual(results.map(\.projectId), ["circleci:api", "vercel:docs", "circleci:web"])
+        XCTAssertEqual(results.map(\.outcome), [.switched, .setupRequired, .pending])
+    }
+
     private static func body(of request: URLRequest) throws -> Data {
         if let data = request.httpBody { return data }
         let stream = try XCTUnwrap(request.httpBodyStream)

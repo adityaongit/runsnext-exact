@@ -14,6 +14,9 @@ const projectJSON = (project: Project, provider: Provider) => ({
     id: project.id, connectionId: project.connection_id, provider, name: project.name, repository: project.repository,
     isWatched: project.watched, followMode: project.follow_mode ?? 'all',
 });
+// For a provider call made inside a transaction, which cannot run this module's reconnect bookkeeping.
+export const providerAccess = (connection: Connection): ProviderAccess => ({ provider: connection.provider,
+    token: decrypt(connection.credential, credentialContext(connection.account_id, connection.id)), scopeId: connection.scope_id });
 export const providerProject = (project: Project): ProviderProject => ({ id: project.id, remoteId: project.remote_id, name: project.name, metadata: project.metadata });
 export const watchLimit = () => Number(process.env.MAX_WATCHED_PROJECTS ?? 10);
 
@@ -136,12 +139,13 @@ export class Connections {
         return this.request(owned.connection, access => this.providers.detail(owned.build.remote_id, providerProject(owned.project), access));
     }
 
-    async request<T>(connection: Connection, operation: (access: ProviderAccess) => Promise<T>): Promise<T> {
+    // A read of one run passes runRead: a 403 there means this account cannot see that run, not that its token is bad.
+    async request<T>(connection: Connection, operation: (access: ProviderAccess) => Promise<T>, runRead = false): Promise<T> {
         const token = decrypt(connection.credential, credentialContext(connection.account_id, connection.id));
         try {
             return await operation({ provider: connection.provider, token, scopeId: connection.scope_id });
         } catch (error) {
-            if (error instanceof ProviderError && error.requiresReconnect) {
+            if (error instanceof ProviderError && (runRead ? error.status === 401 : error.requiresReconnect)) {
                 await this.db.query('UPDATE connections SET needs_reconnect=true WHERE id=$1 AND credential=$2 AND account_id=$3 AND NOT needs_reconnect', [connection.id, connection.credential, connection.account_id]);
             }
             throw error;

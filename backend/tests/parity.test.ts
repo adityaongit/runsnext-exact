@@ -106,7 +106,7 @@ describe('parity features: metadata, follow mode, and auto-approve', () => {
                     meta: { githubCommitRef: 'feat/payments', githubCommitMessage: 'Ship preview\nMore', githubPrId: '412', branchAlias: 'preview-branch.vercel.app' },
                 },
             },
-        })), { id: 'p-2', remote_id: 'prj_1', name: 'web', metadata: {} }, 'vercel', 'provider');
+        })), { provider: 'vercel', kind: 'provider', remote_key: 'prj_1' });
         expect(vercelHook && 'build' in vercelHook ? vercelHook.build.previewUrl : undefined).toBe('https://preview-branch.vercel.app/');
         expect(vercelHook && 'build' in vercelHook ? vercelHook.build.commitMessage : undefined).toBe('Ship preview');
     });
