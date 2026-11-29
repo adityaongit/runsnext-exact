@@ -46,7 +46,7 @@ struct RepoCardSection: View {
                             .font(Typography.rowMeta)
                             .foregroundStyle(AppChrome.textMuted)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 8)
+                            .padding(.horizontal, RunMetrics.rowInset)
                             .padding(.vertical, 6)
                     }
                     ForEach(branches) { row in
@@ -97,9 +97,10 @@ struct RepoCardSection: View {
                 Image(systemName: isExpanded && openProject == nil ? "chevron.down" : "chevron.right")
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(AppChrome.textMuted)
-                    .frame(width: 12, height: 12)
+                    // The glyph is narrower than its frame; its ink ends on the times' trailing line.
+                    .frame(width: 12, height: 12, alignment: .trailing)
             }
-            .padding(.trailing, 12)
+            .padding(.horizontal, RunMetrics.rowInset)
             .padding(.vertical, 9)
             .contentShape(Rectangle())
         }
@@ -192,7 +193,7 @@ private struct ShowAllBranchesRow: View {
                 .font(Typography.rowMeta)
                 .foregroundStyle(AppChrome.accent)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.leading, 8 + RunMetrics.statusColumn + 8)
+                .padding(.leading, RunMetrics.rowInset + RunMetrics.statusColumn + RunMetrics.glyphGap)
                 .padding(.vertical, 7)
                 .background(
                     RoundedRectangle(cornerRadius: AppChrome.radiusMedium, style: .continuous)
@@ -228,7 +229,7 @@ struct BranchRowView: View {
 
     var body: some View {
         Button(action: open) {
-            HStack(alignment: .top, spacing: 8) {
+            HStack(alignment: .top, spacing: RunMetrics.glyphGap) {
                 StatusGlyph(status: status, animated: isMenuOpen)
                     .padding(.top, 1)
 
@@ -311,7 +312,7 @@ struct BranchRowView: View {
                 }
                 .frame(minWidth: RowLayout.trailingColumnWidth, alignment: .trailing)
             }
-            .padding(.horizontal, 8)
+            .padding(.horizontal, RunMetrics.rowInset)
             .padding(.vertical, 9)
             .background(
                 RoundedRectangle(cornerRadius: AppChrome.radiusMedium, style: .continuous).fill(rowFill)

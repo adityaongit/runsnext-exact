@@ -77,6 +77,7 @@ struct MacRunDetail: View {
                             }
                         }
                         .buttonStyle(.link)
+                        .labelStyle(RunColumnLabelStyle())
                         .font(RunType.rowMeta)
                     }
                     if summary.provider == .circleci && summary.isActive
@@ -195,7 +196,7 @@ struct MacActivityView: View {
                             }
                             .buttonStyle(.link)
                             .font(RunType.rowMeta)
-                            .padding(.horizontal, 8)
+                            .padding(.horizontal, RunMetrics.rowInset)
                             .padding(.vertical, 10)
                             .disabled(store.loadingActivity)
                         }

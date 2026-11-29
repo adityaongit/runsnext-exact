@@ -116,11 +116,16 @@ struct MacSettingsView: View {
         Section("Connections") {
             ForEach(connections) { connection in
                 HStack {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Label(connection.label, systemImage: connection.provider.symbol)
-                        Text(connection.needsReconnect ? "Reconnect to resume monitoring" : connection.provider.title)
-                            .foregroundStyle(.secondary)
-                            .font(.caption)
+                    // The provider sits under the name, on the name's line rather than the icon's.
+                    Label {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(connection.label)
+                            Text(connection.needsReconnect ? "Reconnect to resume monitoring" : connection.provider.title)
+                                .foregroundStyle(.secondary)
+                                .font(.caption)
+                        }
+                    } icon: {
+                        Image(systemName: connection.provider.symbol)
                     }
                     Spacer()
                     if refreshingCatalog == connection.id {

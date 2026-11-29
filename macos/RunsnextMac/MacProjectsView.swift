@@ -221,7 +221,7 @@ private struct MacRepoDetailView: View {
             LazyVStack(alignment: .leading, spacing: 2) {
                 RepositorySummary(title: card.title, providers: card.providersLabel, repository: card.repository,
                                   status: card.branches.isEmpty ? nil : card.aggregateStatus)
-                    .padding(.horizontal, 8)
+                    .padding(.horizontal, RunMetrics.rowInset)
                     .padding(.top, 4)
                     .padding(.bottom, 10)
 
@@ -292,7 +292,7 @@ private struct MacRepoDetailView: View {
         Text(text)
             .font(RunType.rowMeta)
             .foregroundStyle(AppChrome.textMuted)
-            .padding(.horizontal, 8)
+            .padding(.horizontal, RunMetrics.rowInset)
             .padding(.vertical, 6)
     }
 }

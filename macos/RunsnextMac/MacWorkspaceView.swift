@@ -218,7 +218,7 @@ struct WorkspaceRowButton<Label: View>: View {
     var body: some View {
         Button(action: action) {
             label
-                .padding(.horizontal, 8)
+                .padding(.horizontal, RunMetrics.rowInset)
                 .padding(.vertical, 9)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(
@@ -249,7 +249,7 @@ struct WorkspaceSectionHeader<Trailing: View>: View {
             Spacer()
             trailing
         }
-        .padding(.horizontal, 8)
+        .padding(.horizontal, RunMetrics.rowInset)
         .padding(.top, 6)
     }
 }

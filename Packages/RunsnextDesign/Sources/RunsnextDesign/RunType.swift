@@ -40,6 +40,16 @@ public enum RunMetrics {
     public static let statusColumn: CGFloat = 16
     #endif
 
+    /// Space between the status column and a row's text, so every label starts on one line.
+    public static let glyphGap: CGFloat = 8
+
+    #if os(macOS)
+    /// How far a run row's text sits inside its hover box. The box sits on the list's box line and
+    /// the text on its text line; section headers, approval strips and empty rows in the same list
+    /// use this inset too, so headers start on the status column and trailing items end on one line.
+    public static let rowInset: CGFloat = 8
+    #endif
+
     #if os(iOS)
     /// Closer than the system's list row padding. Run rows carry no padding of their own.
     public static let listRowInsets = EdgeInsets(top: 7, leading: 16, bottom: 7, trailing: 14)
@@ -60,5 +70,24 @@ public extension View {
             .listRowInsets(EdgeInsets(top: 0, leading: RunMetrics.listRowInsets.leading,
                                       bottom: 0, trailing: RunMetrics.listRowInsets.trailing))
     }
+
+    /// A run list's section header or footer, starting on the rows' status column rather than the
+    /// system's wider header margin. Only the leading inset changes; spacing stays the system's.
+    func runSectionInsets() -> some View {
+        listRowInsets(.leading, RunMetrics.listRowInsets.leading)
+    }
 }
 #endif
+
+/// A label whose icon sits in the run rows' status column, so its title starts on the same line as
+/// a job's or a run's name in the same list.
+public struct RunColumnLabelStyle: LabelStyle {
+    public init() {}
+
+    public func makeBody(configuration: Configuration) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: RunMetrics.glyphGap) {
+            configuration.icon.frame(width: RunMetrics.statusColumn)
+            configuration.title
+        }
+    }
+}

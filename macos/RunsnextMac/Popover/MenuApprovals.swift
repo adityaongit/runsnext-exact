@@ -137,7 +137,7 @@ struct DeployHoldStrip: View {
     private func row(_ hold: DeployHoldModel) -> some View {
         let build = hold.build
         let branch = RunCopy.branchWithNumber(build)
-        return HStack(alignment: .firstTextBaseline, spacing: 8) {
+        return HStack(alignment: .firstTextBaseline, spacing: RunMetrics.glyphGap) {
             StatusGlyph(status: .onHold, animated: false)
                 .accessibilityHidden(true)
 
@@ -190,7 +190,7 @@ struct DeployHoldStrip: View {
                     .accessibilityLabel("Deploy \(build.branch) to \(hold.environment.label)")
             }
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, RunMetrics.rowInset)
         .padding(.vertical, 7)
     }
 }
@@ -217,7 +217,7 @@ struct PendingApprovalsSection: View {
                 Spacer()
                 CountBadge(approvals.count)
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, RunMetrics.rowInset)
             .padding(.vertical, 10)
 
             Divider()
@@ -257,31 +257,33 @@ private struct ApprovalRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            StatusGlyph(status: .onHold, animated: false)
-                .padding(.top, 1)
-                .accessibilityHidden(true)
+            HStack(alignment: .top, spacing: RunMetrics.glyphGap) {
+                StatusGlyph(status: .onHold, animated: false)
+                    .padding(.top, 1)
+                    .accessibilityHidden(true)
 
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(build.projectName)
-                        .font(RunType.rowTitle)
-                        .foregroundStyle(AppChrome.text)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(build.projectName)
+                            .font(RunType.rowTitle)
+                            .foregroundStyle(AppChrome.text)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        if isArmed {
+                            ArmedTag()
+                                .help("Auto-approve is armed: runsnext approves this gate when it opens")
+                        }
+                    }
+                    Text(subtitle)
+                        .font(RunType.rowMeta)
+                        .foregroundStyle(AppChrome.textMuted)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                    if isArmed {
-                        ArmedTag()
-                            .help("Auto-approve is armed: runsnext approves this gate when it opens")
-                    }
+                        .help(subtitle)
                 }
-                Text(subtitle)
-                    .font(RunType.rowMeta)
-                    .foregroundStyle(AppChrome.textMuted)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .help(subtitle)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .combine)
 
             Button("Reject", action: onReject)
                 .buttonStyle(.bordered)
@@ -315,7 +317,7 @@ private struct ApprovalRow: View {
             .help("More actions")
             .accessibilityLabel("More approval actions")
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, RunMetrics.rowInset)
         .padding(.vertical, 9)
     }
 }
