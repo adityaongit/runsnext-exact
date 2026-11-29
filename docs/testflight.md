@@ -8,6 +8,15 @@ The app uses Apple Developer team `6STBABMQGJ`, app bundle `com.fntune.runsnext`
 
 Configure `ios/Config/Local.xcconfig` as described in [iOS setup](../ios/README.md). Release builds need the live HTTPS backend and production push registration. TestFlight uses production APNs, so the backend's APNs key must support production for this App ID. Never add Apple private keys, provider tokens, signing certificates, or account passwords to the app or repository.
 
+### Bundle ID move (29 Nov 2026)
+
+The app moved from `com.fntune.buildnotifier.ios` to `com.fntune.runsnext`. An App Store Connect record cannot change its bundle ID, so the move needed a second record:
+
+- The App Store Connect record **runsnext** (Apple ID 6840628596, SKU `runsnext`) holds the iOS and macOS builds from build 1 onward, with the internal group **runsnext Internal**. The earlier record for the old bundle ID is renamed **runsnext legacy** and keeps its old builds.
+- Sign in with Apple on `com.fntune.runsnext` is grouped with the primary App ID `com.fntune.buildnotifier.ios`. The backend's Sign in with Apple key belongs to that primary, so it signs client secrets for the new ID without a new key. Do not delete the old App ID.
+- The production APNs key is topic specific. Its topics list both bundle IDs; add a topic there if the bundle ID changes again.
+- The backend's `APPLE_CLIENT_ID` and `APNS_BUNDLE_ID` are `com.fntune.runsnext`. Builds of the old bundle ID can no longer sign in or receive notifications.
+
 In [App Store Connect](https://appstoreconnect.apple.com/), create the runsnext app record for the registered app bundle if it does not exist. Under TestFlight → Internal Testing, create an internal group, enable **automatic distribution**, and add the owner's App Store Connect user as a tester. The user must have access to this app. Internal testers are App Store Connect users; inviting someone outside that team requires a separate external-testing setup and may require beta review. [Apple's internal tester instructions](https://developer.apple.com/help/app-store-connect/test-a-beta-version/add-internal-testers)
 
 On the iPhone, install Apple's TestFlight app, accept the internal invitation, and install runsnext. Open TestFlight → runsnext and enable **Automatic Updates**. After the first installation, updates arrive through TestFlight without Xcode or a USB connection. Each TestFlight build remains available for 90 days, so upload a fresh build before it expires. [Apple's TestFlight overview](https://developer.apple.com/testflight/)
