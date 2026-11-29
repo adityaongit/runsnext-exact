@@ -641,6 +641,8 @@ describe('registration against CircleCI', () => {
         await expect(hooks.receive(source.id, signed(source.id, { type: 'ping' }, secret))).resolves.toBeUndefined();
         const unsigned = new Request(`https://runsnext.example/v1/webhooks/${source.id}`, { method: 'POST', body: JSON.stringify({ type: 'ping' }) });
         await expect(hooks.receive(source.id, unsigned)).resolves.toBeUndefined();
+        const headerOnly = new Request(`https://runsnext.example/v1/webhooks/${source.id}`, { method: 'POST', body: '', headers: { 'CircleCI-Event-Type': 'ping' } });
+        await expect(hooks.receive(source.id, headerOnly)).resolves.toBeUndefined();
         // The secret CircleCI was given is the one committed before the call, so the generation did not move.
         expect(source.generation).toBe(1);
         expect((await db.query('SELECT 1 FROM webhook_events')).rows).toHaveLength(0);
