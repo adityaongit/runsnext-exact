@@ -4,12 +4,12 @@
   <h1>runsnext</h1>
 
   <p><strong>Your builds on Mac and iPhone.</strong></p>
-  <p>Follow CircleCI builds and Vercel deployments in one workspace.<br>Every run is drawn as its pipeline, so you see where it stopped before you open it.</p>
+  <p>Follow CircleCI builds and Vercel deployments in one workspace.<br>See the branch that needs attention and open its latest run.</p>
 
   <p>
     <img src="https://img.shields.io/badge/iOS-26%2B-111111?style=flat-square&logo=apple&logoColor=white" alt="Requires iOS 26 or later">
     <img src="https://img.shields.io/badge/macOS-14%2B-111111?style=flat-square&logo=apple&logoColor=white" alt="Requires macOS 14 or later">
-    <img src="https://img.shields.io/badge/Built_with-SwiftUI-0E7490?style=flat-square&logo=swift&logoColor=white" alt="Built with SwiftUI">
+    <img src="https://img.shields.io/badge/Built_with-SwiftUI-147EFB?style=flat-square&logo=swift&logoColor=white" alt="Built with SwiftUI">
     <img src="https://img.shields.io/badge/Status-Developer_preview-F59E0B?style=flat-square" alt="Developer preview">
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-22C55E?style=flat-square" alt="MIT license"></a>
   </p>
@@ -22,23 +22,7 @@
   </p>
 </div>
 
-## Reading a run
-
-<p align="center"><a href="docs/images/mac-menu.png"><img src="docs/images/mac-menu.png" width="360" alt="Mac menu-bar popover: a status line, a pending approval and repository strips with job tracks"></a></p>
-
-- **The status line** opens every surface: how many runs need you, are running, are failing and are passing.
-- **Repository strips** group branches by repository, one line per branch, with the branch name in monospace.
-- **The job track** draws each run as its pipeline. Green segments are jobs that passed, the status glyph sits at the job the run reached (failed, waiting for approval, running, or done) and grey rail is what has not run yet. Vercel deployments, which have no job list, show as one segment.
-
-The [design notes](docs/design.md) record the full look and what stays out of it.
-
-## On the Mac
-
-<p align="center"><a href="docs/images/mac-workspace.png"><img src="docs/images/mac-workspace.png" width="720" alt="Mac workspace window with Projects, Activity and Settings in the sidebar"></a></p>
-
-The menu-bar popover handles approvals, failures and recent runs. The workspace window adds Projects, Activity and Settings, and stops polling when it is closed.
-
-## On iPhone
+## A clear view of every release
 
 <table>
   <tr>
@@ -53,7 +37,7 @@ The menu-bar popover handles approvals, failures and recent runs. The workspace 
   </tr>
 </table>
 
-<p align="center"><sub>iPhone screenshots captured on iPhone 17 Pro Simulator running iOS 27.2 and Mac screenshots on macOS 27.2, using illustrative demo fixtures. Live monitoring requires a configured backend and connected provider accounts.</sub></p>
+<p align="center"><sub>Native app screenshots captured on iPhone 17 Pro Simulator running iOS 27.2, using illustrative demo fixtures. Live monitoring requires a configured backend and connected provider accounts.</sub></p>
 
 ## One workspace
 
@@ -65,8 +49,8 @@ flowchart LR
     S --> I["iPhone<br/>Projects · Branches · Activity"]
     S --> N["APNs<br/>Alerts & Live Activities"]
     I --> W["Widgets<br/>Last saved snapshot"]
-    classDef provider fill:#ecfeff,stroke:#0e7490,color:#083344
-    classDef service fill:#0b2a33,stroke:#4dd9f2,color:#ffffff
+    classDef provider fill:#eff6ff,stroke:#3b82f6,color:#172554
+    classDef service fill:#172554,stroke:#60a5fa,color:#ffffff
     classDef surface fill:#ecfdf5,stroke:#10b981,color:#064e3b
     class C,V provider
     class S service
@@ -75,7 +59,7 @@ flowchart LR
 
 On Mac, open the menu-bar popover for approvals, failures, and recent runs. Open the full workspace for Projects, Activity, and Settings. On iPhone, Projects shows the same watchlist, organized by repository and branch. Sign in with the same Apple account to share provider connections, watched projects, and notification preferences.
 
-Both apps share one design package (`Packages/RunsnextDesign`): the same rows, tracks, type and colors on Mac and iPhone. Choose **System**, **Light**, or **Dark** in Settings.
+Native lists, grouped forms, system colors, and familiar iPhone navigation keep the focus on your builds. Choose **System**, **Light**, or **Dark** in Settings.
 
 Run the [local demo](#try-the-preview) to explore these screens, or follow the [screenshot guide](docs/screenshots.md) to capture the app on a simulator or your iPhone.
 
@@ -85,7 +69,7 @@ The [native polish review](docs/native-polish-review.md) records the readability
 
 | | What you can do |
 | --- | --- |
-| **Repository strips** | CircleCI workflows and Vercel deployments for the same repository appear together, each branch drawn with its job track, with PR badges, commit subjects, branch preview links, and live environment badges (`devnet`, `sigma`). |
+| **Unified repository cards** | CircleCI workflows and Vercel deployments for the same repository appear together, with PR badges, commit subjects, branch preview links, and live environment badges (`devnet`, `sigma`). |
 | **Deploy holds & attention** | Quiet deploy-hold strips keep scheduled deploy gates separate from urgent approvals and failures, with inline **Deploy**, **Reject**, and **Superseded** indicators. |
 | **A path from alert to action** | Inspect workflow jobs, commits, authors, and durations. Approve, reject, retry, cancel, deploy a branch with an optional `env` parameter, or arm **server-side auto-approve** for active CircleCI workflows. |
 | **Per-project follow mode & alerts** | Choose **All builds** or **My builds only** per project, and configure push alerts for failures, successes, approvals, and build starts. Notification taps open the matching run. |
@@ -147,8 +131,6 @@ See the [architecture and ownership map](docs/architecture.md) for where to make
 | `macos/` | Native menu-bar app, workspace window, and visibility tests |
 | `backend/` | TypeScript/Hono API, Neon PostgreSQL migrations, webhooks, Vercel Queues, and APNs |
 | `Packages/RunsnextClient/` | Shared API client, account sessions, workspace cache, merged repository cards, deploy holds, and client policies |
-| `Packages/RunsnextDesign/` | Shared SwiftUI design: palette, type, run rows, job tracks and the status line |
-| `assets/app-icon/` | App icon sources; `./scripts/generate-app-icon.sh` renders the iOS and Mac icon sets |
 | `Packages/RunsnextCore/` | Portable Swift provider models, statuses, deploy environments, and repository grouping |
 | `contracts/examples/` | JSON fixtures shared by backend and client tests |
 | `docs/ios-release.md` | Signing, service setup, and device-validation checklist |

@@ -138,11 +138,14 @@ struct DeployHoldStrip: View {
         let build = hold.build
         let branch = RunCopy.branchWithNumber(build)
         return HStack(alignment: .firstTextBaseline, spacing: RunMetrics.glyphGap) {
+            StatusGlyph(status: .onHold, animated: false)
+                .accessibilityHidden(true)
+
             Button { onOpen(build) } label: {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(branch)
-                            .font(RunType.branch)
+                            .font(RunType.rowTitle)
                             .foregroundStyle(AppChrome.text)
                             .lineLimit(1)
                             .truncationMode(.middle)
@@ -253,8 +256,12 @@ private struct ApprovalRow: View {
     private var subtitle: String { RunCopy.approvalSubtitle(build) }
 
     var body: some View {
-        HStack(alignment: .center, spacing: 10) {
+        HStack(alignment: .top, spacing: 10) {
             HStack(alignment: .top, spacing: RunMetrics.glyphGap) {
+                StatusGlyph(status: .onHold, animated: false)
+                    .padding(.top, 1)
+                    .accessibilityHidden(true)
+
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(build.projectName)

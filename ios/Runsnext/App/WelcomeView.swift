@@ -13,7 +13,7 @@ struct WelcomeView: View {
             VStack(alignment: .leading, spacing: 32) {
                 VStack(spacing: 16) {
                     Image(systemName: "hammer.circle.fill")
-                        .font(.system(size: 72)).foregroundStyle(Color.accentColor)
+                        .font(.system(size: 72)).foregroundStyle(.blue)
                         .accessibilityHidden(true)
                     Text("Welcome to runsnext")
                         .font(.largeTitle.bold()).multilineTextAlignment(.center)
@@ -68,7 +68,7 @@ struct WelcomeView: View {
 
     private func feature(_ title: String, detail: String, symbol: String) -> some View {
         HStack(alignment: .top, spacing: 16) {
-            Image(systemName: symbol).font(.title2).foregroundStyle(Color.accentColor)
+            Image(systemName: symbol).font(.title2).foregroundStyle(.blue)
                 .frame(width: 32).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.headline)

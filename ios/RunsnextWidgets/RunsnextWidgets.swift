@@ -1,5 +1,4 @@
 import RunsnextClient
-import RunsnextDesign
 import AppIntents
 import SwiftUI
 import WidgetKit
@@ -135,14 +134,14 @@ struct BuildLiveActivity: Widget {
                     }.font(.caption)
                 }
             } compactLeading: {
-                Image(systemName: "square.stack.3d.up.fill").foregroundStyle(Palette.accent)
+                Image(systemName: "square.stack.3d.up.fill").foregroundStyle(.blue)
             } compactTrailing: {
                 Image(systemName: BuildStatusPresentation(status: context.state.status, style: .widget).symbol).foregroundStyle(BuildStatusPresentation(status: context.state.status, style: .widget).color)
             } minimal: {
                 Image(systemName: BuildStatusPresentation(status: context.state.status, style: .widget).symbol).foregroundStyle(BuildStatusPresentation(status: context.state.status, style: .widget).color)
             }
             .widgetURL(SafeLink.build(context.attributes.buildId))
-            .keylineTint(Palette.accent)
+            .keylineTint(.blue)
         }
     }
 }

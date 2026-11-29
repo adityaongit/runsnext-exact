@@ -251,27 +251,7 @@ enum DemoData {
         return .init(id: id, projectId: projectID, provider: provider, projectName: project, branch: branch, status: status,
                      commit: commit, author: author, startedAt: hasStarted ? now.addingTimeInterval(-age) : nil,
                      finishedAt: terminal ? now.addingTimeInterval(-age + duration) : nil,
-                     updatedAt: now.addingTimeInterval(-max(age - duration, 0)), url: nil, environment: environment,
-                     jobs: provider == .circleci ? pipeline(id: id, status: status) : [])
-    }
-
-    /// A five-job workflow stopped where the run's status says: tests fail or run, the deploy waits
-    /// at its gate, or everything passed.
-    private static func pipeline(id: String, status: String) -> [BuildJob] {
-        let names = ["Install dependencies", "Lint", "Run tests", "Build image", "Deploy to production"]
-        let statuses: [String]
-        switch status {
-        case "success", "fixed": statuses = Array(repeating: "success", count: 5)
-        case "failed", "timedout", "infrastructure_fail": statuses = ["success", "success", "failed", "not_run", "not_run"]
-        case "running", "queued": statuses = ["success", "success", "running", "not_run", "not_run"]
-        case "approval", "on_hold": statuses = ["success", "success", "success", "success", "approval"]
-        case "canceled": statuses = ["success", "success", "canceled", "not_run", "not_run"]
-        default: return []
-        }
-        return zip(names, statuses).enumerated().map { index, job in
-            BuildJob(id: "\(id)-job\(index)", name: job.0, status: job.1,
-                     approvalRequestId: job.1 == "approval" ? "approval-demo" : nil)
-        }
+                     updatedAt: now.addingTimeInterval(-max(age - duration, 0)), url: nil, environment: environment)
     }
 }
 

@@ -17,7 +17,7 @@ struct RepositoryHeaderRow: View {
             Text(card.title)
                 .font(RunType.repositoryTitle)
                 .foregroundStyle(Palette.text)
-            Text("· " + card.providersLabel)
+            Text(card.providersLabel)
                 .font(RunType.sectionSubtitle)
                 .foregroundStyle(Palette.textMuted)
             Spacer(minLength: 0)
@@ -33,8 +33,8 @@ struct RepositoryHeaderRow: View {
     }
 }
 
-/// One branch on one line, as in the Mac menu: the branch and its tags, then where it is
-/// deployed, the job track and the time. Who pushed what is in the run's details.
+/// One branch in the Mac menu's two lines: branch, tags and time; then who and what, with where
+/// it is deployed at the trailing edge.
 struct DashboardBranchRow: View {
     let row: MergedBranchRow
     let viewerLogins: Set<String>
@@ -45,16 +45,13 @@ struct DashboardBranchRow: View {
         if let build { return RowStatus(build.normalizedStatus) }
         return row.vercelDeployments.first.map { RowStatus($0.normalizedStatus) } ?? .neutral
     }
-    private var track: RunTrackModel {
-        if let build { return RunTrackModel(build: build) }
-        return RunTrackModel(status: status)
-    }
     private var author: String? { row.author(excluding: viewerLogins) }
     private var span: String { RunSpan.label(for: row.primaryBuild, fallback: row.lastRunAt) }
     private var isVisible: Bool { scenePhase == .active }
 
     var body: some View {
-        RunRow(track: track, title: row.branch, time: span, animated: isVisible) {
+        RunRow(status: status, title: row.branch, time: span,
+               detail: RunText.authorAndSubject(author: author, subject: row.commitSubject), animated: isVisible) {
             if row.pullRequestURL != nil || row.pullRequestNumber != nil {
                 PullRequestTag(number: row.pullRequestNumber)
             }
@@ -79,7 +76,7 @@ struct DashboardBranchRow: View {
     }
 
     private var accessibilitySummary: String {
-        var parts = [row.branch, track.summary]
+        var parts = [row.branch, status.label]
         if let number = row.pullRequestNumber { parts.append("pull request \(number)") }
         for badge in row.deployBadges {
             parts.append(badge.isDeploying ? "deploying to \(badge.environment.label)" : "on \(badge.environment.label)")
@@ -105,10 +102,11 @@ struct DashboardHoldRow: View {
         let branch = RunCopy.branchWithNumber(hold.build)
         ActionRowLayout(isLarge: isLarge) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
+                StatusGlyph(status: .onHold, animated: false)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(branch)
-                            .font(RunType.branch)
+                            .font(RunType.rowTitle)
                             .foregroundStyle(Palette.text)
                             .lineLimit(isLarge ? nil : 1)
                             .truncationMode(.middle)
@@ -165,6 +163,7 @@ struct DashboardApprovalRow: View {
         let isLarge = dynamicTypeSize.isAccessibilitySize
         ActionRowLayout(isLarge: isLarge) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
+                StatusGlyph(status: .onHold, animated: false)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(build.projectName)

@@ -35,7 +35,7 @@ struct BuildStatusPresentation {
             case "success": return .green
             case "failed": return .red
             case "approval": return .orange
-            case "running", "queued": return Palette.accent
+            case "running", "queued": return .blue
             default: return .secondary
             }
         }

@@ -8,18 +8,11 @@ public enum RunType {
     public static let sectionHeader = Font.system(size: 12, weight: .semibold)
     public static let sectionSubtitle = Font.system(size: 11)
     public static let rowTitle = Font.system(size: 13, weight: .semibold)
-    /// Branch names, monospaced so they read as the identifiers they are.
-    public static let branch = Font.system(size: 13, weight: .medium, design: .monospaced)
-    public static let branchTitle = Font.system(size: 14, weight: .semibold, design: .monospaced)
-    public static let branchMeta = Font.system(size: 12, design: .monospaced)
-    /// The status line at the top of the menu and of Projects.
-    public static let tally = Font.system(size: 13, weight: .semibold)
     public static let rowAuthor = Font.system(size: 12, weight: .medium)
     public static let rowMeta = Font.system(size: 12)
     /// Plain row text that is not a run's title, such as a job's name.
     public static let rowBody = Font.system(size: 13)
     public static let tag = Font.system(size: 11, weight: .medium)
-    public static let tagMono = Font.system(size: 11, weight: .medium, design: .monospaced)
     public static let tagStrong = Font.system(size: 11, weight: .semibold)
     public static let glyph = Font.system(size: 12, weight: .semibold)
     public static let smallGlyph = Font.system(size: 9, weight: .semibold)
@@ -28,18 +21,11 @@ public enum RunType {
     public static let sectionHeader = Font.footnote.weight(.semibold)
     public static let sectionSubtitle = Font.caption
     public static let rowTitle = Font.subheadline.weight(.semibold)
-    /// Branch names, monospaced so they read as the identifiers they are.
-    public static let branch = Font.footnote.weight(.medium).monospaced()
-    public static let branchTitle = Font.callout.weight(.semibold).monospaced()
-    public static let branchMeta = Font.footnote.monospaced()
-    /// The status line at the top of the menu and of Projects.
-    public static let tally = Font.subheadline.weight(.semibold)
     public static let rowAuthor = Font.footnote.weight(.medium)
     public static let rowMeta = Font.footnote
     /// Plain row text that is not a run's title, such as a job's name.
     public static let rowBody = Font.subheadline
     public static let tag = Font.caption2.weight(.medium)
-    public static let tagMono = Font.caption2.weight(.medium).monospaced()
     public static let tagStrong = Font.caption2.weight(.semibold)
     public static let glyph = Font.footnote.weight(.semibold)
     public static let smallGlyph = Font.system(size: 9, weight: .semibold)
@@ -56,19 +42,6 @@ public enum RunMetrics {
 
     /// Space between the status column and a row's text, so every label starts on one line.
     public static let glyphGap: CGFloat = 8
-
-    /// The job track: a fixed width, so the tracks in a list form one column.
-    public static let trackWidth: CGFloat = 56
-    public static let trackHeight: CGFloat = 4
-    public static let trackGap: CGFloat = 2
-
-    /// The time at a row's trailing edge. A minimum width keeps the track column straight when
-    /// one row says "5m ago" and the next "running 12m".
-    #if os(macOS)
-    public static let timeColumn: CGFloat = 64
-    #else
-    public static let timeColumn: CGFloat = 64
-    #endif
 
     #if os(macOS)
     /// How far a run row's text sits inside its hover box. The box sits on the list's box line and
