@@ -133,6 +133,7 @@ See the [architecture and ownership map](docs/architecture.md) for where to make
 | `Packages/RunsnextClient/` | Shared API client, account sessions, workspace cache, merged repository cards, deploy holds, and client policies |
 | `Packages/RunsnextCore/` | Portable Swift provider models, statuses, deploy environments, and repository grouping |
 | `contracts/examples/` | JSON fixtures shared by backend and client tests |
+| `assets/app-icon/` | App icon sources; `scripts/generate-app-icon.sh` renders them into both asset catalogs |
 | `docs/ios-release.md` | Signing, service setup, and device-validation checklist |
 
 `ios/project.yml` and the checked-in configuration files are the Xcode project's source of truth. Generate the project with `./scripts/generate-ios-project.sh`; the generated project is ignored.

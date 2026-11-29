@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- runsnext icon "Orbit": a ring with a run on it, white on near-black. iOS applies its own corner mask. -->
+  <rect width="1024" height="1024" fill="#0B0B0C"/>
+  <circle cx="512" cy="512" r="262" fill="none" stroke="#FFFFFF" stroke-width="76"/>
+  <circle cx="697" cy="327" r="96" fill="#FFFFFF" stroke="#0B0B0C" stroke-width="44"/>
+</svg>
