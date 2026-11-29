@@ -83,14 +83,14 @@ async function deliver(hookId: string, event: { id: string }, secret: string, ki
 }
 
 describe('provider-event monitoring', () => {
-    it('acknowledges a signed CircleCI setup ping without storing or verifying a delivery', async () => {
+    it('acknowledges a CircleCI setup ping, signed or not, without storing or verifying a delivery', async () => {
         const owner = await seed(), hooks = new Webhooks(db, provider, enqueue);
         const hook = await hooks.configure(owner.accountId, owner.projectId, 'provider');
         const app = createApp({ db, providers: provider, enqueue });
         const ping = { type: 'ping', id: randomUUID(), happened_at: timestamp(), webhook: { id: randomUUID(), name: 'runsnext' } };
         const request = signed(hook.id, ping, hook.secret!);
         request.headers.set('CircleCI-Event-Type', 'ping');
-        expect((await app.fetch(signed(hook.id, ping, 'wrong-secret'))).status).toBe(401);
+        expect((await app.fetch(signed(hook.id, ping, 'wrong-secret'))).status).toBe(202);
         expect((await app.fetch(request)).status).toBe(202);
         expect(enqueue).not.toHaveBeenCalled();
         expect((await hooks.get(owner.accountId, owner.projectId)).hooks).toEqual([
