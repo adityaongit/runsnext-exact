@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+<!-- runsnext app icon: one job track. Two passed jobs, the cyan head where the run is going next, the rail ahead. Full bleed for iOS; the Mac variant insets it. -->
+<defs>
+<linearGradient id="bga" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#12303A"/><stop offset="1" stop-color="#050B0E"/></linearGradient>
+<radialGradient id="glowa" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#4DD9F2" stop-opacity="0.55"/><stop offset="1" stop-color="#4DD9F2" stop-opacity="0"/></radialGradient>
+</defs><rect width="1024" height="1024" fill="url(#bga)"/>
+<rect x="150" y="474" width="180" height="76" rx="38" fill="#40C463"/><rect x="362" y="474" width="138" height="76" rx="38" fill="#40C463"/><circle cx="640" cy="512" r="247.8" fill="url(#glowa)"/><circle cx="640" cy="512" r="118" fill="#4DD9F2"/><path d="M 617.344 458.9 L 681.0640000000001 512 L 617.344 565.1" fill="none" stroke="#04151B" stroke-width="27.612000000000002" stroke-linecap="round" stroke-linejoin="round"/><rect x="790" y="474" width="84" height="76" rx="38" fill="rgba(255,255,255,0.16)"/>
+</svg>
