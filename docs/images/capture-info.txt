@@ -36,3 +36,5 @@ Working-tree changes at capture time:
  M macos/RunsnextMac/Popover/MenuContentView.swift
 ?? Packages/RunsnextDesign/Sources/RunsnextDesign/RunTrack.swift
 ?? Packages/RunsnextDesign/Tests/RunsnextDesignTests/RunTrackTests.swift
+
+Mac: mac-menu.png and mac-workspace.png from the RunsnextMac Debug app on macOS 27.2.1, launched with --demo --open-menu and --demo --open-workspace, window captured with screencapture -l (dark appearance).
