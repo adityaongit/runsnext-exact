@@ -99,9 +99,9 @@ The backend handles monitoring while the apps are closed and sends updates throu
 
 ## Try the preview
 
-**This is a developer preview in a private repository.** The fntune backend is deployed with Apple sign-in and separate Sandbox and Production APNs credentials. Physical-iPhone testing verified sign-in, registration, and real CircleCI builds. An internal TestFlight notification was also confirmed on the iPhone and opened the matching run details. Each verification is a point-in-time check; APNs acceptance alone does not establish delivery.
+**This is a developer preview.** The fntune backend is deployed with Apple sign-in and separate Sandbox and Production APNs credentials. Physical-iPhone testing verified sign-in, registration, and real CircleCI builds. An internal TestFlight notification was also confirmed on the iPhone and opened the matching run details. Each verification is a point-in-time check; APNs acceptance alone does not establish delivery.
 
-Invitation-only internal TestFlight is available; a public beta is not available yet. The [internal TestFlight guide](docs/testflight.md) covers installation, automatic updates, and uploading future builds without connecting an iPhone. Repository access is required for the source checkout below. Run the native interface locally with demo data, or configure your own backend.
+TestFlight builds are available to invited testers; a public beta is not available yet. The [TestFlight guide](docs/testflight.md) covers installation, automatic updates, and uploading future builds without connecting an iPhone. Run the native interface locally with demo data, or configure your own backend.
 
 With **Xcode 26+**, an **iOS 26+ Simulator**, and **XcodeGen** installed:
 
@@ -177,4 +177,4 @@ Backend tests use embedded PostgreSQL and stub external service boundaries. Loca
 
 ## License
 
-Built by [fntune](https://github.com/fntune). Released under the [MIT License](LICENSE).
+Built by [fntune](https://github.com/fntune) as a fork of [Build Notifier](https://github.com/anuj-delta/build-notifier-mac), the Mac menu-bar app runsnext grew from. Released under the [MIT License](LICENSE).
