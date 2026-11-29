@@ -13,7 +13,7 @@
 - `Packages/RunsnextCore/`: portable Swift models and repository grouping.
 - `backend/`: TypeScript Hono API, PostgreSQL, webhooks, queues, and APNs.
 - `contracts/examples/`: wire-format fixtures shared by backend and iOS tests.
-- `docs/architecture.md`: ownership and dependency map; `docs/untangle-decisions.md`: structural decisions and verification evidence; `docs/layout-lines.md`: the edges rows and headers align to on the Mac and the iPhone.
+- `docs/architecture.md`: ownership and dependency map; `docs/untangle-decisions.md`: structural decisions and verification evidence; `docs/layout-lines.md`: the edges rows and headers align to on the Mac and the iPhone; `docs/design.md`: the design identity (job track, status line, mono branch names, cyan accent) and what not to bring back.
 
 ## Working rules
 
