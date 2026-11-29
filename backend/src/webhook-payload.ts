@@ -46,6 +46,10 @@ const vercelEvent = z.object({
     }),
 });
 
+export function isCirclePing(raw: Uint8Array) {
+    try { return circlePing.safeParse(JSON.parse(Buffer.from(raw).toString('utf8'))).success; } catch { return false; }
+}
+
 export function validSignature(headers: Headers, raw: Uint8Array, secret: string, provider: Connection['provider'], kind: HookKind) {
     if (kind === 'circleci-signal') {
         const digest = createHmac('sha256', secret).update(raw).digest('hex');

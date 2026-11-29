@@ -252,7 +252,7 @@ describe('shared webhook sources', () => {
         const hooks = new Webhooks(db, providers, enqueue);
         const hook = await hooks.configure(first.accountId, first.projectId, 'provider');
         expect(await hooks.setMode(second.accountId, second.projectId, 'webhook')).toMatchObject({ mode: 'legacy', pending: true,
-            hooks: [{ id: hook.id, pending: true, shared: true, verified: false, automatic: false }] });
+            hooks: [{ id: hook.id, pending: true, shared: true, verified: false, automatic: true }] });
         expect(await hooks.setMode(first.accountId, first.projectId, 'webhook')).toMatchObject({ mode: 'legacy', pending: true });
         expect(await cutoverReadiness(db)).toMatchObject({ ready: false, legacy: 2, pending: 2, unverified: 0 });
         await pollProject(db, providers, second.projectId);
@@ -626,5 +626,47 @@ describe('migration 007', () => {
         const tables = await instance.query<{ name: string }>(`SELECT tablename AS name FROM pg_tables WHERE tablename LIKE 'webhook_%' ORDER BY 1`);
         expect(tables.rows.map(row => row.name)).toEqual(['webhook_deliveries', 'webhook_events', 'webhook_sources', 'webhook_subscriptions']);
         await instance.close();
+    });
+});
+
+
+describe('registration against CircleCI', () => {
+    it('answers the ping CircleCI sends while it creates the webhook, signed or not', async () => {
+        const providers = stub();
+        const hooks = new Webhooks(db, providers, enqueue);
+        const one_ = await member();
+        await hooks.setMode(one_.accountId, one_.projectId, 'webhook');
+        const source = (await one<{ id: string; generation: number }>(db, 'SELECT id,generation FROM webhook_sources'))!;
+        const secret = await registeredSecret(providers);
+        await expect(hooks.receive(source.id, signed(source.id, { type: 'ping' }, secret))).resolves.toBeUndefined();
+        const unsigned = new Request(`https://runsnext.example/v1/webhooks/${source.id}`, { method: 'POST', body: JSON.stringify({ type: 'ping' }) });
+        await expect(hooks.receive(source.id, unsigned)).resolves.toBeUndefined();
+        // The secret CircleCI was given is the one committed before the call, so the generation did not move.
+        expect(source.generation).toBe(1);
+        expect((await db.query('SELECT 1 FROM webhook_events')).rows).toHaveLength(0);
+    });
+
+    it('still refuses an unsigned event that is not a ping', async () => {
+        const providers = stub();
+        const hooks = new Webhooks(db, providers, enqueue);
+        const one_ = await member();
+        await hooks.setMode(one_.accountId, one_.projectId, 'webhook');
+        const source = (await one<{ id: string }>(db, 'SELECT id FROM webhook_sources'))!;
+        const unsigned = new Request(`https://runsnext.example/v1/webhooks/${source.id}`, { method: 'POST', body: JSON.stringify(circleEvent()),
+            headers: { 'circleci-signature': 'v1=00' } });
+        await expect(hooks.receive(source.id, unsigned)).rejects.toMatchObject({ status: 401 });
+    });
+
+    it('takes over an unverified source someone started by hand and registers it', async () => {
+        const providers = stub();
+        const hooks = new Webhooks(db, providers, enqueue);
+        const one_ = await member();
+        const manual = await hooks.configure(one_.accountId, one_.projectId, 'provider');
+        expect(manual.secret).toBeTruthy();
+        const status = await hooks.setMode(one_.accountId, one_.projectId, 'webhook');
+        expect(mock(providers.registerWebhook)).toHaveBeenCalledTimes(1);
+        expect(status.pending).toBe(true);
+        const source = (await one<{ remote_webhook_id: string | null }>(db, 'SELECT remote_webhook_id FROM webhook_sources'))!;
+        expect(source.remote_webhook_id).toMatch(/^hook-/);
     });
 });

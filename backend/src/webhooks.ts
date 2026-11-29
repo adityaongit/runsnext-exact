@@ -11,7 +11,7 @@ import type { ProviderClient } from './providers/contracts.js';
 import type { Database, Query } from './storage.js';
 import { one } from './storage.js';
 import { ApiError, ProviderError, type Build, type Connection, type Project, type Provider, type ProviderBuild } from './types.js';
-import { bindBuild, hookProjectMatches, parseHookEvent, validSignature, webhookSourceKey, type HookEvent, type HookKind } from './webhook-payload.js';
+import { bindBuild, hookProjectMatches, isCirclePing, parseHookEvent, validSignature, webhookSourceKey, type HookEvent, type HookKind } from './webhook-payload.js';
 
 const uuid = z.string().uuid();
 const sourceContext = (id: string) => `webhook-source:${id}`;
@@ -163,37 +163,97 @@ export class Webhooks {
         return result.status;
     }
 
-    // Webhooks for one project. A verified source (perhaps a teammate's) switches at once. A source still waiting for
-    // its first delivery subscribes with a pending switch, and polling carries on until that delivery verifies it.
     // Webhooks for one project. A verified source (perhaps a teammate's) switches at once. Otherwise the source is
-    // registered with the provider using this account's token, unless it is already registered or someone is setting
-    // it up by hand, and the project subscribes with a pending switch: polling carries on until the first verified
-    // delivery. A refused registration is recorded and answered with the manual setup.
+    // registered with the provider using this account's token, unless runsnext already registered it, and the project
+    // subscribes with a pending switch: polling carries on until the first verified delivery. A refused registration is
+    // recorded and answered with the manual setup. A hand-made CircleCI source that never received a delivery is taken over.
     private async useWebhooks(accountId: string, found: HookOwner) {
         if (found.needs_reconnect) throw new ApiError(409, 'provider_reconnect', 'Reconnect the provider account before switching to webhooks.');
-        const result = await this.db.transaction(async tx => {
-            const source = await lockSource(tx, found.provider, webhookSourceKey(found.provider, found), 'provider', true);
+        const key = webhookSourceKey(found.provider, found);
+        const automatic = Boolean(this.providers.registerWebhook && process.env.PUBLIC_BASE_URL);
+        // First commit the source and, for CircleCI, the signing secret: CircleCI pings the URL while it creates the
+        // webhook, and that ping must find a committed source to answer.
+        const prepared = await this.db.transaction(async tx => {
+            const source = await lockSource(tx, found.provider, key, 'provider', true);
             const project = await ownedProject(tx, accountId, found.id, true);
-            const waiting = project.monitoring_mode !== 'webhook';
             if (source.verified_at) {
                 const left = await subscribe(tx, project.id, source, false);
                 await switchToWebhooks(tx, [project.id]);
                 return { left, status: await statusFor(tx, { ...project, monitoring_mode: 'webhook' }) };
             }
-            if (source.secret === null) {
-                const refused = await this.register(tx, source, project);
-                if (refused) {
-                    await tx.query('UPDATE webhook_sources SET registration_error=$2 WHERE id=$1', [source.id, refused.reason]);
-                    const left = await subscribe(tx, project.id, source, false);
-                    return { left, refused: refused.message };
-                }
+            // A CircleCI secret someone set up by hand that never received a delivery is taken over and registered
+            // with the same secret, so a hook that was pasted after all keeps working.
+            const takeover = automatic && source.provider === 'circleci' && source.secret !== null
+                && source.remote_webhook_id === null && source.last_delivery_at === null;
+            if (source.secret !== null && !takeover) {
+                const left = await subscribe(tx, project.id, source, project.monitoring_mode !== 'webhook');
+                return { left, status: await statusFor(tx, project) };
             }
-            const left = await subscribe(tx, project.id, source, waiting);
-            return { left, status: await statusFor(tx, project) };
+            const wroteSecret = source.provider === 'circleci' && source.secret === null;
+            if (wroteSecret) {
+                await tx.query('UPDATE webhook_sources SET secret=$2,secret_context=$3 WHERE id=$1',
+                    [source.id, encrypt(opaqueToken(), sourceContext(source.id)), sourceContext(source.id)]);
+            }
+            return { register: source.id, created: source.created, wroteSecret, takeover, rotating: source.remote_webhook_id !== null };
         });
+        if (prepared.register === undefined) {
+            await this.release(prepared.left);
+            return prepared.status;
+        }
+        const plan = prepared;
+        let result;
+        try {
+            result = await this.db.transaction(async tx => {
+                // The row lock keeps a second account from registering too; the ping's plain read is not blocked by it.
+                const source = await one<Source>(tx, 'SELECT * FROM webhook_sources WHERE id=$1 FOR UPDATE', [plan.register]);
+                if (!source) throw new ApiError(409, 'webhook_busy', 'Another switch to webhooks was undone. Try again.');
+                const project = await ownedProject(tx, accountId, found.id, true);
+                const waiting = project.monitoring_mode !== 'webhook';
+                if (source.verified_at) {
+                    const left = await subscribe(tx, project.id, source, false);
+                    await switchToWebhooks(tx, [project.id]);
+                    return { left, status: await statusFor(tx, { ...project, monitoring_mode: 'webhook' }) };
+                }
+                // Another account may have registered it while this one waited for the lock.
+                const needed = plan.wroteSecret ? plan.rotating || source.remote_webhook_id === null
+                    : plan.takeover ? source.remote_webhook_id === null && source.last_delivery_at === null
+                    : source.secret === null;
+                if (needed) {
+                    const refused = await this.register(tx, source, project);
+                    if (refused) {
+                        if (plan.takeover) {
+                            // The hand-made setup stands: wait for its first delivery as before.
+                            const left = await subscribe(tx, project.id, source, waiting);
+                            return { left, status: await statusFor(tx, project) };
+                        }
+                        await tx.query(`UPDATE webhook_sources SET registration_error=$2,
+                            secret=CASE WHEN $3 THEN NULL ELSE secret END WHERE id=$1`, [source.id, refused.reason, plan.wroteSecret]);
+                        const left = await subscribe(tx, project.id, source, false);
+                        return { left, refused: refused.message };
+                    }
+                }
+                const left = await subscribe(tx, project.id, source, waiting);
+                return { left, status: await statusFor(tx, project) };
+            });
+        } catch (error) {
+            await this.undoPrepared(plan);
+            throw error;
+        }
         await this.release(result.left);
         if ('refused' in result) throw setupRequired(result.refused!);
         return result.status;
+    }
+
+    // A failed registration leaves the source as it found it: a source it created goes, a secret it wrote is cleared.
+    private async undoPrepared(prepared: { register: string; created: boolean; wroteSecret: boolean }) {
+        if (!prepared.created && !prepared.wroteSecret) return;
+        await this.db.transaction(async tx => {
+            const source = await one<Source>(tx, 'SELECT * FROM webhook_sources WHERE id=$1 FOR UPDATE', [prepared.register]);
+            if (!source || source.remote_webhook_id !== null || source.verified_at) return;
+            const subscribed = await one(tx, 'SELECT 1 FROM webhook_subscriptions WHERE source_id=$1 LIMIT 1', [source.id]);
+            if (prepared.created && !subscribed) await tx.query('DELETE FROM webhook_sources WHERE id=$1', [source.id]);
+            else if (prepared.wroteSecret) await tx.query('UPDATE webhook_sources SET secret=NULL WHERE id=$1', [source.id]);
+        });
     }
 
     // Registers the source's webhook, or replaces the secret of one registered earlier whose secret was cleared:
@@ -207,7 +267,7 @@ export class Webhooks {
         if (!registerWebhook || !process.env.PUBLIC_BASE_URL) return manual;
         const url = `${required('PUBLIC_BASE_URL').replace(/\/$/, '')}/v1/webhooks/${source.id}`;
         const access = providerAccess(connectionOf(project)), target = providerProject(project);
-        const secret = source.provider === 'circleci' ? opaqueToken() : undefined;
+        const secret = source.provider === 'circleci' ? (source.secret ? decrypt(source.secret, source.secret_context) : opaqueToken()) : undefined;
         let registered;
         try {
             if (source.remote_webhook_id !== null && source.provider === 'vercel') {
@@ -232,8 +292,8 @@ export class Webhooks {
         const signing = registered.secret ?? secret;
         if (!signing) throw new ApiError(502, 'invalid_provider_response', `${name} did not return a signing secret.`);
         await tx.query(`UPDATE webhook_sources SET secret=$2,secret_context=$3,remote_webhook_id=$4,registered_by=$5,registration_error=NULL,
-            generation=CASE WHEN remote_webhook_id IS NULL THEN generation ELSE generation+1 END,verified_at=NULL,last_delivery_at=NULL
-            WHERE id=$1`, [source.id, encrypt(signing, sourceContext(source.id)), sourceContext(source.id), registered.id, project.connection_id]);
+            generation=CASE WHEN remote_webhook_id IS NULL AND (secret IS NULL OR $6) THEN generation ELSE generation+1 END,verified_at=NULL,last_delivery_at=NULL
+            WHERE id=$1`, [source.id, encrypt(signing, sourceContext(source.id)), sourceContext(source.id), registered.id, project.connection_id, source.provider === 'circleci']);
         return undefined;
     }
 
@@ -344,8 +404,11 @@ export class Webhooks {
     async receive(sourceId: string, request: Request) {
         const raw = await readBody(request);
         const invalid = () => new ApiError(401, 'invalid_webhook_signature', 'The webhook signature could not be verified.');
-        if (!['circleci-signature', 'x-runsnext-signature', 'x-vercel-signature'].some(header => request.headers.has(header))) throw invalid();
         const source = await one<Source>(this.db, 'SELECT * FROM webhook_sources WHERE id=$1', [uuid.parse(sourceId)]);
+        // CircleCI pings the URL while it creates the webhook and refuses a non-2xx answer. A ping changes nothing here,
+        // so it is answered for any CircleCI source whether or not it carries a signature.
+        if (source?.provider === 'circleci' && source.kind === 'provider' && isCirclePing(raw)) return;
+        if (!['circleci-signature', 'x-runsnext-signature', 'x-vercel-signature'].some(header => request.headers.has(header))) throw invalid();
         if (!source?.secret || !validSignature(request.headers, raw, decrypt(source.secret, source.secret_context), source.provider, source.kind)) {
             throw invalid();
         }
