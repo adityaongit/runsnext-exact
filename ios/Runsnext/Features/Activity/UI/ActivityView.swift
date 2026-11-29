@@ -17,6 +17,7 @@ struct ActivityView: View {
                 }
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
+                .runSectionInsets()
             }
             if store.activity.isEmpty {
                 ContentUnavailableView("No activity yet", systemImage: "waveform.path", description: Text("Build starts, results, and approvals will appear here after your first sync."))
@@ -30,7 +31,7 @@ struct ActivityView: View {
                         .runRowInsets()
                     }
                 } header: {
-                    Text(RunCopy.dayTitle(day.day))
+                    Text(RunCopy.dayTitle(day.day)).runSectionInsets()
                 }
             }
             if store.nextActivityCursor != nil {

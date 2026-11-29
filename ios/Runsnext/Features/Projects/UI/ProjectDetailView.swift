@@ -84,7 +84,7 @@ struct ProjectDetailView: View {
                     .font(RunType.rowBody)
                 }
                 if let merged = mergedCard, !merged.branches.isEmpty && !isFiltering {
-                    Section(RunCopy.branches) {
+                    Section {
                         ForEach(merged.branches) { row in
                             if let primary = row.primaryBuild {
                                 NavigationLink(value: AppRoute.build(primary.id)) {
@@ -94,15 +94,19 @@ struct ProjectDetailView: View {
                                 .armedRowBackground(row.isAutoApproveArmed)
                             }
                         }
+                    } header: {
+                        Text(RunCopy.branches).runSectionInsets()
                     }
                 } else if !card.branches.isEmpty && !isFiltering {
-                    Section(RunCopy.branches) {
+                    Section {
                         ForEach(card.branches) { item in
                             NavigationLink(value: AppRoute.build(item.latestBuild.id)) {
                                 historyRow(item.latestBuild)
                             }
                             .runRowInsets()
                         }
+                    } header: {
+                        Text(RunCopy.branches).runSectionInsets()
                     }
                 }
                 Section {
@@ -135,10 +139,12 @@ struct ProjectDetailView: View {
                                 .accessibilityLabel("Reset run filters")
                         }
                     }
+                    .runSectionInsets()
                 } footer: {
                     if isFiltering && !runs.isEmpty {
                         Text("\(runs.count.formatted()) matching \(runs.count == 1 ? "run" : "runs")")
                             .foregroundStyle(Color.secondaryText)
+                            .runSectionInsets()
                     }
                 }
             } else {

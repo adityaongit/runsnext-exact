@@ -27,10 +27,12 @@ struct BuildDetailView: View {
                     summary(detail)
                     if let localError { errorSection(localError) }
                     if !detail.jobs.isEmpty {
-                        Section(RunCopy.workflowJobs) {
+                        Section {
                             ForEach(detail.jobs) { job in
                                 jobRow(job, detail: detail)
                             }
+                        } header: {
+                            Text(RunCopy.workflowJobs).runSectionInsets()
                         }
                     }
                     metadata(detail)
@@ -44,6 +46,7 @@ struct BuildDetailView: View {
                 }
                 .listStyle(.insetGrouped)
                 .listSectionSpacing(.compact)
+                .labelStyle(RunColumnLabelStyle())
                 .environment(\.defaultMinListRowHeight, 32)
                 .refreshable { await load(force: true) }
             } else if loading {
@@ -103,6 +106,7 @@ struct BuildDetailView: View {
                 FreshnessView(date: detail.summary.updatedAt, offline: stale)
                 if loading { ProgressView().controlSize(.mini).accessibilityLabel("Refreshing run") }
             }
+            .runSectionInsets()
         }
     }
 
@@ -176,7 +180,7 @@ struct BuildDetailView: View {
                     .font(RunType.rowBody)
                     .runActionRow()
             }
-        } header: { Text(RunCopy.runInformation) }
+        } header: { Text(RunCopy.runInformation).runSectionInsets() }
     }
 
     private func autoApproveSection(_ detail: BuildDetail) -> some View {
@@ -203,10 +207,11 @@ struct BuildDetailView: View {
             .runActionRow()
             .disabled(stale || updatingAutoApprove)
         } header: {
-            Text("Auto-approve")
+            Text("Auto-approve").runSectionInsets()
         } footer: {
             Text("Approves pending gates server-side while this workflow runs and disarms automatically once it completes.")
                 .foregroundStyle(Color.secondaryText)
+                .runSectionInsets()
         }
     }
 
@@ -231,10 +236,11 @@ struct BuildDetailView: View {
             .runActionRow()
             .disabled(stale)
         } header: {
-            Text("Live Activity")
+            Text("Live Activity").runSectionInsets()
         } footer: {
             Text("Follow progress from your Lock Screen and Dynamic Island.")
                 .foregroundStyle(Color.secondaryText)
+                .runSectionInsets()
         }
     }
 
@@ -260,10 +266,11 @@ struct BuildDetailView: View {
                 }
                 if performing { ProgressView("Sending request…").font(RunType.rowBody) }
             } header: {
-                Text("Run controls")
+                Text("Run controls").runSectionInsets()
             } footer: {
                 Text(stale ? "Refresh this run to use its controls." : "You’ll review the project and branch before confirming.")
                     .foregroundStyle(Color.secondaryText)
+                    .runSectionInsets()
             }
         }
         if let failedAction {
@@ -275,6 +282,7 @@ struct BuildDetailView: View {
             } footer: {
                 Text("The original request ID is reused to prevent a duplicate action.")
                     .foregroundStyle(Color.secondaryText)
+                    .runSectionInsets()
             }
         }
     }
@@ -289,6 +297,7 @@ struct BuildDetailView: View {
         } header: {
             Label("Couldn’t complete the request", systemImage: "exclamationmark.circle")
                 .foregroundStyle(Color.secondaryText)
+                .runSectionInsets()
         }
     }
 

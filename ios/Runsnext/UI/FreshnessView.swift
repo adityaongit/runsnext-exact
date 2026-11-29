@@ -1,4 +1,5 @@
 import RunsnextClient
+import RunsnextDesign
 import SwiftUI
 
 struct FreshnessView: View {
@@ -11,9 +12,11 @@ struct FreshnessView: View {
             Image(systemName: offline ? "wifi.slash" : "clock")
                 .accessibilityHidden(true)
         }
+        .labelStyle(RunColumnLabelStyle())
         .font(.caption)
         .foregroundStyle(Color.secondaryText)
         .fixedSize(horizontal: false, vertical: true)
+        .runSectionInsets()
         .accessibilityElement(children: .combine)
     }
 

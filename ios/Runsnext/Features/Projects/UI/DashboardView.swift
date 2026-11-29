@@ -206,6 +206,7 @@ struct DashboardView: View {
                 Spacer()
                 CountBadge(approvals.count)
             }
+            .runSectionInsets()
         }
     }
 
@@ -246,6 +247,7 @@ struct DashboardView: View {
                 RepositoryHeaderRow(card: card)
             }
             .buttonStyle(.plain)
+            .runSectionInsets()
         } footer: {
             if isLast && !isFiltering { FreshnessView(date: store.updatedAt, offline: store.isOffline) }
         }
