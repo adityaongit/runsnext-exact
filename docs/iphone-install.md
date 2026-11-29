@@ -23,8 +23,8 @@ Edit the ignored `ios/Config/Local.xcconfig`:
 
 ```xcconfig
 BN_DEVELOPMENT_TEAM = YOUR_TEAM_ID
-BN_BUNDLE_ID = com.yourcompany.buildnotifier
-BN_APP_GROUP = group.com.yourcompany.buildnotifier
+BN_BUNDLE_ID = com.yourcompany.runsnext
+BN_APP_GROUP = group.com.yourcompany.runsnext
 BN_API_BASE_URL = https:/$()/your-backend.vercel.app
 BN_PRIVACY_URL = https:/$()/your-domain.example/privacy
 BN_SUPPORT_URL = https:/$()/your-domain.example/support

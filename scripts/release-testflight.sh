@@ -17,7 +17,7 @@ Usage:
   --external        Upload a build that external TestFlight groups and App Store review can use.
   --help            Show this help.
 
-Uses the paid team 6STBABMQGJ and bundle com.fntune.buildnotifier.ios.
+Uses the paid team 6STBABMQGJ and bundle com.fntune.runsnext.
 The default command uploads to App Store Connect for internal TestFlight only.
 With --external the build can be added to external groups after beta review.
 Xcode must already be signed in; no API key or password is passed to this script.
@@ -126,7 +126,7 @@ archive = pathlib.Path(sys.argv[1])
 build_number = sys.argv[2]
 platform = sys.argv[3]
 team = "6STBABMQGJ"
-bundle_id = "com.fntune.buildnotifier.ios"
+bundle_id = "com.fntune.runsnext"
 
 def require(condition, message):
     if not condition:

@@ -14,8 +14,8 @@ open ios/Runsnext.xcodeproj
 Copy `ios/Config/Local.xcconfig.example` to `ios/Config/Local.xcconfig` and set:
 
 - `BN_DEVELOPMENT_TEAM`: your Apple Developer team.
-- `BN_BUNDLE_ID`: the registered iPhone App ID; default `com.fntune.buildnotifier.ios`. The widget ID appends `.widgets`.
-- `BN_APP_GROUP`: a registered App Group shared by the app and extension; default `group.com.fntune.buildnotifier`.
+- `BN_BUNDLE_ID`: the registered iPhone App ID; default `com.fntune.runsnext`. The widget ID appends `.widgets`.
+- `BN_APP_GROUP`: a registered App Group shared by the app and extension; default `group.com.fntune.runsnext`.
 - `BN_API_BASE_URL`: deployed backend origin, using `https:/$()/host` because xcconfig interprets `//` as a comment. Do not add `/v1`.
 - `BN_PRIVACY_URL` and `BN_SUPPORT_URL`: your published privacy and support pages.
 

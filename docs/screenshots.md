@@ -65,7 +65,7 @@ From the repository root, set the identifier shown for your own device and the i
 
 ```sh
 task_device_id='YOUR_DEVICE_IDENTIFIER'
-task_bundle_id='com.fntune.buildnotifier.ios'
+task_bundle_id='com.fntune.runsnext'
 task_capture_dir="$PWD/docs/images"
 mkdir -p "$task_capture_dir"
 ```

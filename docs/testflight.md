@@ -4,7 +4,7 @@ TestFlight installs runsnext updates over the internet. The iPhone does not need
 
 ## One-time setup
 
-The app uses Apple Developer team `6STBABMQGJ`, app bundle `com.fntune.buildnotifier.ios`, and widget bundle `com.fntune.buildnotifier.ios.widgets`. In Xcode Settings → Accounts, sign into the paid team with access to its App Store Connect app. Accept any outstanding Apple agreements in the account before uploading.
+The app uses Apple Developer team `6STBABMQGJ`, app bundle `com.fntune.runsnext`, and widget bundle `com.fntune.runsnext.widgets`. In Xcode Settings → Accounts, sign into the paid team with access to its App Store Connect app. Accept any outstanding Apple agreements in the account before uploading.
 
 Configure `ios/Config/Local.xcconfig` as described in [iOS setup](../ios/README.md). Release builds need the live HTTPS backend and production push registration. TestFlight uses production APNs, so the backend's APNs key must support production for this App ID. Never add Apple private keys, provider tokens, signing certificates, or account passwords to the app or repository.
 
