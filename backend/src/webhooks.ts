@@ -90,6 +90,14 @@ async function switchToWebhooks(tx: Query, projectIds: string[]) {
         next_poll_at=now(),lease_id=NULL,lease_until=NULL WHERE id=ANY($1::uuid[]) AND monitoring_mode<>'webhook'`, [projectIds]);
 }
 
+// Top-level keys and the type field of a JSON body, for diagnostics.
+function bodyShape(raw: Uint8Array) {
+    try {
+        const value = JSON.parse(Buffer.from(raw).toString('utf8'));
+        return value && typeof value === 'object' ? { keys: Object.keys(value).sort().join(','), type: typeof value.type === 'string' ? value.type : null } : typeof value;
+    } catch { return 'not-json'; }
+}
+
 async function readBody(request: Request): Promise<Uint8Array> {
     const max = 32768;
     const reader = request.body?.getReader();
@@ -407,9 +415,15 @@ export class Webhooks {
         const source = await one<Source>(this.db, 'SELECT * FROM webhook_sources WHERE id=$1', [uuid.parse(sourceId)]);
         // CircleCI pings the URL while it creates the webhook and refuses a non-2xx answer. A ping changes nothing here,
         // so it is answered for any CircleCI source whether or not it carries a signature.
-        if (source?.provider === 'circleci' && source.kind === 'provider' && isCirclePing(raw)) return;
-        if (!['circleci-signature', 'x-runsnext-signature', 'x-vercel-signature'].some(header => request.headers.has(header))) throw invalid();
-        if (!source?.secret || !validSignature(request.headers, raw, decrypt(source.secret, source.secret_context), source.provider, source.kind)) {
+        const circle = source?.provider === 'circleci' && source.kind === 'provider';
+        if (circle && (request.headers.get('circleci-event-type')?.toLowerCase() === 'ping' || isCirclePing(raw))) return;
+        const signed = ['circleci-signature', 'x-runsnext-signature', 'x-vercel-signature'].some(header => request.headers.has(header));
+        if (!signed || !source?.secret || !validSignature(request.headers, raw, decrypt(source.secret, source.secret_context), source.provider, source.kind)) {
+            // The shape of a refused CircleCI request, never its body or signature, so a changed ping can be recognised.
+            if (circle) console.warn('webhook_rejected', { source: source.id, signed, configured: Boolean(source.secret), bytes: raw.byteLength,
+                eventType: request.headers.get('circleci-event-type'), encoding: request.headers.get('content-encoding'),
+                contentType: request.headers.get('content-type'), agent: request.headers.get('user-agent'),
+                headers: [...request.headers.keys()].sort().join(','), json: bodyShape(raw) });
             throw invalid();
         }
         const event = parseHookEvent(raw, source);
