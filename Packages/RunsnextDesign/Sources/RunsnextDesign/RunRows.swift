@@ -2,26 +2,30 @@ import RunsnextClient
 import RunsnextCore
 import SwiftUI
 
-/// A run in two lines, the layout of every run list on both apps: the status glyph, then the
-/// title, its tags and the time; then the supporting line, with badges at the trailing edge.
-/// At accessibility text sizes each line stacks vertically so nothing is squeezed or clipped.
-/// The caller sets the row's accessibility label, since only it knows what the row stands for.
+/// A run as one line, the layout of every run list on both apps: the title and its tags, then
+/// at the trailing edge any deploy badges, the job track and the time. A run history adds the
+/// commit under it as a second line. At accessibility text sizes the pieces stack vertically so
+/// nothing is squeezed or clipped. The caller sets the row's accessibility label, since only it
+/// knows what the row stands for.
 public struct RunRow<Tags: View, Badges: View>: View {
-    let status: RowStatus
+    let track: RunTrackModel
     let title: String
+    let titleFont: Font
     let time: String?
-    let detail: Text
+    let detail: Text?
     let animated: Bool
     let tags: Tags
     let badges: Badges
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    /// `animated` spins an in-progress glyph and sweeps its title; pass false where the surface
-    /// is hidden or the row shows a past state.
-    public init(status: RowStatus, title: String, time: String?, detail: Text, animated: Bool,
+    /// `animated` spins the glyph of a run in progress; pass false where the surface is hidden or
+    /// the row shows a past state. Titles are branch names unless `titleFont` says otherwise.
+    public init(track: RunTrackModel, title: String, titleFont: Font = RunType.branch, time: String?,
+                detail: Text? = nil, animated: Bool,
                 @ViewBuilder tags: () -> Tags, @ViewBuilder badges: () -> Badges) {
-        self.status = status
+        self.track = track
         self.title = title
+        self.titleFont = titleFont
         self.time = time
         self.detail = detail
         self.animated = animated
@@ -31,28 +35,33 @@ public struct RunRow<Tags: View, Badges: View>: View {
 
     private var isLarge: Bool { dynamicTypeSize.isAccessibilitySize }
 
-    private var lineLayout: AnyLayout {
-        isLarge
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
-            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 6))
-    }
-
     public var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            StatusGlyph(status: status, animated: animated)
-
-            VStack(alignment: .leading, spacing: 3) {
-                lineLayout {
-                    Text(title)
-                        .font(RunType.rowTitle)
-                        .foregroundStyle(Palette.text)
-                        .lineLimit(isLarge ? 4 : 1)
-                        .truncationMode(.middle)
-                        .shimmering(active: status.isInProgress, paused: !animated)
-                        .layoutPriority(1)
-                    HStack(spacing: 5) { tags }
-                        .fixedSize()
-                    if !isLarge { Spacer(minLength: 4) }
+        let lineLayout = isLarge
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: 6))
+        VStack(alignment: .leading, spacing: 3) {
+            lineLayout {
+                Text(title)
+                    .font(titleFont)
+                    .foregroundStyle(Palette.text)
+                    .lineLimit(isLarge ? 4 : 1)
+                    .truncationMode(.middle)
+                    .layoutPriority(1)
+                // Tags and badges sit in the line itself, so a row without them spends no spacing
+                // on empty groups and the branch keeps the room.
+                if isLarge {
+                    HStack(spacing: 5) { tags }.fixedSize()
+                } else {
+                    tags.fixedSize()
+                    Spacer(minLength: 4)
+                }
+                if isLarge {
+                    HStack(spacing: 7) { badges }.fixedSize()
+                } else {
+                    badges.fixedSize()
+                }
+                HStack(spacing: 10) {
+                    RunTrack(track, animated: animated)
                     if let time {
                         Text(time)
                             .font(RunType.rowMeta)
@@ -60,32 +69,33 @@ public struct RunRow<Tags: View, Badges: View>: View {
                             .foregroundStyle(Palette.textMuted)
                             .lineLimit(1)
                             .fixedSize()
+                            .frame(minWidth: isLarge ? nil : RunMetrics.timeColumn, alignment: .trailing)
                     }
                 }
+            }
 
-                lineLayout {
-                    detail
-                        .foregroundStyle(Palette.textSecondary)
-                        .lineLimit(isLarge ? 4 : 1)
-                    if !isLarge { Spacer(minLength: 4) }
-                    HStack(spacing: 7) { badges }
-                        .fixedSize()
-                }
+            if let detail {
+                detail
+                    .foregroundStyle(Palette.textSecondary)
+                    .lineLimit(isLarge ? 4 : 1)
             }
         }
     }
 }
 
 public extension RunRow where Badges == EmptyView {
-    init(status: RowStatus, title: String, time: String?, detail: Text, animated: Bool,
-         @ViewBuilder tags: () -> Tags) {
-        self.init(status: status, title: title, time: time, detail: detail, animated: animated, tags: tags) { EmptyView() }
+    init(track: RunTrackModel, title: String, titleFont: Font = RunType.branch, time: String?,
+         detail: Text? = nil, animated: Bool, @ViewBuilder tags: () -> Tags) {
+        self.init(track: track, title: title, titleFont: titleFont, time: time, detail: detail,
+                  animated: animated, tags: tags) { EmptyView() }
     }
 }
 
 public extension RunRow where Tags == EmptyView, Badges == EmptyView {
-    init(status: RowStatus, title: String, time: String?, detail: Text, animated: Bool) {
-        self.init(status: status, title: title, time: time, detail: detail, animated: animated, tags: { EmptyView() }) { EmptyView() }
+    init(track: RunTrackModel, title: String, titleFont: Font = RunType.branch, time: String?,
+         detail: Text? = nil, animated: Bool) {
+        self.init(track: track, title: title, titleFont: titleFont, time: time, detail: detail,
+                  animated: animated, tags: { EmptyView() }) { EmptyView() }
     }
 }
 
@@ -106,8 +116,8 @@ public enum RunText {
     }
 }
 
-/// One run from a run history, titled by its branch: the pull request and auto-approve tags on
-/// the first line, and who pushed what on the second.
+/// One run from a run history, titled by its branch: the pull request and auto-approve tags and
+/// the job track on the first line, and who pushed what on the second.
 public struct BuildHistoryRow: View {
     let build: BuildSummary
     let isArmed: Bool
@@ -121,13 +131,12 @@ public struct BuildHistoryRow: View {
         self.animated = animated
     }
 
-    private var status: RowStatus { RowStatus(build.normalizedStatus) }
     private var author: String? { build.author(excluding: viewerLogins) }
     private var subject: String? { build.pullRequestTitle ?? RunText.subject(of: build.commitMessage) }
     private var span: String { RunSpan.label(for: build, fallback: build.updatedAt) }
 
     public var body: some View {
-        RunRow(status: status, title: build.branch, time: span,
+        RunRow(track: RunTrackModel(build: build), title: build.branch, time: span,
                detail: RunText.authorAndSubject(author: author, subject: subject), animated: animated) {
             if build.pullRequestNumber != nil || build.safePullRequestURL != nil {
                 PullRequestTag(number: build.pullRequestNumber)
@@ -139,7 +148,7 @@ public struct BuildHistoryRow: View {
     }
 
     private var accessibilitySummary: String {
-        var parts = [build.branch, RunCopy.statusTitle(build.normalizedStatus)]
+        var parts = [build.branch, RunTrackModel(build: build).summary]
         if let number = build.pullRequestNumber { parts.append("pull request \(number)") }
         if isArmed { parts.append("auto-approve armed") }
         if let author { parts.append(author) }
@@ -214,8 +223,8 @@ public struct JobRow: View {
     }
 }
 
-/// The top of a run's details: the branch with its tags, then the status, project and provider,
-/// then the whole commit message.
+/// The top of a run's details: the branch with its tags, then the job track with the status,
+/// project and provider, then the whole commit message.
 public struct RunHeader: View {
     let build: BuildSummary
     let isArmed: Bool
@@ -233,15 +242,13 @@ public struct RunHeader: View {
     public var body: some View {
         let isLarge = dynamicTypeSize.isAccessibilitySize
         let status = RunCopy.statusTitle(build.normalizedStatus)
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            StatusGlyph(status: RowStatus(build.normalizedStatus), animated: animated)
-            VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 4) {
                 let titleLayout = isLarge
                     ? AnyLayout(VStackLayout(alignment: .leading, spacing: 3))
                     : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 6))
                 titleLayout {
                     Text(build.branch)
-                        .font(RunType.repositoryTitle)
+                        .font(RunType.branchTitle)
                         .foregroundStyle(Palette.text)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
@@ -253,9 +260,12 @@ public struct RunHeader: View {
                         .fixedSize()
                     }
                 }
-                Text("\(Text(status).foregroundStyle(Palette.textSecondary).fontWeight(.medium))\(Text(" · \(build.projectName) · \(build.provider.title)").foregroundStyle(Palette.textMuted))")
-                    .font(RunType.rowMeta)
-                    .fixedSize(horizontal: false, vertical: true)
+                HStack(alignment: .center, spacing: 8) {
+                    RunTrack(build: build, animated: animated)
+                    Text("\(Text(status).foregroundStyle(Palette.textSecondary).fontWeight(.medium))\(Text(" · \(build.projectName) · \(build.provider.title)").foregroundStyle(Palette.textMuted))")
+                        .font(RunType.rowMeta)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if let message = build.commitMessage, !message.isEmpty {
                     Text(message)
                         .font(RunType.rowMeta)
@@ -263,9 +273,8 @@ public struct RunHeader: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 2)
                 }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
 }
@@ -304,8 +313,8 @@ public struct RunInfoRow<Content: View>: View {
     }
 }
 
-/// One entry in Activity: the project, the branch under it, and the time of day. The glyph stays
-/// still, since the entry records a past state rather than a run still in progress.
+/// One entry in Activity: the project, the branch under it, and the time of day. The track's glyph
+/// stays still, since the entry records a past state rather than a run still in progress.
 public struct ActivityEventRow: View {
     let event: ActivityEvent
 
@@ -314,8 +323,9 @@ public struct ActivityEventRow: View {
     private var time: String { event.occurredAt.formatted(.dateTime.hour().minute()) }
 
     public var body: some View {
-        RunRow(status: RowStatus(status: event.status), title: event.projectName, time: time,
-               detail: Text(event.branch).font(RunType.rowMeta), animated: false)
+        RunRow(track: RunTrackModel(status: RowStatus(status: event.status)), title: event.projectName,
+               titleFont: RunType.rowTitle, time: time,
+               detail: Text(event.branch).font(RunType.branchMeta), animated: false)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("\(event.projectName), \(event.branch), \(RunCopy.statusTitle(event.status)), \(time)")
     }

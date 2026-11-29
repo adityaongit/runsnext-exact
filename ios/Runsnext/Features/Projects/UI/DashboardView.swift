@@ -91,6 +91,18 @@ struct DashboardView: View {
                     }
                 }
             } else {
+                if !isFiltering {
+                    // How things stand, the same line the Mac menu opens on, with its freshness.
+                    Section {
+                        VStack(alignment: .leading, spacing: 4) {
+                            RunTallyLine(RunTally(cards: cards, approvals: approvals.count))
+                            FreshnessView(date: store.updatedAt, offline: store.isOffline)
+                        }
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                        .runSectionInsets()
+                    }
+                }
                 if !isFiltering && !presentation.deployHolds.isEmpty {
                     holdsSection(presentation.deployHolds)
                 }
@@ -248,8 +260,6 @@ struct DashboardView: View {
             }
             .buttonStyle(.plain)
             .runSectionInsets()
-        } footer: {
-            if isLast && !isFiltering { FreshnessView(date: store.updatedAt, offline: store.isOffline) }
         }
     }
 
@@ -260,7 +270,7 @@ struct DashboardView: View {
             if build.normalizedStatus.isRunning {
                 Button("Cancel", role: .destructive) { promptCancel(build, anchor: Self.branchAnchor(row)) }
             } else if build.normalizedStatus.isFailure {
-                Button("Retry") { promptRetry(build, anchor: Self.branchAnchor(row)) }.tint(.blue)
+                Button("Retry") { promptRetry(build, anchor: Self.branchAnchor(row)) }.tint(Palette.accentFill)
             }
         }
     }

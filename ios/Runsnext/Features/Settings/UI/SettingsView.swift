@@ -19,7 +19,7 @@ struct SettingsView: View {
                         ConnectionDetailView(connection: connection)
                     } label: {
                         HStack(spacing: 12) {
-                            Image(systemName: connection.provider.symbol).foregroundStyle(Color.blue)
+                            Image(systemName: connection.provider.symbol).foregroundStyle(Color.accentColor)
                                 .frame(width: 24)
                                 .accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 4) {
@@ -62,7 +62,7 @@ struct SettingsView: View {
                     NotificationSettingsView()
                 } label: {
                     HStack(spacing: 12) {
-                        Image(systemName: "bell.badge").foregroundStyle(Color.blue).frame(width: 24)
+                        Image(systemName: "bell.badge").foregroundStyle(Color.accentColor).frame(width: 24)
                             .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 4) {
                             Text("Build alerts")

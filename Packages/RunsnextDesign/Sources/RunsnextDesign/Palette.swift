@@ -14,20 +14,25 @@ public enum Palette {
     /// Times, counts and other text that should recede.
     public static let textMuted = dynamic(light: (0.44, 0.44, 0.44, 1), dark: (0.66, 0.66, 0.66, 1))
 
-    public static let accent = dynamic(light: (0.0, 0.48, 1.0, 1), dark: (0.28, 0.60, 1.0, 1))
-    public static let accentSoft = dynamic(light: (0.0, 0.48, 1.0, 0.10), dark: (0.30, 0.62, 1.0, 0.18))
+    /// The app icon's cyan: links, the running job, armed rows. Deep enough on light surfaces for
+    /// 4.5:1 text, bright on dark ones.
+    public static let accent = dynamic(light: (0.0, 0.45, 0.56, 1), dark: (0.30, 0.85, 0.95, 1))
+    public static let accentSoft = dynamic(light: (0.0, 0.45, 0.56, 0.10), dark: (0.30, 0.85, 0.95, 0.14))
+    /// The track under jobs that have not started.
+    public static let rail = dynamic(light: (0.0, 0.0, 0.0, 0.14), dark: (1.0, 1.0, 1.0, 0.18))
     public static let success = dynamic(light: (0.18, 0.63, 0.26, 1), dark: (0.25, 0.72, 0.31, 1))
     public static let successSoft = dynamic(light: (0.18, 0.63, 0.26, 0.14), dark: (0.25, 0.72, 0.31, 0.17))
     public static let warning = dynamic(light: (0.78, 0.45, 0.05, 1), dark: (0.93, 0.67, 0.28, 1))
     public static let danger = dynamic(light: (0.86, 0.24, 0.20, 1), dark: (0.98, 0.42, 0.40, 1))
 
-    /// The devnet signal. Violet so it never reads as the blue PR tag or the green status.
+    /// The devnet signal. Violet so it never reads as the cyan accent or the green status.
     public static let devnet = dynamic(light: (0.42, 0.30, 1.0, 1), dark: (0.61, 0.53, 1.0, 1))
-    /// The sigma signal. Teal so it reads as its own environment.
-    public static let sigma = dynamic(light: (0.0, 0.58, 0.53, 1), dark: (0.28, 0.82, 0.75, 1))
+    /// The sigma signal. Magenta, the icon's other neon, so it reads apart from the cyan accent
+    /// and the violet devnet badge.
+    public static let sigma = dynamic(light: (0.76, 0.13, 0.52, 1), dark: (1.0, 0.47, 0.78, 1))
 
     /// Fills behind white button text, dark enough for 4.5:1 in both appearances.
-    public static let accentFill = Color(red: 0.0, green: 0.40, blue: 0.85)
+    public static let accentFill = dynamic(light: (0.0, 0.42, 0.52, 1), dark: (0.0, 0.50, 0.62, 1))
     public static let dangerFill = Color(red: 0.80, green: 0.20, blue: 0.18)
 
     public typealias RGBA = (Double, Double, Double, Double)

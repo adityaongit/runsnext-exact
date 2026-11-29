@@ -32,21 +32,18 @@ public struct StatusGlyph: View {
     }
 }
 
-/// A pull request's number on a soft accent capsule.
+/// A pull request's number in the accent, monospaced like the branch it belongs to.
 public struct PullRequestTag: View {
     let number: Int?
 
     public init(number: Int?) { self.number = number }
 
     public var body: some View {
-        HStack(spacing: 3) {
+        HStack(spacing: 2) {
             Image(systemName: "arrow.triangle.pull").font(RunType.smallGlyph)
-            Text(number.map { "#" + String($0) } ?? "PR").font(RunType.tag).monospacedDigit()
+            Text(number.map { "#" + String($0) } ?? "PR").font(RunType.tagMono)
         }
         .foregroundStyle(Palette.accent)
-        .padding(.horizontal, 6)
-        .padding(.vertical, 1)
-        .background(Capsule().fill(Palette.accentSoft))
         .fixedSize()
     }
 }
@@ -93,9 +90,6 @@ public struct ArmedTag: View {
         Text("Armed")
             .font(RunType.tagStrong)
             .foregroundStyle(Palette.accent)
-            .padding(.horizontal, 5)
-            .padding(.vertical, 1)
-            .background(Capsule().fill(Palette.accentSoft))
             .fixedSize()
     }
 }

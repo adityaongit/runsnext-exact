@@ -79,7 +79,7 @@ struct RepoCardSection: View {
                 }
                 .layoutPriority(1)
 
-                Text(card.providersLabel)
+                Text("· " + card.providersLabel)
                     .font(Typography.sectionSubtitle)
                     .foregroundStyle(AppChrome.textMuted)
                     .lineLimit(1)
@@ -193,7 +193,7 @@ private struct ShowAllBranchesRow: View {
                 .font(Typography.rowMeta)
                 .foregroundStyle(AppChrome.accent)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.leading, RunMetrics.rowInset + RunMetrics.statusColumn + RunMetrics.glyphGap)
+                .padding(.leading, RunMetrics.rowInset)
                 .padding(.vertical, 7)
                 .background(
                     RoundedRectangle(cornerRadius: AppChrome.radiusMedium, style: .continuous)
@@ -229,91 +229,67 @@ struct BranchRowView: View {
 
     var body: some View {
         Button(action: open) {
-            HStack(alignment: .top, spacing: RunMetrics.glyphGap) {
-                StatusGlyph(status: status, animated: isMenuOpen)
-                    .padding(.top, 1)
+            // One line: the branch and its tags, then at the trailing edge the deploy badges (or
+            // the hover actions in their place), the job track and the time. Who pushed what is
+            // in the tooltip and the run's details.
+            HStack(alignment: .center, spacing: 6) {
+                Text(row.branch)
+                    .font(RunType.branch)
+                    .foregroundStyle(AppChrome.text)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .layoutPriority(1)
 
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(row.branch)
-                            .font(Typography.rowTitle)
-                            .foregroundStyle(AppChrome.text)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .shimmering(active: status.isInProgress, paused: !isMenuOpen)
-                            .help(row.branch)
-
-                        if let url = row.pullRequestURL {
-                            PullRequestBadge(number: row.pullRequestNumber, title: row.pullRequestTitle) {
-                                actions.openURL(url)
-                            }
-                        }
-
-                        if build != nil, !row.vercelDeployments.isEmpty {
-                            vercelChips
-                        }
-
-                        if row.isAutoApproveArmed {
-                            AutoTag().help("Auto-approve is armed for this run")
-                        }
-
-                        if !row.branch.isEmpty {
-                            CopyBranchButton(branch: row.branch, isRowHovered: isHovered)
-                        }
-
-                        Spacer(minLength: 0)
-                    }
-
-                    HStack(spacing: 5) {
-                        if let author {
-                            Text(author)
-                                .font(Typography.rowAuthor)
-                                .foregroundStyle(AppChrome.textSecondary)
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
-                            Text("·")
-                                .font(Typography.rowMeta)
-                                .foregroundStyle(AppChrome.textMuted)
-                        }
-                        Text(row.commitSubject ?? RunCopy.noCommitMessage)
-                            .font(Typography.rowMeta)
-                            .foregroundStyle(AppChrome.textSecondary)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                            .help(row.commitSubject ?? "")
+                if let url = row.pullRequestURL {
+                    PullRequestBadge(number: row.pullRequestNumber, title: row.pullRequestTitle) {
+                        actions.openURL(url)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
 
-                VStack(alignment: .trailing, spacing: 6) {
-                    Text(RunSpan.label(for: row.primaryBuild, fallback: row.lastRunAt))
-                        .font(Typography.rowMeta)
-                        .foregroundStyle(AppChrome.textMuted)
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .fixedSize()
-
-                    // One slot: the deploy badge sits here and the hover actions swap into the
-                    // same place, so the row never grows past its two lines.
-                    if !row.deployBadges.isEmpty || hasActions {
-                        ZStack(alignment: .trailing) {
-                            if !row.deployBadges.isEmpty {
-                                deployIndicator.opacity(showActions ? 0 : 1)
-                            }
-                            if hasActions {
-                                trailingActions
-                                    .frame(height: trailingActionRowHeight)
-                                    .opacity(showActions ? 1 : 0)
-                                    .allowsHitTesting(showActions)
-                            }
-                        }
-                        .animation(Motion.hover, value: showActions)
-                    }
+                if build != nil, !row.vercelDeployments.isEmpty {
+                    vercelChips
                 }
-                .frame(minWidth: RowLayout.trailingColumnWidth, alignment: .trailing)
+
+                if row.isAutoApproveArmed {
+                    AutoTag().help("Auto-approve is armed for this run")
+                }
+
+                if !row.branch.isEmpty {
+                    CopyBranchButton(branch: row.branch, isRowHovered: isHovered)
+                }
+
+                Spacer(minLength: 6)
+
+                // One slot: the deploy badges sit here and the hover actions swap into the same
+                // place, so the row never changes width or height.
+                if !row.deployBadges.isEmpty || hasActions {
+                    ZStack(alignment: .trailing) {
+                        if !row.deployBadges.isEmpty {
+                            deployIndicator.opacity(showActions ? 0 : 1)
+                        }
+                        if hasActions {
+                            trailingActions
+                                .frame(height: trailingActionRowHeight)
+                                .opacity(showActions ? 1 : 0)
+                                .allowsHitTesting(showActions)
+                        }
+                    }
+                    .animation(Motion.hover, value: showActions)
+                }
+
+                RunTrack(track, animated: isMenuOpen)
+                    .padding(.leading, 4)
+
+                Text(RunSpan.label(for: row.primaryBuild, fallback: row.lastRunAt))
+                    .font(Typography.rowMeta)
+                    .foregroundStyle(AppChrome.textMuted)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .fixedSize()
+                    .frame(minWidth: RunMetrics.timeColumn, alignment: .trailing)
             }
             .padding(.horizontal, RunMetrics.rowInset)
-            .padding(.vertical, 9)
+            .padding(.vertical, 7)
             .background(
                 RoundedRectangle(cornerRadius: AppChrome.radiusMedium, style: .continuous).fill(rowFill)
             )
@@ -322,7 +298,7 @@ struct BranchRowView: View {
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
         .pointingHandCursor()
-        .help(openHelp)
+        .help(rowHelp)
         .accessibilityLabel(accessibilitySummary)
         .accessibilityHint(openHelp)
         .accessibilityActions { accessibilityActionList }
@@ -330,6 +306,12 @@ struct BranchRowView: View {
     }
 
     // MARK: State
+
+    /// The CircleCI run's jobs when there is one, otherwise the newest deployment as one segment.
+    private var track: RunTrackModel {
+        if let build { return RunTrackModel(build: build) }
+        return RunTrackModel(status: status)
+    }
 
     /// The CircleCI run's status when there is one, otherwise the newest deployment's.
     private var status: RowStatus {
@@ -376,8 +358,14 @@ struct BranchRowView: View {
         return providerHelp
     }
 
+    /// The branch in full, who pushed what, then where a click goes.
+    private var rowHelp: String {
+        let pushed = [author, row.commitSubject ?? RunCopy.noCommitMessage].compactMap { $0 }.joined(separator: " · ")
+        return [row.branch, pushed, openHelp].joined(separator: "\n")
+    }
+
     private var accessibilitySummary: String {
-        var parts = [row.branch, status.label]
+        var parts = [row.branch, track.summary]
         if let number = row.pullRequestNumber { parts.append("pull request \(number)") }
         for badge in row.deployBadges {
             parts.append(badge.isDeploying ? "deploying to \(badge.environment.label)" : "on \(badge.environment.label)")
@@ -647,8 +635,8 @@ private struct PullRequestBadge: View {
     var body: some View {
         Button(action: action) {
             PullRequestTag(number: number)
-                .overlay(Capsule().strokeBorder(Palette.accent.opacity(isHovered ? 0.8 : 0), lineWidth: 1))
-                .contentShape(Capsule())
+                .underline(isHovered, color: Palette.accent)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .fixedSize(horizontal: true, vertical: false)

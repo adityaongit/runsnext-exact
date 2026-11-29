@@ -4,8 +4,8 @@ import RunsnextCore
 import RunsnextDesign
 import SwiftUI
 
-/// Surfaces, radii and named styles for the menu bar panel, ported from build-notifier. Status,
-/// accent and environment colors come from `Palette`, which the iPhone app shares.
+/// Surfaces, radii and named styles for the menu bar panel. Status, accent and environment colors
+/// come from `Palette`, which the iPhone app shares.
 enum AppChrome {
     private static func dynamicColor(light: NSColor, dark: NSColor) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in
@@ -77,8 +77,8 @@ enum AppChrome {
     )
 
     static let focus = dynamicColor(
-        light: NSColor(calibratedRed: 0.0, green: 0.48, blue: 1.0, alpha: 0.30),
-        dark: NSColor(calibratedRed: 0.30, green: 0.62, blue: 1.0, alpha: 0.50)
+        light: NSColor(calibratedRed: 0.0, green: 0.45, blue: 0.56, alpha: 0.30),
+        dark: NSColor(calibratedRed: 0.30, green: 0.85, blue: 0.95, alpha: 0.50)
     )
 
     static var warning: Color { Palette.warning }
@@ -89,8 +89,8 @@ enum AppChrome {
 
     static var successSoft: Color { Palette.successSoft }
 
-    /// Reserved for the devnet-deploy signal. Violet so it never reads as the blue PR
-    /// pill or the green build status.
+    /// Reserved for the devnet-deploy signal. Violet so it never reads as the cyan accent
+    /// or the green build status.
     static var deploy: Color { Palette.devnet }
 
     /// Soft fill paired with `deploy`, reserved for a deployed-row highlight background.
@@ -99,8 +99,8 @@ enum AppChrome {
         dark: NSColor(calibratedRed: 0.61, green: 0.53, blue: 1.0, alpha: 0.18)
     )
 
-    /// The sigma-deploy signal. Teal so it reads as its own environment, distinct from the
-    /// violet devnet badge, the blue PR pill, and the green build status.
+    /// The sigma-deploy signal. Magenta so it reads as its own environment, distinct from the
+    /// violet devnet badge, the cyan accent, and the green build status.
     static var sigmaDeploy: Color { Palette.sigma }
 
     /// Fills behind white button text. Darker than `accent` and `danger` so the label keeps

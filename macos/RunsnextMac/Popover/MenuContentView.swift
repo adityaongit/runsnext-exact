@@ -1,6 +1,7 @@
 import AppKit
 import RunsnextClient
 import RunsnextCore
+import RunsnextDesign
 import SwiftUI
 
 /// The menu bar panel: deploy holds, approvals waiting on you, then each watched repository with
@@ -29,7 +30,6 @@ struct MenuContentView: View {
                 header
                 banners
                 main
-                footer
                 MenuResizeHandle()
             }
 
@@ -71,19 +71,31 @@ struct MenuContentView: View {
     // MARK: Header
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
-                Image(nsImage: NSApp.applicationIconImage)
-                    .resizable()
-                    .interpolation(.high)
-                    .frame(width: 26, height: 26)
-                    .accessibilityHidden(true)
-
-                Text("runsnext")
-                    .font(Typography.title)
-                    .typographyTracking(forSize: 15)
-                    .foregroundStyle(AppChrome.text)
-                    .accessibilityAddTraits(.isHeader)
+        VStack(alignment: .leading, spacing: 6) {
+            // The panel opens on how things stand rather than on the app's name: the tally of the
+            // watched branches, and how fresh it is.
+            if store.isSignedIn {
+                RunTallyLine(RunTally(cards: store.repoCards, approvals: approvals.count))
+                    .padding(.horizontal, RunMetrics.rowInset)
+            }
+            HStack(alignment: .center, spacing: 10) {
+                Group {
+                    if store.isSignedIn {
+                        if let updated = store.workspace?.repositories.updatedAt {
+                            Text("Updated \(updated.formatted(.relative(presentation: .named)))")
+                                .font(.system(size: 11))
+                                .foregroundStyle(AppChrome.textMuted)
+                                .lineLimit(1)
+                        }
+                    } else {
+                        Text("runsnext")
+                            .font(Typography.title)
+                            .typographyTracking(forSize: 15)
+                            .foregroundStyle(AppChrome.text)
+                            .accessibilityAddTraits(.isHeader)
+                    }
+                }
+                .padding(.leading, RunMetrics.rowInset)
 
                 Spacer(minLength: 0)
 
@@ -103,7 +115,13 @@ struct MenuContentView: View {
                             store.refreshVisible(includeWindowContent: false)
                         }
                     }
-                    HeaderIconButton(systemName: "gearshape.fill", help: "Settings", action: openSettings)
+                    HeaderIconButton(systemName: "macwindow", help: "Open Workspace", action: openWorkspace)
+                    HeaderMenuButton(systemName: "gearshape.fill", help: "Settings and Quit") {
+                        Button("Settings…", action: openSettings)
+                        Button("Open Workspace", action: openWorkspace)
+                        Divider()
+                        Button("Quit runsnext") { NSApplication.shared.terminate(nil) }
+                    }
                 }
             }
 
@@ -271,10 +289,7 @@ struct MenuContentView: View {
                     }
 
                     if !cards.isEmpty {
-                        ForEach(Array(cards.enumerated()), id: \.element.card.id) { index, item in
-                            if index > 0 {
-                                Rectangle().fill(AppChrome.separator).frame(height: 1)
-                            }
+                        ForEach(cards, id: \.card.id) { item in
                             RepoCardSection(card: item.card, branches: item.branches, viewerLogins: store.viewerLogins, actions: rowActions)
                         }
                     } else if !trimmedSearch.isEmpty {
@@ -320,23 +335,6 @@ struct MenuContentView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(24)
-    }
-
-    private var footer: some View {
-        HStack(spacing: 8) {
-            if let updated = store.workspace?.repositories.updatedAt {
-                Label("Updated \(updated.formatted(.relative(presentation: .named)))", systemImage: "clock")
-                    .font(.system(size: 11))
-                    .foregroundStyle(AppChrome.textMuted)
-                    .lineLimit(1)
-            }
-            Spacer()
-            FooterButton(title: "Open Workspace", action: openWorkspace)
-            FooterButton(title: "Quit") { NSApplication.shared.terminate(nil) }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .overlay(alignment: .top) { Rectangle().fill(AppChrome.separator).frame(height: 1) }
     }
 
     // MARK: Data
@@ -451,7 +449,7 @@ struct MenuContentView: View {
     }
 }
 
-// MARK: - Header and footer controls
+// MARK: - Header controls
 
 private struct HeaderIconButton: View {
     let systemName: String
@@ -486,18 +484,29 @@ private struct HeaderIconButton: View {
     }
 }
 
-private struct FooterButton: View {
-    let title: String
-    let action: () -> Void
+/// A header button that opens a menu, drawn like the icon buttons beside it.
+private struct HeaderMenuButton<Items: View>: View {
+    let systemName: String
+    let help: String
+    @ViewBuilder let items: () -> Items
+
     @State private var isHovered = false
 
     var body: some View {
-        Button(title, action: action)
-            .buttonStyle(.plain)
-            .font(.system(size: 11))
-            .foregroundStyle(isHovered ? AppChrome.text : AppChrome.textMuted)
-            .onHover { isHovered = $0 }
-            .pointingHandCursor()
+        Menu(content: items) {
+            Image(systemName: systemName)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(isHovered ? AppChrome.text : AppChrome.textMuted)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .frame(width: 26, height: 26)
+        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(isHovered ? AppChrome.hover : Color.clear))
+        .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .onHover { isHovered = $0 }
+        .pointingHandCursor()
+        .help(help)
+        .accessibilityLabel(help)
     }
 }
 

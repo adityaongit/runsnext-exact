@@ -98,6 +98,19 @@ struct MacProjectsView: View {
                     if let error = store.workspaceError {
                         MacLoadError(message: error) { store.refreshVisible() }
                     }
+                    if !isFiltering {
+                        // How things stand, the line the menu and the iPhone open on.
+                        VStack(alignment: .leading, spacing: 2) {
+                            RunTallyLine(RunTally(cards: store.repoCards, approvals: approvals.count))
+                            if let updated = store.workspace?.repositories.updatedAt {
+                                Text("Updated \(updated.formatted(.relative(presentation: .named)))")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(AppChrome.textMuted)
+                            }
+                        }
+                        .padding(.horizontal, RunMetrics.rowInset)
+                        .padding(.top, 4)
+                    }
                     if !isFiltering && !store.deployHolds.isEmpty {
                         DeployHoldStrip(
                             holds: store.deployHolds,
@@ -127,10 +140,7 @@ struct MacProjectsView: View {
                             onShowDetails: { store.openBuild($0.id) }
                         )
                     }
-                    ForEach(Array(matches.enumerated()), id: \.element.id) { index, card in
-                        if index > 0 {
-                            Rectangle().fill(AppChrome.separator).frame(height: 1)
-                        }
+                    ForEach(matches) { card in
                         let rows = isFiltering ? card.matchingBranches(search: search, filter: filter) : card.branches
                         RepoCardSection(
                             card: card,
