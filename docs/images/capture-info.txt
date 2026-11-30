@@ -1,14 +1,19 @@
 Captured with the native runsnext Debug app and illustrative demo data.
-Device: iPhone 17 Pro Simulator
-Runtime: iOS 27.2 (24B8117)
-Source commit: 60d59ad0278732b61a4faed4d2253e63bc2c14bd
-Captured at: 2026-11-14T19:13:51.321088+00:00
-Launch arguments: --demo --screenshot-screen <dashboard|project-detail|build-detail|activity|settings> --screenshot-appearance <light|dark> -AppleLanguages (en) -AppleLocale en_US
-Appearance: light; dark-dashboard.png uses dark. Standard Large text size; portrait.
-Status bar: 9:41; full battery. Twelve-second settle after each launch.
-Xcode 27.2 (27B52)
-App source clean at capture; documentation changes were pending.
-Native PNGs captured by simctl io screenshot and visually inspected individually.
+Device: iPhone 17 Pro
+Runtime: iOS 27.2
+Source commit: 981030349e189545d16766b1f3c6183c7d9059a6
+Captured at: 2026-11-30T09:56:57Z
+Launch arguments: --demo --screenshot-screen <dashboard|project-detail|build-detail|activity|settings> --screenshot-appearance <light|dark>
+Appearance: light; dark-dashboard.png uses dark. Language: English.
+Xcode 27.2
+Build version 27B52
 
-The two Projects screenshots were refreshed at 2026-11-21T17:26:06Z on the same device and runtime.
-The capture used the compact watchlist changes in the working tree based on 9e8644297de07a93310942bb9ea466f1fb1041d2.
+Working-tree changes at capture time:
+ M docs/images/activity.png
+ M docs/images/build-detail.png
+ M docs/images/capture-info.txt
+ M docs/images/dark-dashboard.png
+ M docs/images/dashboard.png
+ M docs/images/project-detail.png
+ M docs/images/settings.png
+ M scripts/capture-screenshots.sh

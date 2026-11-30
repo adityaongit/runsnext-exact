@@ -152,7 +152,7 @@ capture() {
     --demo --screenshot-screen "$task_screen" --screenshot-appearance "$task_appearance" \
     -AppleLanguages '(en)' -AppleLocale en_US
   sleep "$task_settle_seconds"
-  xcrun simctl io "$task_device" screenshot --type=png --mask=black "$task_scratch/$task_filename"
+  xcrun simctl io "$task_device" screenshot --type=png --mask=ignored "$task_scratch/$task_filename"
   [[ -s "$task_scratch/$task_filename" ]] || fail "Capture failed: $task_filename"
 }
 
