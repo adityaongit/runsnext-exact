@@ -9,7 +9,7 @@ import { one } from '../src/storage.js';
 import { authenticate, login, refresh } from '../src/auth.js';
 import { decrypt, encrypt, hash } from '../src/crypto.js';
 import { HTTPProviders, circleJobs, normalizeStatus } from '../src/providers.js';
-import type { ProviderClient } from '../src/providers/contracts.js';
+import type { ProviderClient, ProviderCommand, ProviderProject } from '../src/providers/contracts.js';
 import { pollProject } from '../src/monitor.js';
 import { dispatchPushes, runPollJob } from '../src/jobs.js';
 import { deliverPush, livePayload } from '../src/notifications.js';
@@ -26,6 +26,7 @@ const providers: ProviderClient = {
     detail: vi.fn(),
     action: vi.fn(async () => ({ id: 'provider-action' })),
 };
+const rejectToken = async () => { throw new ProviderError(401); };
 beforeAll(async () => {
     process.env.CREDENTIAL_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString('base64');
     process.env.SESSION_SIGNING_KEY = Buffer.alloc(32, 9).toString('base64');
@@ -236,11 +237,15 @@ describe('account isolation and connection lifecycle', () => {
         let release!: () => void, began!: () => void;
         const pending = new Promise<void>(resolve => { release = resolve; });
         const started = new Promise<void>(resolve => { began = resolve; });
-        const oldRequest = { ...providers, projects: async () => {
-            began();
-            await pending;
-            throw new ProviderError(401);
-        } };
+        const oldRequest: ProviderClient = {
+            ...providers,
+            validate: async (_provider, token) => token === 'provider-secret' ? rejectToken() : 'Example Account',
+            projects: async () => {
+                began();
+                await pending;
+                throw new ProviderError(401);
+            },
+        };
         const app = createApp({ db, providers: oldRequest });
         const discovery = request(app, owner.accessToken, `/v1/projects?connectionId=${connection.id}`);
         await started;
@@ -254,7 +259,7 @@ describe('account isolation and connection lifecycle', () => {
     });
     it('marks saved credentials for reconnect consistently across discovery and action reads', async () => {
         const owner = await account(), { project, connection } = await seed(owner.id);
-        const revoked = { ...providers, projects: async () => { throw new ProviderError(401); } };
+        const revoked = { ...providers, projects: rejectToken, validate: rejectToken };
         const app = createApp({ db, providers: revoked });
         const discovery = await request(app, owner.accessToken, `/v1/projects?connectionId=${connection.id}`);
         expect(discovery.status).toBe(502);
@@ -264,6 +269,25 @@ describe('account isolation and connection lifecycle', () => {
         expect(action.status).toBe(502);
         expect((await one<Connection>(db, 'SELECT * FROM connections WHERE id=$1', [connection.id]))!.needs_reconnect).toBe(true);
         expect(providers.action).not.toHaveBeenCalled();
+    });
+    it.each([
+        { upstreamStatus: 403, identityStatus: 200, clientStatus: 403, code: 'provider_permission' },
+        { upstreamStatus: 401, identityStatus: 200, clientStatus: 403, code: 'provider_permission' },
+        { upstreamStatus: 401, identityStatus: 503, clientStatus: 502, code: 'provider_unavailable' },
+    ])('reports CircleCI run HTTP $upstreamStatus with identity HTTP $identityStatus without pausing monitoring', async ({ upstreamStatus, identityStatus, clientStatus, code }) => {
+        const owner = await account(), { project, connection } = await seed(owner.id);
+        await observe(project.id, [build(project.id)]);
+        const stored = await one<{ id: string }>(db, 'SELECT id FROM builds WHERE project_id=$1', [project.id]);
+        const detail = async () => { throw new ProviderError(upstreamStatus, 60, 'Workflow access denied'); };
+        const validate = vi.fn(async () => {
+            if (identityStatus !== 200) throw new ProviderError(identityStatus);
+            return 'Example Account';
+        });
+        const response = await request(createApp({ db, providers: { ...providers, detail, validate } }), owner.accessToken, `/v1/builds/${stored!.id}`);
+        expect(response.status).toBe(clientStatus);
+        expect(await response.json()).toMatchObject({ error: { code } });
+        expect(validate.mock.calls).toEqual(upstreamStatus === 401 ? [['circleci', 'provider-secret', null]] : []);
+        expect(await one(db, 'SELECT needs_reconnect FROM connections WHERE id=$1', [connection.id])).toEqual({ needs_reconnect: false });
     });
     it('uses one-time OAuth state and redirects without access tokens', async () => {
         const owner = await account(), exchange = vi.fn(async () => ({ access_token: 'oauth-token', team_id: 'team_1' }));
@@ -317,8 +341,24 @@ describe('monitoring and push delivery', () => {
         const polled = await one<{ next_poll_at: Date; failure_count: number }>(db, 'SELECT next_poll_at,failure_count FROM projects WHERE id=$1', [project.id]);
         expect(polled!.next_poll_at.getTime() - Date.now()).toBeGreaterThan(590000);
         expect(polled!.failure_count).toBe(1);
-        await pollProject(db, { ...providers, builds: async () => { throw new ProviderError(401); } }, project.id);
+        await pollProject(db, { ...providers, builds: rejectToken, validate: rejectToken }, project.id);
         expect((await one<Connection>(db, 'SELECT * FROM connections WHERE id=$1', [connection.id]))!.needs_reconnect).toBe(true);
+    });
+    it('keeps polling other projects when a valid CircleCI token cannot access one project', async () => {
+        const owner = await account(), { project, connection } = await seed(owner.id);
+        const forbiddenId = randomUUID();
+        await db.query('INSERT INTO projects(id,connection_id,remote_id,name,watched) VALUES($1,$2,$3,$4,true)',
+            [forbiddenId, connection.id, 'github/fntune/restricted', 'restricted']);
+        await observe(project.id, [build(project.id)]);
+        const current = { ...providers, builds: async (remoteProject: ProviderProject) => {
+            if (remoteProject.id === forbiddenId) throw new ProviderError(403, 60, 'Project access denied');
+            return [build(project.id, 'success')];
+        } };
+        await pollProject(db, current, forbiddenId);
+        await pollProject(db, current, project.id);
+        expect(await one(db, 'SELECT status FROM builds WHERE project_id=$1', [project.id])).toEqual({ status: 'success' });
+        expect(await one(db, 'SELECT needs_reconnect FROM connections WHERE id=$1', [connection.id])).toEqual({ needs_reconnect: false });
+        expect(await one(db, 'SELECT failure_count,lease_id FROM projects WHERE id=$1', [forbiddenId])).toEqual({ failure_count: 1, lease_id: null });
     });
     it('does not restore obsolete backoff when an old poll fails after credential replacement', async () => {
         const owner = await account(), { project, connection } = await seed(owner.id);
@@ -326,7 +366,7 @@ describe('monitoring and push delivery', () => {
         let release!: () => void, began!: () => void;
         const pending = new Promise<void>(resolve => { release = resolve; });
         const started = new Promise<void>(resolve => { began = resolve; });
-        const oldRequest = { ...providers, builds: async () => {
+        const oldRequest = { ...providers, validate: rejectToken, builds: async () => {
             began();
             await pending;
             throw new ProviderError(401);
@@ -354,6 +394,61 @@ describe('monitoring and push delivery', () => {
         const after = await one<{ lease_id: string; last_polled_at: Date }>(db, 'SELECT lease_id,last_polled_at FROM projects WHERE id=$1', [project.id]);
         expect(after!.lease_id).toBe(lease);
         expect(after!.last_polled_at.getUTCFullYear()).toBe(2020);
+    });
+    it('resumes monitoring after a successful CircleCI detail read with a previously flagged token', async () => {
+        const owner = await account(), { project, connection } = await seed(owner.id);
+        const otherProjectId = randomUUID();
+        await db.query(`INSERT INTO projects(id,connection_id,remote_id,name,watched,failure_count,last_error,next_poll_at)
+            VALUES($1,$2,$3,$4,true,2,'Provider temporarily unavailable.','2100-01-01')`,
+            [otherProjectId, connection.id, 'github/fntune/other', 'other']);
+        await observe(project.id, [build(project.id)]);
+        const stored = await one<{ id: string }>(db, 'SELECT id FROM builds WHERE project_id=$1', [project.id]);
+        await db.query('UPDATE connections SET needs_reconnect=true WHERE id=$1', [connection.id]);
+        await db.query(`UPDATE projects SET failure_count=1,last_error='Reconnect the provider account.',next_poll_at='2100-01-01' WHERE id=$1`, [project.id]);
+        const detail = vi.fn(async () => build(project.id, 'success'));
+        const app = createApp({ db, providers: { ...providers, detail } });
+        const response = await request(app, owner.accessToken, `/v1/builds/${stored!.id}`);
+        expect(response.status).toBe(200);
+        expect(await response.json()).toMatchObject({ status: 'success' });
+        expect(detail).toHaveBeenCalledWith('workflow-1', expect.objectContaining({ id: project.id }),
+            { provider: 'circleci', token: 'provider-secret', scopeId: null });
+        const recovered = await one<Connection>(db, 'SELECT * FROM connections WHERE id=$1', [connection.id]);
+        expect(recovered!.needs_reconnect).toBe(false);
+        expect(recovered!.credential).not.toBe(connection.credential);
+        expect(decrypt(recovered!.credential, `provider:${owner.id}:${connection.id}`)).toBe('provider-secret');
+        const resumed = await one<{ next_poll_at: Date }>(db, 'SELECT next_poll_at,failure_count,last_error FROM projects WHERE id=$1', [project.id]);
+        expect(resumed).toMatchObject({ failure_count: 0, last_error: null });
+        expect(resumed!.next_poll_at.getTime()).toBeLessThanOrEqual(Date.now());
+        const unaffected = await one<{ next_poll_at: Date }>(db, 'SELECT next_poll_at,failure_count,last_error FROM projects WHERE id=$1', [otherProjectId]);
+        expect(unaffected).toMatchObject({ failure_count: 2, last_error: 'Provider temporarily unavailable.' });
+        expect(unaffected!.next_poll_at.toISOString()).toBe('2100-01-01T00:00:00.000Z');
+    });
+    it('keeps CircleCI paused when a newer identity check confirms revocation during recovery', async () => {
+        const owner = await account(), { project, connection } = await seed(owner.id);
+        await observe(project.id, [build(project.id)]);
+        const stored = await one<{ id: string }>(db, 'SELECT id FROM builds WHERE project_id=$1', [project.id]);
+        await db.query('UPDATE connections SET needs_reconnect=true WHERE id=$1', [connection.id]);
+        let release!: () => void, began!: () => void;
+        const pending = new Promise<void>(resolve => { release = resolve; });
+        const started = new Promise<void>(resolve => { began = resolve; });
+        const validate = vi.fn<ProviderClient['validate']>(rejectToken).mockImplementationOnce(async () => {
+            began();
+            await pending;
+            return 'Example Account';
+        });
+        const detail = async () => build(project.id, 'success');
+        const app = createApp({ db, providers: { ...providers, detail, validate, projects: rejectToken } });
+        const recovery = request(app, owner.accessToken, `/v1/builds/${stored!.id}`);
+        await started;
+        try {
+            const revoked = await request(app, owner.accessToken, `/v1/projects?connectionId=${connection.id}`);
+            expect(revoked.status).toBe(502);
+            expect(await revoked.json()).toMatchObject({ error: { code: 'provider_reconnect' } });
+        } finally {
+            release();
+        }
+        expect((await recovery).status).toBe(200);
+        expect(await one(db, 'SELECT needs_reconnect FROM connections WHERE id=$1', [connection.id])).toEqual({ needs_reconnect: true });
     });
     it('retries transient APNs failures only after backoff and deletes invalid tokens', async () => {
         const owner = await account(); const pushId = randomUUID();
@@ -443,18 +538,22 @@ describe('monitoring and push delivery', () => {
     });
 });
 describe('actions and widget scopes', () => {
-    it('returns the provider reason for a rejected action on the first answer, a repeat and a lookup', async () => {
-        const owner = await account(), { project } = await seed(owner.id);
-        const action = vi.fn(async () => { throw new ProviderError(400, 60, 'Unexpected argument(s): environment'); });
+    it.each([
+        [400, 'Unexpected argument(s): environment'],
+        [403, 'Only project admins can run this pipeline'],
+    ] as const)('returns the reason for a rejected action (HTTP %i) without pausing CircleCI monitoring', async (status, reason) => {
+        const owner = await account(), { project, connection } = await seed(owner.id);
+        const action = vi.fn(async () => { throw new ProviderError(status, 60, reason); });
         const app = createApp({ db, providers: { ...providers, action } });
         const send = () => request(app, owner.accessToken, `/v1/projects/${project.id}/deploy`, 'POST', { branch: 'main', environment: 'production' }, { 'Idempotency-Key': 'rejected-key-1' });
         const first = await send();
         expect(first.status).toBe(202);
         const rejected = await first.json();
-        expect(rejected).toEqual({ id: rejected.id, status: 'failed', message: 'CircleCI rejected this request: Unexpected argument(s): environment' });
+        expect(rejected).toEqual({ id: rejected.id, status: 'failed', message: `CircleCI rejected this request: ${reason}` });
         expect(await (await send()).json()).toEqual(rejected);
         expect(await (await request(app, owner.accessToken, `/v1/actions/${rejected.id}`)).json()).toEqual(rejected);
         expect(action).toHaveBeenCalledTimes(1);
+        expect(await one(db, 'SELECT needs_reconnect FROM connections WHERE id=$1', [connection.id])).toEqual({ needs_reconnect: false });
     });
     it('answers a rejection without a provider reason as before', async () => {
         const owner = await account(), { project } = await seed(owner.id);
@@ -503,6 +602,108 @@ describe('actions and widget scopes', () => {
         expect(providers.action).toHaveBeenCalledWith({ kind: 'approve', workflowId: 'workflow-1', approvalRequestId },
             { id: project.id, remoteId: project.remote_id, name: project.name, metadata: project.metadata },
             { provider: 'circleci', token: 'provider-secret', scopeId: null });
+    });
+    it.each([401, 403])('keeps monitoring connected when CircleCI denies an approval with HTTP %i', async upstreamStatus => {
+        const owner = await account(), { project, connection } = await seed(owner.id);
+        await observe(project.id, [build(project.id, 'approval')]);
+        const stored = await one<{ id: string }>(db, 'SELECT id FROM builds WHERE project_id=$1', [project.id]);
+        const approvalRequestId = randomUUID();
+        const approvalPath = `/api/v2/workflow/workflow-1/approve/${approvalRequestId}`;
+        const identityPath = '/api/v1.1/me';
+        const fetcher = vi.fn<typeof fetch>(async (url, init) => {
+            expect(new Headers(init?.headers).get('Circle-Token')).toBe('provider-secret');
+            switch (new URL(String(url)).pathname) {
+                case '/api/v2/workflow/workflow-1':
+                    return Response.json({ status: 'running', pipeline_id: 'pipeline-1', created_at: new Date().toISOString() });
+                case '/api/v2/pipeline/pipeline-1':
+                    return Response.json({ number: 1, vcs: { branch: 'main' } });
+                case '/api/v2/workflow/workflow-1/job':
+                    return Response.json({ items: [{ id: approvalRequestId, type: 'approval', name: 'deploy', status: 'on_hold' }] });
+                case approvalPath:
+                    expect(init?.method).toBe('POST');
+                    return Response.json({ message: 'Permission denied' }, { status: upstreamStatus });
+                case identityPath:
+                    return Response.json({ login: 'example-account' });
+                default:
+                    throw new Error(`Unexpected CircleCI request: ${String(url)}`);
+            }
+        });
+        const app = createApp({ db, providers: new HTTPProviders(fetcher) });
+        const send = () => request(app, owner.accessToken, `/v1/builds/${stored!.id}/actions`, 'POST', { action: 'approve', approvalRequestId }, { 'Idempotency-Key': 'denied-approval' });
+        const first = await send();
+        expect(first.status).toBe(202);
+        const result = await first.json();
+        expect(result).toEqual({ id: result.id, status: 'failed', message: 'CircleCI rejected this request: Permission denied' });
+        expect(await (await send()).json()).toEqual(result);
+        expect(fetcher.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual([
+            '/api/v2/workflow/workflow-1', '/api/v2/pipeline/pipeline-1', '/api/v2/workflow/workflow-1/job', approvalPath,
+            ...(upstreamStatus === 401 ? [identityPath] : []),
+        ]);
+        expect(await one(db, 'SELECT needs_reconnect FROM connections WHERE id=$1', [connection.id])).toEqual({ needs_reconnect: false });
+    });
+    it.each([401, 403])('retires one auto-approval denied with HTTP %i and keeps the workflow armed for other gates', async upstreamStatus => {
+        const owner = await account(), { project, connection } = await seed(owner.id);
+        await db.query("INSERT INTO devices(id,account_id,token,environment) VALUES('phone',$1,$2,'sandbox')", [owner.id, 'a'.repeat(64)]);
+        await observe(project.id, [build(project.id)]);
+        const stored = await one<{ id: string }>(db, 'SELECT id FROM builds WHERE project_id=$1', [project.id]);
+        const deniedGate = { id: 'gate-1', name: 'Restricted', status: 'approval' as const, approvalRequestId: 'gate-1' };
+        const allowedGate = { id: 'gate-2', name: 'Allowed', status: 'approval' as const, approvalRequestId: 'gate-2' };
+        const current = { ...build(project.id, 'approval'), jobs: [deniedGate] };
+        const action = vi.fn(async (command: ProviderCommand) => {
+            if (command.kind === 'approve' && command.approvalRequestId === deniedGate.id) throw new ProviderError(upstreamStatus);
+            return {};
+        });
+        const live = { ...providers, action, builds: async () => [current] };
+        const app = createApp({ db, providers: live });
+        const arm = await request(app, owner.accessToken, `/v1/builds/${stored!.id}/auto-approve`, 'POST');
+        expect(await arm.json()).toEqual({ buildId: stored!.id, armed: true });
+        await pollProject(db, live, project.id);
+        current.jobs = [deniedGate, allowedGate];
+        await pollProject(db, live, project.id);
+        await pollProject(db, live, project.id);
+        expect(action.mock.calls.map(([command]) => command)).toEqual([
+            { kind: 'approve', workflowId: 'workflow-1', approvalRequestId: deniedGate.id },
+            { kind: 'approve', workflowId: 'workflow-1', approvalRequestId: allowedGate.id },
+        ]);
+        const workspace = await request(app, owner.accessToken, '/v1/workspace');
+        expect(await workspace.json()).toMatchObject({ armedBuildIds: [stored!.id], connections: [{ needsReconnect: false }] });
+        const automaticAlerts = await db.query(`SELECT payload->'aps'->'alert'->>'body' AS body FROM outbox
+            WHERE account_id=$1 AND payload->'aps'->'alert'->>'title' LIKE '%: auto-approved'`, [owner.id]);
+        expect(automaticAlerts.rows).toEqual([{ body: 'Allowed on main' }]);
+    });
+    it('does not retire a gate in a replacement arming after an older approval is denied', async () => {
+        const owner = await account(), { project } = await seed(owner.id);
+        await observe(project.id, [build(project.id)]);
+        const stored = await one<{ id: string }>(db, 'SELECT id FROM builds WHERE project_id=$1', [project.id]);
+        const gate = { id: 'gate-1', name: 'Deploy', status: 'approval' as const, approvalRequestId: 'gate-1' };
+        const pendingBuild = { ...build(project.id, 'approval'), jobs: [gate] };
+        let release!: () => void, began!: () => void;
+        const pending = new Promise<void>(resolve => { release = resolve; });
+        const started = new Promise<void>(resolve => { began = resolve; });
+        const action = vi.fn<ProviderClient['action']>(async () => ({}))
+            .mockImplementationOnce(async () => {
+                began();
+                await pending;
+                throw new ProviderError(403);
+            })
+            .mockRejectedValueOnce(new ProviderError(503));
+        const live = { ...providers, action, builds: async () => [pendingBuild] };
+        const app = createApp({ db, providers: live }), path = `/v1/builds/${stored!.id}/auto-approve`;
+        expect((await request(app, owner.accessToken, path, 'POST')).status).toBe(200);
+        await db.query("UPDATE auto_approvals SET armed_at='2000-01-01' WHERE build_id=$1", [stored!.id]);
+        const oldPoll = pollProject(db, live, project.id);
+        await started;
+        try {
+            expect((await request(app, owner.accessToken, path, 'DELETE')).status).toBe(204);
+            expect((await request(app, owner.accessToken, path, 'POST')).status).toBe(200);
+            expect(action).toHaveBeenCalledTimes(2);
+        } finally {
+            release();
+        }
+        await oldPoll;
+        await pollProject(db, live, project.id);
+        expect(action).toHaveBeenCalledTimes(3);
+        expect(action.mock.calls[2]![0]).toEqual({ kind: 'approve', workflowId: 'workflow-1', approvalRequestId: gate.id });
     });
     it('reuses an action outcome before revalidating a changed workflow', async () => {
         const owner = await account(), { project } = await seed(owner.id);

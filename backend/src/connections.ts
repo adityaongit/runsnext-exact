@@ -9,6 +9,7 @@ import { ApiError, ProviderError, type Connection, type FollowMode, type Project
 const uuid = z.string().uuid();
 const credentialContext = (accountId: string, connectionId: string) => `provider:${accountId}:${connectionId}`;
 export const sealProviderCredential = (token: string, accountId: string, connectionId: string) => encrypt(token, credentialContext(accountId, connectionId));
+export const reconnectProjectError = 'Reconnect the provider account.';
 const connectionJSON = (connection: Connection) => ({ id: connection.id, provider: connection.provider, label: connection.label, needsReconnect: connection.needs_reconnect });
 const projectJSON = (project: Project, provider: Provider) => ({
     id: project.id, connectionId: project.connection_id, provider, name: project.name, repository: project.repository,
@@ -136,19 +137,75 @@ export class Connections {
     }
 
     async detail(owned: OwnedBuild) {
-        return this.request(owned.connection, access => this.providers.detail(owned.build.remote_id, providerProject(owned.project), access));
+        return this.request(owned.connection, async access => {
+            const detail = await this.providers.detail(owned.build.remote_id, providerProject(owned.project), access);
+            if (owned.connection.provider === 'circleci' && owned.connection.needs_reconnect &&
+                await this.circleCIIdentity(access) === 'valid') {
+                await this.resumeCircleCI(owned.connection, access.token);
+            }
+            return detail;
+        });
     }
 
-    // A read of one run passes runRead: a 403 there means this account cannot see that run, not that its token is bad.
+    private async resumeCircleCI(connection: Connection, token: string) {
+        // Re-seal the proven token so failures already in flight with the old ciphertext cannot pause it again.
+        const credential = sealProviderCredential(token, connection.account_id, connection.id);
+        await this.db.transaction(async tx => {
+            const resumed = await one(tx, `UPDATE connections SET credential=$4,needs_reconnect=false
+                WHERE id=$1 AND account_id=$2 AND credential=$3 AND needs_reconnect RETURNING id`,
+                [connection.id, connection.account_id, connection.credential, credential]);
+            if (!resumed) return;
+            await tx.query(`UPDATE projects SET next_poll_at=now(),failure_count=0,last_error=NULL
+                WHERE connection_id=$1 AND watched AND last_error=$2`, [connection.id, reconnectProjectError]);
+        });
+    }
+
+    // Webhook run reads can receive permission errors for an individual subscriber's project.
     async request<T>(connection: Connection, operation: (access: ProviderAccess) => Promise<T>, runRead = false): Promise<T> {
-        const token = decrypt(connection.credential, credentialContext(connection.account_id, connection.id));
+        const access = providerAccess(connection);
         try {
-            return await operation({ provider: connection.provider, token, scopeId: connection.scope_id });
+            return await operation(access);
         } catch (error) {
-            if (error instanceof ProviderError && (runRead ? error.status === 401 : error.requiresReconnect)) {
-                await this.db.query('UPDATE connections SET needs_reconnect=true WHERE id=$1 AND credential=$2 AND account_id=$3 AND NOT needs_reconnect', [connection.id, connection.credential, connection.account_id]);
+            if (!(error instanceof ProviderError)) throw error;
+            const failure = await this.classifyFailure(access, error, runRead);
+            if (failure.requiresReconnect) {
+                await this.pauseConnection(connection, access.token, failure.status);
             }
-            throw error;
+            throw failure;
+        }
+    }
+
+    private async pauseConnection(connection: Connection, token: string, status: number) {
+        // A confirmed CircleCI revocation also invalidates recovery checks on an already paused credential.
+        const resealed = connection.provider === 'circleci' ? sealProviderCredential(token, connection.account_id, connection.id) : null;
+        const paused = await one<{ resealed: boolean }>(this.db, `UPDATE connections SET needs_reconnect=true,
+                credential=CASE WHEN needs_reconnect THEN $4::text ELSE credential END
+            WHERE id=$1 AND credential=$2 AND account_id=$3 AND (NOT needs_reconnect OR $4::text IS NOT NULL)
+            RETURNING COALESCE(credential=$4::text,false) AS resealed`,
+            [connection.id, connection.credential, connection.account_id, resealed]);
+        if (paused && !paused.resealed) {
+            console.warn('provider_connection_paused', { provider: connection.provider, status });
+        }
+    }
+
+    private async classifyFailure(access: ProviderAccess, error: ProviderError, runRead: boolean) {
+        if (error.status === 403 && (access.provider === 'circleci' || runRead)) {
+            return new ProviderError(403, error.retryAfter, error.detail, false);
+        }
+        if (access.provider !== 'circleci' || error.status !== 401) return error;
+
+        // Only an identity check can confirm that a denied CircleCI request used an invalid token.
+        const identity = await this.circleCIIdentity(access);
+        if (identity === 'invalid') return error;
+        return new ProviderError(identity === 'valid' ? 403 : error.status, error.retryAfter, error.detail, false);
+    }
+
+    private async circleCIIdentity(access: ProviderAccess): Promise<'valid' | 'invalid' | 'unavailable'> {
+        try {
+            await this.providers.validate(access.provider, access.token, access.scopeId);
+            return 'valid';
+        } catch (error) {
+            return error instanceof ProviderError && error.status === 401 ? 'invalid' : 'unavailable';
         }
     }
 }

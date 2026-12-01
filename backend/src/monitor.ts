@@ -3,7 +3,7 @@ import type { Database, Query } from './storage.js';
 import { one } from './storage.js';
 import { applyObservations } from './observations.js';
 import { executeArmedAutoApprovals } from './actions.js';
-import { Connections, providerProject } from './connections.js';
+import { Connections, providerProject, reconnectProjectError } from './connections.js';
 import { activeStatuses, ApiError, ProviderError, type Build, type Connection, type Project, type StoredBuild } from './types.js';
 import type { ProviderClient } from './providers/contracts.js';
 
@@ -66,12 +66,16 @@ export async function pollProject(db: Database, providers: ProviderClient, proje
     } catch (error) {
         const retry = error instanceof ProviderError ? error.retryAfter : 60;
         const delay = Math.max(retry, Math.min(3600, 60 * 2 ** Math.min(project.failure_count, 6)));
-        const unauthorized = error instanceof ProviderError && error.requiresReconnect;
+        let lastError = 'Provider temporarily unavailable.';
+        if (error instanceof ProviderError) {
+            if (error.requiresReconnect) lastError = reconnectProjectError;
+            else if (error.status === 403) lastError = 'The provider account does not have permission for this project or run.';
+        }
         await db.transaction(async tx => {
             const current = await one<{ credential: string }>(tx, 'SELECT credential FROM connections WHERE id=$1 FOR SHARE', [connection.id]);
             if (current?.credential === connection.credential) {
                 await tx.query(`UPDATE projects SET failure_count=failure_count+1,last_error=$2,next_poll_at=$3,lease_until=NULL,lease_id=NULL
-                    WHERE id=$1 AND lease_id=$4`, [project.id, unauthorized ? 'Reconnect the provider account.' : 'Provider temporarily unavailable.',
+                    WHERE id=$1 AND lease_id=$4`, [project.id, lastError,
                     new Date(Date.now() + delay * 1000), leaseId]);
             } else {
                 await clearLease(tx, project.id, leaseId);

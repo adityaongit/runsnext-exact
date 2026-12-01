@@ -45,6 +45,6 @@ export class ApiError extends Error {
 }
 export class ProviderError extends Error {
     /** detail: the provider's own explanation of the failure, when its response gave one. */
-    constructor(public status: number, public retryAfter = 60, public detail?: string) { super(`Provider request failed (${status})`); }
-    get requiresReconnect() { return this.status === 401 || this.status === 403; }
+    constructor(public status: number, public retryAfter = 60, public detail?: string,
+        public readonly requiresReconnect = status === 401 || status === 403) { super(`Provider request failed (${status})`); }
 }

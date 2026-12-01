@@ -31,7 +31,7 @@ npm run dev
 | Notification payloads, outbox delivery, registrations | `src/notifications.ts`, `src/registrations.ts`; APNs transport in `src/apns.ts` |
 | Scheduled jobs and queue wire protocol | `src/jobs.ts`, `src/queue.ts`; platform entry points in `api/` |
 
-`src/migrations.ts` discovers the same ordered migrations for production and embedded test databases. `/v1/projects` reports `watchLimit` from the policy enforced by watch mutations. A provider authentication failure marks only the credential version used by that request, so a late failure cannot revoke a newer replacement.
+`src/migrations.ts` discovers the same ordered migrations for production and embedded test databases. `/v1/projects` reports `watchLimit` from the policy enforced by watch mutations. A provider authentication failure marks only the credential version used by that request, so a late failure cannot revoke a newer replacement. A denied CircleCI project, run, or action leaves monitoring active when the token still works. A CircleCI `401` pauses the connection only if the identity endpoint also returns `401`. Opening a run on a paused CircleCI connection checks the saved token with the identity endpoint and resumes monitoring when the check succeeds.
 
 ## Account and credentials
 
@@ -57,7 +57,7 @@ The conditional `GET /v1/workspace` reads the saved catalog, connection health, 
 
 Legacy scheduled polling remains available for projects awaiting cutover. It scans recent runs and verifies known active runs outside that window. Select **Manual refresh** for a project that cannot receive webhooks. Its first refresh establishes a silent baseline. The `RUNSNEXT_LEGACY_POLLING=0` switch disables the legacy dispatcher and worker. Remove the minute schedule after verifying all watched projects. Ten watched projects per account is the default configurable limit.
 
-CircleCI approval revalidates the specific pending job immediately before the request. Cancel, retry (whole workflow), and branch deployment are also revalidated against current provider access. The optional deployment environment is passed as the `env` pipeline parameter only when supplied. Vercel deployments are read-only and link to the provider dashboard.
+CircleCI approval revalidates the specific pending job immediately before the request. If CircleCI denies an automatic approval, runsnext skips that gate until auto-approval is turned off and armed again. Other gates remain eligible. Cancel, retry (whole workflow), and branch deployment are also revalidated against current provider access. The optional deployment environment is passed as the `env` pipeline parameter only when supplied. Vercel deployments are read-only and link to the provider dashboard.
 
 Every action requires an `Idempotency-Key`. Reusing a key with the same input returns the saved result. The API rejects different input under that key. Network or server errors after dispatch are saved as `uncertain`. Approval and cancellation can reconcile from subsequent job or workflow evidence. Inspect provider state before intentionally repeating an uncertain retry or deployment. `/v1/actions/{id}` exposes the outcome. The API treats pending requests older than five minutes as uncertain and hourly recovery persists that state.
 

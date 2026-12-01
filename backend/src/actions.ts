@@ -113,15 +113,15 @@ export class Actions {
     }
 }
 
-interface ArmedRow { build_id: string; remote_id: string; approved_gate_ids: string[] }
-const resolvedGateStatuses = new Set([400, 404, 409]);
+interface ArmedRow { build_id: string; remote_id: string; armed_at: string; approved_gate_ids: string[] }
+const resolvedGateStatuses = new Set([400, 403, 404, 409]);
 
 export async function executeArmedAutoApprovals(db: Database, connections: Connections, providers: ProviderClient,
     accountId: string, project: Project, connection: Connection, builds: Build[]): Promise<string[]> {
     if (connection.provider !== 'circleci' || !builds.length) return [];
     const active = builds.filter(build => !terminal(build.status));
     if (!active.length) return [];
-    const armed = await db.query<ArmedRow>(`SELECT a.build_id,b.remote_id,a.approved_gate_ids
+    const armed = await db.query<ArmedRow>(`SELECT a.build_id,b.remote_id,a.armed_at::text AS armed_at,a.approved_gate_ids
         FROM auto_approvals a JOIN builds b ON b.id=a.build_id
         WHERE a.account_id=$1 AND a.build_id=ANY($2::uuid[])`, [accountId, active.map(b => b.id)]);
     if (!armed.rows.length) return [];
@@ -142,8 +142,9 @@ export async function executeArmedAutoApprovals(db: Database, connections: Conne
                 accepted = true;
             } catch (error) {
                 if (error instanceof ProviderError && resolvedGateStatuses.has(error.status)) {
-                    // Gate was already resolved elsewhere; record so we don't retry it.
-                    await db.query('UPDATE auto_approvals SET approved_gate_ids=array_append(approved_gate_ids,$2) WHERE build_id=$1 AND NOT ($2=ANY(approved_gate_ids))', [row.build_id, gateId]);
+                    // Remember resolved or refused gates for the lifetime of this arming.
+                    await db.query(`UPDATE auto_approvals SET approved_gate_ids=array_append(approved_gate_ids,$2)
+                        WHERE build_id=$1 AND armed_at=$3::timestamptz AND NOT ($2=ANY(approved_gate_ids))`, [row.build_id, gateId, row.armed_at]);
                 }
                 continue;
             }

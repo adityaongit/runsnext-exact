@@ -88,6 +88,9 @@ export function createApp(deps: AppDependencies) {
         if (error instanceof ApiError && error.retryAfter !== undefined) c.header('Retry-After', String(error.retryAfter));
         if (error instanceof ApiError) return c.json({ error: { code: error.code, message: error.message } }, error.status as 400);
         if (error instanceof z.ZodError) return c.json({ error: { code: 'invalid_request', message: 'Invalid identifier or request.' } }, 400);
+        if (error instanceof ProviderError && error.status === 403 && !error.requiresReconnect) {
+            return c.json({ error: { code: 'provider_permission', message: 'The connected provider account does not have permission for this request.' } }, 403);
+        }
         if (error instanceof ProviderError && error.status === 429) c.header('Retry-After', String(error.retryAfter));
         if (error instanceof ProviderError) return c.json({ error: { code: error.requiresReconnect ? 'provider_reconnect' : 'provider_unavailable', message: error.requiresReconnect ? 'Reconnect your provider account.' : 'The provider is temporarily unavailable.' } }, error.status === 429 ? 429 : 502);
         // Provider payloads, credentials, headers, and SQL parameters must stay out of logs.

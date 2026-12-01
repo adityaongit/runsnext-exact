@@ -160,21 +160,29 @@ describe('shared webhook sources', () => {
 
     it('gives nothing to an account whose token cannot read the run and keeps its connection connected', async () => {
         const blocked = new Map<string, number>();
-        const providers = stub(token => blocked.get(token) ?? 'ok');
+        const revoked = new Set<string>();
+        const providers: ProviderClient = {
+            ...stub(token => blocked.get(token) ?? 'ok'),
+            validate: async (_provider, token) => {
+                if (revoked.has(token)) throw new ProviderError(401, 30);
+                return 'Team';
+            },
+        };
         const first = await member(), second = await member();
         const { hooks, hook, secret } = await sharedCircleSource(providers, first, second);
-        for (const status of [403, 404]) {
+        for (const status of [401, 403, 404]) {
             blocked.set(second.token, status);
             const event = circleEvent();
             await hooks.receive(hook.id, signed(hook.id, event, secret));
             await processAll(hooks, event.id);
             expect((await deliveries(event.id)).every(row => row.processed_at)).toBe(true);
         }
-        expect((await db.query('SELECT id FROM builds WHERE project_id=$1', [first.projectId])).rows).toHaveLength(2);
+        expect((await db.query('SELECT id FROM builds WHERE project_id=$1', [first.projectId])).rows).toHaveLength(3);
         expect((await db.query('SELECT id FROM builds WHERE project_id=$1', [second.projectId])).rows).toHaveLength(0);
         expect((await db.query('SELECT id FROM outbox WHERE account_id=$1', [second.accountId])).rows).toHaveLength(0);
         expect(await one(db, 'SELECT needs_reconnect FROM connections WHERE id=$1', [second.connectionId])).toEqual({ needs_reconnect: false });
         // A rejected token is still the connection's problem.
+        revoked.add(second.token);
         blocked.set(second.token, 401);
         const event = circleEvent();
         await hooks.receive(hook.id, signed(hook.id, event, secret));
