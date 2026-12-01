@@ -1,5 +1,5 @@
 {
   "appStoreID": "6840628596",
-  "ios": { "latestVersion": "1.0.2" },
+  "ios": { "latestVersion": "1.0.2", "testFlightVersion": "1.0.3" },
   "macos": { "latestVersion": "1.0.2" }
 }

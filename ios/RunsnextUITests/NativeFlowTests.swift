@@ -98,21 +98,39 @@ final class NativeFlowTests: XCTestCase {
         launch(scenario: "team")
         XCTAssertTrue(app.navigationBars["Projects"].waitForExistence(timeout: 60))
 
-        let approve = app.buttons["Approve web-app release/web-3.8"]
-        reveal(approve)
-        approve.tap()
-        XCTAssertTrue(app.staticTexts["Approve hold-for-release?"].waitForExistence(timeout: 15))
-        XCTAssertFalse(app.navigationBars["Run details"].exists, "the Approve button must not open the run")
-        attachScreenshot("Approve confirmation")
-        dismissDialog(titled: "Approve hold-for-release?")
-
         let deploy = app.buttons["Deploy release/2.15 to sigma"]
         reveal(deploy)
+        let approve = app.buttons["Approve web-app release/web-3.8"]
+        reveal(approve)
+        // Tap the body of the sigma run row behind the confirmation, away from its Deploy button.
+        let sigmaRun = app.coordinate(withNormalizedOffset: CGVector(
+            dx: 0.1, dy: (deploy.frame.midY - app.frame.minY) / app.frame.height
+        ))
+        approve.tap()
+        let approvalTitle = "Approve hold-for-release?"
+        let approval = app.staticTexts[approvalTitle]
+        XCTAssertTrue(approval.waitForExistence(timeout: 15))
+        XCTAssertFalse(app.navigationBars["Run details"].exists, "the Approve button must not open the run")
+        attachScreenshot("Approve confirmation")
+        sigmaRun.tap()
+        XCTAssertFalse(app.navigationBars["Run details"].exists, "an outside tap must not open the run behind the confirmation")
+        XCTAssertTrue(approval.exists, "approval must wait for an explicit choice")
+        XCTAssertTrue(app.alerts[approvalTitle].buttons["Approve"].exists)
+        cancelDashboardAlert(titled: approvalTitle)
+
+        reveal(deploy)
         deploy.tap()
-        XCTAssertTrue(app.staticTexts["Deploy release/2.15 to sigma?"].waitForExistence(timeout: 15))
+        let deployTitle = "Deploy release/2.15 to sigma?"
+        XCTAssertTrue(app.alerts[deployTitle].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.alerts[deployTitle].buttons["Deploy"].exists)
         XCTAssertFalse(app.navigationBars["Run details"].exists, "the Deploy button must not open the run")
         attachScreenshot("Deploy hold confirmation")
-        dismissDialog(titled: "Deploy release/2.15 to sigma?")
+        cancelDashboardAlert(titled: deployTitle)
+
+        sigmaRun.tap()
+        XCTAssertTrue(app.navigationBars["Run details"].waitForExistence(timeout: 15), "the background point must target a live run")
+        app.navigationBars["Run details"].buttons["Projects"].tap()
+        XCTAssertTrue(app.navigationBars["Projects"].waitForExistence(timeout: 15))
 
         let project = projectLink(named: "payments-api")
         reveal(project)
@@ -128,19 +146,12 @@ final class NativeFlowTests: XCTestCase {
         app.launch()
     }
 
-    /// On iPhone a confirmation dialog is a popover with no Cancel button; tapping outside closes it.
-    private func dismissDialog(titled title: String) {
-        let cancel = app.buttons["Cancel"].firstMatch
-        if cancel.exists && cancel.isHittable {
-            cancel.tap()
-        } else {
-            let region = app.otherElements["PopoverDismissRegion"]
-            if region.exists { region.tap() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).tap() }
-        }
-        let gone = NSPredicate(format: "exists == false")
-        let closed = expectation(for: gone, evaluatedWith: app.staticTexts[title])
-        wait(for: [closed], timeout: 10)
-        XCTAssertFalse(app.staticTexts[title].exists)
+    private func cancelDashboardAlert(titled title: String, file: StaticString = #filePath, line: UInt = #line) {
+        let alert = app.alerts[title]
+        alert.buttons["Cancel"].tap()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 10), file: file, line: line)
+        XCTAssertTrue(app.navigationBars["Projects"].exists, file: file, line: line)
+        XCTAssertFalse(app.navigationBars["Run details"].exists, file: file, line: line)
     }
 
     private func projectLink(named name: String) -> XCUIElement {

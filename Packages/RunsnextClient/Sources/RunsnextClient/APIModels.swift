@@ -325,10 +325,16 @@ public struct ActionResponse: Decodable {
 }
 public struct OAuthResponse: Decodable { public let url: URL }
 
-/// `GET /v1/app-versions`: the newest App Store version of each app, which the apps compare with their own.
+/// `GET /v1/app-versions`: the newest available App Store and TestFlight versions for each platform.
 public struct AppVersionsResponse: Decodable, Equatable, Sendable {
     public struct Platform: Decodable, Equatable, Sendable {
         public let latestVersion: String
+        public let testFlightVersion: String?
+
+        public init(latestVersion: String, testFlightVersion: String? = nil) {
+            self.latestVersion = latestVersion
+            self.testFlightVersion = testFlightVersion
+        }
     }
 
     public let appStoreID: String

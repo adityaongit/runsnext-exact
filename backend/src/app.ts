@@ -102,7 +102,7 @@ export function createApp(deps: AppDependencies) {
     // Public, so a signed-out app can still learn about an update. The answer changes only with a deploy.
     app.get('/v1/app-versions', c => {
         c.header('Cache-Control', 'public, max-age=300, s-maxage=300');
-        return c.json(appVersions);
+        return c.json(appVersions());
     });
     app.post('/v1/auth/apple', signInLimit, async c => {
         const input = await json(c, z.object({ identityToken: z.string().min(1).max(16000), nonce: z.string().min(16).max(256), authorizationCode: z.string().max(4000).optional() }));

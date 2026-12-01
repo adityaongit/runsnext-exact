@@ -132,6 +132,19 @@ struct DashboardView: View {
         .sheet(item: $redeploy) { target in
             DeployView(projectID: target.projectID, branch: target.branch)
         }
+        // A modal alert keeps taps outside the confirmation away from the list's navigation links.
+        .alert(
+            prompt?.copy.title ?? "",
+            isPresented: Binding(get: { prompt != nil }, set: { if !$0 { prompt = nil } }),
+            presenting: prompt
+        ) { confirmation in
+            Button(confirmation.copy.confirmTitle, role: confirmation.copy.isDestructive ? .destructive : nil) {
+                Task { await perform(confirmation.request) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { confirmation in
+            Text(confirmation.copy.message)
+        }
     }
 
     // MARK: Sections
@@ -139,12 +152,10 @@ struct DashboardView: View {
     private func holdsSection(_ holds: [DeployHoldModel]) -> some View {
         Section {
             ForEach(holds) { hold in
-                let anchor = "hold:" + hold.id
                 NavigationLink(value: AppRoute.build(hold.build.id)) {
                     DashboardHoldRow(hold: hold, isPreparing: preparingID == hold.build.id) {
                         prepareApproval(hold.build) { gate in
                             DashboardPrompt(
-                                anchor: anchor,
                                 copy: .deployHold(hold, gate: gate.name),
                                 request: WorkflowActionRequest(buildID: hold.build.id, action: .approve(gate.approvalRequestId ?? ""))
                             )
@@ -153,18 +164,17 @@ struct DashboardView: View {
                 }
                 .runRowInsets()
                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                    Button("Reject", role: .destructive) { promptRejectHold(hold, anchor: anchor) }
+                    Button("Reject", role: .destructive) { promptRejectHold(hold) }
                 }
                 .contextMenu {
                     if let url = hold.build.safeURL {
                         Button("Open in CircleCI", systemImage: "safari") { openURL(url) }
                     }
-                    Button("Reject…", systemImage: "hand.raised", role: .destructive) { promptRejectHold(hold, anchor: anchor) }
+                    Button("Reject…", systemImage: "hand.raised", role: .destructive) { promptRejectHold(hold) }
                 }
                 .accessibilityActions {
-                    Button("Reject") { promptRejectHold(hold, anchor: anchor) }
+                    Button("Reject") { promptRejectHold(hold) }
                 }
-                .modifier(promptAnchor(anchor))
             }
         }
     }
@@ -173,12 +183,10 @@ struct DashboardView: View {
         Section {
             ForEach(approvals) { build in
                 let armed = store.armedBuildIDs.contains(build.id) || build.autoApproveArmed == true
-                let anchor = "approval:" + build.id
                 NavigationLink(value: AppRoute.build(build.id)) {
                     DashboardApprovalRow(build: build, isArmed: armed, isPreparing: preparingID == build.id) {
                         prepareApproval(build) { gate in
                             DashboardPrompt(
-                                anchor: anchor,
                                 copy: .approve(build, gate: gate.name),
                                 request: WorkflowActionRequest(buildID: build.id, action: .approve(gate.approvalRequestId ?? ""))
                             )
@@ -187,7 +195,7 @@ struct DashboardView: View {
                 }
                 .runRowInsets()
                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                    Button("Reject", role: .destructive) { promptReject(build, anchor: anchor) }
+                    Button("Reject", role: .destructive) { promptReject(build) }
                 }
                 .swipeActions(edge: .leading) {
                     autoApproveButton(build, armed: armed).tint(.accentColor)
@@ -197,13 +205,12 @@ struct DashboardView: View {
                     if let url = build.safeURL {
                         Button("Open in CircleCI", systemImage: "safari") { openURL(url) }
                     }
-                    Button("Reject…", systemImage: "hand.raised", role: .destructive) { promptReject(build, anchor: anchor) }
+                    Button("Reject…", systemImage: "hand.raised", role: .destructive) { promptReject(build) }
                 }
                 .accessibilityActions {
-                    Button("Reject") { promptReject(build, anchor: anchor) }
+                    Button("Reject") { promptReject(build) }
                     autoApproveButton(build, armed: armed)
                 }
-                .modifier(promptAnchor(anchor))
             }
         } header: {
             HStack {
@@ -236,7 +243,6 @@ struct DashboardView: View {
                     .swipeActions(edge: .leading) { leadingActions(row, card: card) }
                     .contextMenu { branchMenu(row, card: card) }
                     .accessibilityActions { branchMenu(row, card: card) }
-                    .modifier(promptAnchor(Self.branchAnchor(row)))
                 }
             }
             if rows.count > shown.count {
@@ -263,9 +269,9 @@ struct DashboardView: View {
     @ViewBuilder private func trailingActions(_ row: MergedBranchRow) -> some View {
         if let build = row.circleCIBuild {
             if build.normalizedStatus.isRunning {
-                Button("Cancel", role: .destructive) { promptCancel(build, anchor: Self.branchAnchor(row)) }
+                Button("Cancel", role: .destructive) { promptCancel(build) }
             } else if build.normalizedStatus.isFailure {
-                Button("Retry") { promptRetry(build, anchor: Self.branchAnchor(row)) }.tint(.blue)
+                Button("Retry") { promptRetry(build) }.tint(.blue)
             }
         }
     }
@@ -298,7 +304,7 @@ struct DashboardView: View {
                 autoApproveButton(build, armed: row.isAutoApproveArmed)
             }
             if build.normalizedStatus.isFailure {
-                Button("Retry…", systemImage: "arrow.clockwise") { promptRetry(build, anchor: Self.branchAnchor(row)) }
+                Button("Retry…", systemImage: "arrow.clockwise") { promptRetry(build) }
             }
             if let project = card.circleCIProject, !build.isActive {
                 Button("Redeploy…", systemImage: "paperplane") {
@@ -306,7 +312,7 @@ struct DashboardView: View {
                 }
             }
             if build.normalizedStatus.isRunning {
-                Button("Cancel Workflow…", systemImage: "xmark.octagon", role: .destructive) { promptCancel(build, anchor: Self.branchAnchor(row)) }
+                Button("Cancel Workflow…", systemImage: "xmark.octagon", role: .destructive) { promptCancel(build) }
             }
         }
     }
@@ -321,33 +327,23 @@ struct DashboardView: View {
 
     // MARK: Prompts
 
-    private static func branchAnchor(_ row: MergedBranchRow) -> String { "branch:" + row.id }
-
-    /// Each confirmation opens from the row that asked for it. On iPhone a confirmation dialog is a
-    /// popover pointing at its source, so one dialog on the whole list would point at the wrong run.
-    private func promptAnchor(_ anchor: String) -> PromptAnchor {
-        PromptAnchor(prompt: $prompt, anchor: anchor) { request in
-            Task { await perform(request) }
-        }
-    }
-
-    private func promptReject(_ build: BuildSummary, anchor: String) {
-        prompt = DashboardPrompt(anchor: anchor, copy: .reject(build),
+    private func promptReject(_ build: BuildSummary) {
+        prompt = DashboardPrompt(copy: .reject(build),
                                  request: WorkflowActionRequest(buildID: build.id, action: .cancel))
     }
 
-    private func promptRejectHold(_ hold: DeployHoldModel, anchor: String) {
-        prompt = DashboardPrompt(anchor: anchor, copy: .rejectHold(hold),
+    private func promptRejectHold(_ hold: DeployHoldModel) {
+        prompt = DashboardPrompt(copy: .rejectHold(hold),
                                  request: WorkflowActionRequest(buildID: hold.build.id, action: .cancel))
     }
 
-    private func promptRetry(_ build: BuildSummary, anchor: String) {
-        prompt = DashboardPrompt(anchor: anchor, copy: .retry(build),
+    private func promptRetry(_ build: BuildSummary) {
+        prompt = DashboardPrompt(copy: .retry(build),
                                  request: WorkflowActionRequest(buildID: build.id, action: .retry))
     }
 
-    private func promptCancel(_ build: BuildSummary, anchor: String) {
-        prompt = DashboardPrompt(anchor: anchor, copy: .cancel(build),
+    private func promptCancel(_ build: BuildSummary) {
+        prompt = DashboardPrompt(copy: .cancel(build),
                                  request: WorkflowActionRequest(buildID: build.id, action: .cancel))
     }
 
@@ -359,6 +355,7 @@ struct DashboardView: View {
             defer { preparingID = nil }
             do {
                 let (detail, isSaved) = try await store.detail(build.id)
+                guard store.selectedTab == 0, store.dashboardPath.isEmpty, prompt == nil, redeploy == nil else { return }
                 guard !isSaved else {
                     store.notice = "Connect to the internet to approve \(build.projectName) · \(build.branch)."
                     return
@@ -380,27 +377,9 @@ struct DashboardView: View {
     }
 }
 
-private struct PromptAnchor: ViewModifier {
-    @Binding var prompt: DashboardPrompt?
-    let anchor: String
-    let perform: (WorkflowActionRequest) -> Void
-
-    func body(content: Content) -> some View {
-        content.confirmationDialog(
-            prompt?.title ?? "",
-            isPresented: Binding(
-                get: { prompt?.anchor == anchor },
-                set: { if !$0, prompt?.anchor == anchor { prompt = nil } }
-            ),
-            titleVisibility: .visible,
-            presenting: prompt
-        ) { prompt in
-            Button(prompt.actionTitle, role: prompt.isDestructive ? .destructive : nil) { perform(prompt.request) }
-            Button("Cancel", role: .cancel) {}
-        } message: { prompt in
-            Text(prompt.message)
-        }
-    }
+private struct DashboardPrompt {
+    let copy: ActionPromptCopy
+    let request: WorkflowActionRequest
 }
 
 private struct RedeployTarget: Identifiable {

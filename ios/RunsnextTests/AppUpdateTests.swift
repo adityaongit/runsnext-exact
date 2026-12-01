@@ -4,7 +4,9 @@ import XCTest
 
 @MainActor
 final class AppUpdateTests: XCTestCase {
-    private let versions = AppVersionsResponse(appStoreID: "6840628596", ios: .init(latestVersion: "1.0.2"), macos: .init(latestVersion: "1.0.1"))
+    private let versions = AppVersionsResponse(appStoreID: "6840628596",
+                                               ios: .init(latestVersion: "1.0.2", testFlightVersion: "1.0.4"),
+                                               macos: .init(latestVersion: "1.0.1", testFlightVersion: "1.0.3"))
     private var defaults: UserDefaults!
     private var suite: String!
 
@@ -38,10 +40,22 @@ final class AppUpdateTests: XCTestCase {
         XCTAssertFalse(mac.installsFromTestFlight)
     }
 
-    func testATestFlightCopyOpensTestFlight() throws {
-        let update = try XCTUnwrap(AppUpdatePolicy.update(installed: "1.0.0", versions: versions, platform: .macOS, distribution: .testFlight))
-        XCTAssertEqual(update.destination.absoluteString, "itms-beta://beta.itunes.apple.com/v1/app/6840628596")
-        XCTAssertTrue(update.installsFromTestFlight)
+    func testATestFlightCopyUsesItsPlatformsBetaVersionAndOpensTestFlight() throws {
+        let phone = try XCTUnwrap(AppUpdatePolicy.update(installed: "1.0.2", versions: versions, platform: .iOS, distribution: .testFlight))
+        XCTAssertEqual(phone.version, "1.0.4")
+        XCTAssertEqual(phone.destination.absoluteString, "itms-beta://beta.itunes.apple.com/v1/app/6840628596")
+        let mac = try XCTUnwrap(AppUpdatePolicy.update(installed: "1.0.2", versions: versions, platform: .macOS, distribution: .testFlight))
+        XCTAssertEqual(mac.version, "1.0.3")
+        XCTAssertTrue(mac.installsFromTestFlight)
+    }
+
+    func testTestFlightOnlyOffersAnAdvertisedNewerBeta() throws {
+        let appStoreOnly = try APIJSON.decoder().decode(AppVersionsResponse.self, from: Data("""
+            {"appStoreID":"6840628596","ios":{"latestVersion":"9.0.0"},"macos":{"latestVersion":"9.0.0"}}
+            """.utf8))
+        XCTAssertNil(appStoreOnly.ios.testFlightVersion)
+        XCTAssertNil(AppUpdatePolicy.update(installed: "1.0.0", versions: appStoreOnly, platform: .iOS, distribution: .testFlight))
+        XCTAssertNil(AppUpdatePolicy.update(installed: "1.0.4", versions: versions, platform: .iOS, distribution: .testFlight))
     }
 
     func testNoUpdateForACurrentCopyAnXcodeCopyOrAnAnswerItCannotRead() {
@@ -64,6 +78,8 @@ final class AppUpdateTests: XCTestCase {
         XCTAssertEqual(response.appStoreID, "6840628596")
         XCTAssertNotNil(AppVersion(response.ios.latestVersion))
         XCTAssertNotNil(AppVersion(response.macos.latestVersion))
+        XCTAssertEqual(response.ios.testFlightVersion, "1.0.3")
+        XCTAssertNil(response.macos.testFlightVersion)
     }
 
     func testBackgroundChecksWaitSixHoursButAPersonCanCheckAnyTime() async {

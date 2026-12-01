@@ -11,6 +11,9 @@ struct WelcomeView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 32) {
+                if let update = store.updates.bannerUpdate {
+                    AppUpdateBanner(update: update) { store.updates.dismissBanner() }
+                }
                 VStack(spacing: 16) {
                     Image(systemName: "hammer.circle.fill")
                         .font(.system(size: 72)).foregroundStyle(.blue)
@@ -30,6 +33,7 @@ struct WelcomeView: View {
             .padding(24)
             .frame(maxWidth: .infinity)
         }
+        .task { await store.updates.check() }
         .background(Color(uiColor: .systemBackground))
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 12) {

@@ -81,7 +81,7 @@ The local tests and type checks are complete; live Apple/Vercel/Neon/APNs integr
 
 ### App versions
 
-`app-versions.json` holds the App Store ID and the newest App Store version of the iPhone and Mac apps. `GET /v1/app-versions` returns them without a session, and each app offers an update when its own version is older. Change a platform's version after Apple releases it, not when you submit it, in a pull request; merging deploys the change. The answer is cached for up to five minutes.
+`GET /v1/app-versions` returns the App Store ID and update versions for iPhone and Mac without a session. Each platform's `latestVersion` is its App Store release. When a beta is available to the intended testers, set that platform's `testFlight` entry in `app-versions.json` to its marketing version. The response includes it as `testFlightVersion` and omits the field when the entry is `null`. Update each channel after its build is available there. Merging the change deploys it, and the response is cached for up to five minutes.
 
 ## Rate limits
 

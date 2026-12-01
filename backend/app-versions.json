@@ -1,5 +1,9 @@
 {
   "appStoreID": "6840628596",
   "ios": "1.0.0",
-  "macos": "1.0.0"
+  "macos": "1.0.0",
+  "testFlight": {
+    "ios": null,
+    "macos": null
+  }
 }

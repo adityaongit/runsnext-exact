@@ -213,21 +213,6 @@ private struct ActionRowLayout<Content: View, Action: View>: View {
     }
 }
 
-/// A confirmation before anything is sent. The words come from `ActionPromptCopy`, the same
-/// ones the Mac menu shows.
-struct DashboardPrompt: Identifiable {
-    let id = UUID()
-    /// The row the prompt opens from.
-    let anchor: String
-    let copy: ActionPromptCopy
-    let request: WorkflowActionRequest
-
-    var title: String { copy.title }
-    var message: String { copy.message }
-    var actionTitle: String { copy.confirmTitle }
-    var isDestructive: Bool { copy.isDestructive }
-}
-
 extension View {
     /// The Mac menu tints a row whose run has auto-approve armed; the list row does the same.
     @ViewBuilder func armedRowBackground(_ isArmed: Bool) -> some View {

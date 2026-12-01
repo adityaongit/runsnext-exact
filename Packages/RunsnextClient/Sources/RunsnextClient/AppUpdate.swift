@@ -80,8 +80,9 @@ public enum AppUpdatePolicy {
     /// the copy came from Xcode.
     public static func update(installed: String, versions: AppVersionsResponse, platform: AppPlatform,
                               distribution: AppDistribution) -> AppUpdate? {
-        let latest = platform == .iOS ? versions.ios.latestVersion : versions.macos.latestVersion
-        guard let current = AppVersion(installed), let newest = AppVersion(latest), current < newest,
+        let releases = platform == .iOS ? versions.ios : versions.macos
+        let latest = distribution == .testFlight ? releases.testFlightVersion : releases.latestVersion
+        guard let latest, let current = AppVersion(installed), let newest = AppVersion(latest), current < newest,
               let destination = destination(appStoreID: versions.appStoreID, platform: platform, distribution: distribution)
         else { return nil }
         return AppUpdate(version: latest, destination: destination, distribution: distribution)

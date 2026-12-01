@@ -4,6 +4,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { SignJWT } from 'jose';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
+import { appVersions } from '../src/app-versions.js';
 import type { Database } from '../src/storage.js';
 import { one } from '../src/storage.js';
 import { authenticate, login, refresh } from '../src/auth.js';
@@ -873,19 +874,42 @@ describe('production branches', () => {
 });
 
 describe('app versions', () => {
-    // Replaces every string with its type, so a fixture with other version numbers still pins the shape.
-    const shape = (value: unknown) => JSON.stringify(value, (_key, item) => typeof item === 'string' ? 'string' : item);
+    const appStoreShape = ({ appStoreID, ios, macos }: ReturnType<typeof appVersions>) => ({
+        appStoreID: typeof appStoreID,
+        ios: { latestVersion: typeof ios.latestVersion },
+        macos: { latestVersion: typeof macos.latestVersion },
+    });
     it('tells a signed-out app the newest App Store version of each platform', async () => {
         const response = await createApp({ db, providers }).request('/v1/app-versions');
         expect(response.status).toBe(200);
         expect(response.headers.get('cache-control')).toBe('public, max-age=300, s-maxage=300');
         const body = await response.json();
-        expect(body).toEqual({ appStoreID: released.appStoreID, ios: { latestVersion: released.ios }, macos: { latestVersion: released.macos } });
+        expect(body).toEqual({
+            appStoreID: released.appStoreID,
+            ios: { latestVersion: released.ios, ...(released.testFlight.ios === null ? {} : { testFlightVersion: released.testFlight.ios }) },
+            macos: { latestVersion: released.macos, ...(released.testFlight.macos === null ? {} : { testFlightVersion: released.testFlight.macos }) },
+        });
         const fixture = JSON.parse(await readFile(new URL('../../contracts/examples/app-versions.json', import.meta.url), 'utf8'));
-        expect(shape(body)).toBe(shape(fixture));
+        expect(appStoreShape(body)).toEqual(appStoreShape(fixture));
+    });
+    it('publishes beta availability independently for each platform', () => {
+        const release = { appStoreID: '6840628596', ios: '1.0.0', macos: '1.0.1' };
+        expect(appVersions({ ...release, testFlight: { ios: '1.0.2', macos: null } })).toEqual({
+            appStoreID: '6840628596',
+            ios: { latestVersion: '1.0.0', testFlightVersion: '1.0.2' },
+            macos: { latestVersion: '1.0.1' },
+        });
+        expect(appVersions({ ...release, testFlight: { ios: null, macos: '1.0.3' } })).toEqual({
+            appStoreID: '6840628596',
+            ios: { latestVersion: '1.0.0' },
+            macos: { latestVersion: '1.0.1', testFlightVersion: '1.0.3' },
+        });
     });
     it('holds versions the apps can compare and a numeric App Store ID', () => {
         expect(released.appStoreID).toMatch(/^\d+$/);
         for (const version of [released.ios, released.macos]) expect(version).toMatch(/^\d+(\.\d+)*$/);
+        for (const version of Object.values(released.testFlight)) {
+            if (version !== null) expect(version).toMatch(/^\d+(\.\d+)*$/);
+        }
     });
 });

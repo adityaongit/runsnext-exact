@@ -55,6 +55,28 @@
         "security": []
       }
     },
+    "/v1/app-versions": {
+      "get": {
+        "summary": "Get the latest available app version by platform and distribution channel",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Published app versions",
+            "headers": {
+              "Cache-Control": {
+                "schema": { "type": "string" },
+                "example": "public, max-age=300, s-maxage=300"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/AppVersions" }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/auth/apple": {
       "post": {
         "summary": "Verify Apple identity and exchange account authorization",
@@ -1443,6 +1465,31 @@
       }
     },
     "schemas": {
+      "AppVersions": {
+        "type": "object",
+        "properties": {
+          "appStoreID": { "type": "string", "pattern": "^[0-9]+$" },
+          "ios": { "$ref": "#/components/schemas/PlatformAppVersions" },
+          "macos": { "$ref": "#/components/schemas/PlatformAppVersions" }
+        },
+        "required": ["appStoreID", "ios", "macos"]
+      },
+      "PlatformAppVersions": {
+        "type": "object",
+        "properties": {
+          "latestVersion": {
+            "type": "string",
+            "pattern": "^[0-9]+(\\.[0-9]+)*$",
+            "description": "Latest App Store release"
+          },
+          "testFlightVersion": {
+            "type": "string",
+            "pattern": "^[0-9]+(\\.[0-9]+)*$",
+            "description": "Latest available TestFlight marketing version, when published"
+          }
+        },
+        "required": ["latestVersion"]
+      },
       "Error": {
         "type": "object",
         "properties": {
