@@ -4,6 +4,7 @@ test "Continue with Google opens Projects"
   clock data
   expect tree has "projects-list"
   expect state nav.tab == "projects"
+  expect text "updated" == "Updated 9:41 AM"
 
 test "the tabs switch between Projects, Activity and Settings"
   tap "google-sign-in"
@@ -18,27 +19,162 @@ test "the tabs switch between Projects, Activity and Settings"
   expect state nav.tab == "projects"
   expect tree has "projects-list"
 
-test "a project's branch opens its build, with jobs and actions"
+test "Needs you lists deploy holds, approvals and failures"
   tap "google-sign-in"
   clock data
-  tap "project-github-com-example-mobile-api"
-  clock settle
-  tap "branch-00000000-0000-4000-8000-000000000003"
-  clock settle
-  expect tree has "approve"
-  tap "approve"
-  expect text "notice" == "Approve sent for feature/checkout (demo, nothing was called)"
+  expect tree has "attention"
+  expect text "attention-count" == "4"
+  expect tree has "deploy-team:release-hold"
+  expect tree has "deploy-team:develop-hold"
+  expect tree missing "approve-team:web-release"
+  expect text "attention-more" == "Show 2 more"
+  tap "attention-more"
+  expect tree has "approve-team:web-release"
+  expect tree has "retry-team:webhooks"
+  expect text "attention-more" == "Show less"
 
-test "Activity opens a build detail"
+test "Deploy names the deploy in its snackbar and leaves Needs you"
+  tap "google-sign-in"
+  clock data
+  tap "deploy-team:release-hold"
+  clock settle
+  expect text "notice" == ""
+  expect state asking == "deploy"
+  expect state prompt.title == "Deploy release/2.15 to sigma?"
+  expect state prompt.confirm == "Deploy"
+  tap "confirm"
+  expect text "notice" == "Deployed release/2.15 to sigma (demo)"
+  expect tree missing "deploy-team:release-hold"
+  expect text "attention-count" == "3"
+  clock +4500
+  expect text "notice" == ""
+
+test "Reject asks first, and Cancel leaves the run in Needs you"
+  tap "google-sign-in"
+  clock data
+  tap "reject-team:release-hold"
+  clock settle
+  expect state asking == "reject"
+  tap "confirm-cancel"
+  expect text "notice" == ""
+  expect tree has "reject-team:release-hold"
+  expect text "attention-count" == "4"
+  tap "reject-team:release-hold"
+  clock settle
+  tap "confirm"
+  expect text "notice" == "Rejected release/2.15 (demo)"
+  expect tree missing "reject-team:release-hold"
+  clock +4500
+  expect text "notice" == ""
+
+test "the filters narrow the repositories"
+  tap "google-sign-in"
+  clock data
+  tap "filter-attention"
+  expect tree has "row-team:webhooks"
+  expect tree missing "row-team:main"
+  tap "filter-mine"
+  expect tree has "row-team:ledger"
+  expect tree missing "row-team:webhooks"
+  expect tree missing "attention"
+  tap "filter-all"
+  expect tree has "row-team:main"
+
+test "search finds a branch and Show all clears it"
+  tap "google-sign-in"
+  clock data
+  type "search" "webhook"
+  expect tree has "row-team:webhooks"
+  expect tree missing "row-team:main"
+  type "search" "no-such-branch"
+  expect tree has "empty"
+  tap "clear-filters"
+  expect tree has "row-team:main"
+
+test "a branch row opens its run, with jobs and actions"
+  tap "google-sign-in"
+  clock data
+  tap "row-team:release-hold"
+  clock settle
+  expect text "run-status" == "Needs approval"
+  expect text "run-branch" == "release/2.15"
+  expect tree has "job-team:release-hold-gate"
+  tap "deploy"
+  clock settle
+  tap "confirm"
+  expect text "notice" == "Deployed release/2.15 to sigma (demo)"
+  back
+  clock settle
+  expect tree has "projects-list"
+  clock +4500
+  expect text "notice" == ""
+
+test "a failed run offers Retry"
+  tap "google-sign-in"
+  clock data
+  tap "row-team:webhooks"
+  clock settle
+  expect text "run-status" == "Failed"
+  tap "retry"
+  expect text "notice" == "Retry requested for fix/webhook-retries (demo)"
+  clock +4500
+  expect text "notice" == ""
+
+test "a project opens, and Run pipeline asks for a branch"
+  tap "google-sign-in"
+  clock data
+  tap "project-github-com-example-payments-api"
+  clock settle
+  expect tree has "project-detail"
+  tap "branch-team:develop"
+  clock settle
+  expect text "run-branch" == "develop"
+  back
+  clock settle
+  tap "run-pipeline"
+  clock settle
+  type "pipeline-branch" "release/2.16"
+  tap "pipeline-run"
+  clock settle
+  expect text "notice" == "Pipeline requested for release/2.16 (demo)"
+  expect tree has "project-detail"
+  clock +4500
+  expect text "notice" == ""
+
+test "Activity opens a run and goes back"
   tap "google-sign-in"
   clock data
   tap "tab-activity"
-  tap "activity-00000000-0000-4000-8000-000000000003"
+  tap "activity-team:web-release"
   clock settle
   expect tree has "approve"
+  tap "approve"
+  clock settle
+  tap "confirm"
+  expect text "notice" == "Approved release/web-3.8 (demo)"
   back
   clock settle
   expect tree has "activity-list"
+  clock +4500
+  expect text "notice" == ""
+
+test "Settings shows connections, switches and appearance"
+  tap "google-sign-in"
+  clock data
+  tap "tab-settings"
+  expect text "account" == "priya-raman"
+  expect tree has "reconnect-demo-vercel"
+  expect state notifySuccess == false
+  tap "notify-success"
+  expect state notifySuccess == true
+  tap "follow-mine-circleci:payments"
+  expect state followMine == ["circleci:web", "circleci:payments"]
+  tap "appearance-dark"
+  expect state appearance == "dark"
+  tap "appearance-system"
+  expect state appearance == "system"
+  clock +4500
+  expect text "notice" == ""
 
 test "sign out returns to sign in"
   tap "google-sign-in"
@@ -46,3 +182,4 @@ test "sign out returns to sign in"
   tap "tab-settings"
   tap "sign-out"
   expect tree has "google-sign-in"
+  expect state signedIn == false

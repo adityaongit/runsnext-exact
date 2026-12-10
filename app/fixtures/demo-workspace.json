@@ -1,0 +1,427 @@
+{
+  "connections": [
+    {
+      "id": "demo-circle",
+      "provider": "circleci",
+      "label": "priya-raman",
+      "needsReconnect": false
+    },
+    {
+      "id": "demo-vercel",
+      "provider": "vercel",
+      "label": "Example",
+      "needsReconnect": true
+    }
+  ],
+  "projects": [
+    {
+      "id": "circleci:payments",
+      "connectionId": "demo-circle",
+      "provider": "circleci",
+      "name": "payments-api",
+      "repository": "https://github.com/example/payments-api",
+      "isWatched": true,
+      "monitoringMode": "webhook",
+      "followMode": "all"
+    },
+    {
+      "id": "vercel:payments-docs",
+      "connectionId": "demo-vercel",
+      "provider": "vercel",
+      "name": "payments-docs",
+      "repository": "https://github.com/example/payments-api",
+      "isWatched": true,
+      "monitoringMode": "legacy",
+      "followMode": "all"
+    },
+    {
+      "id": "circleci:web",
+      "connectionId": "demo-circle",
+      "provider": "circleci",
+      "name": "web-app",
+      "repository": "https://github.com/example/web-app",
+      "isWatched": true,
+      "monitoringMode": "legacy",
+      "followMode": "mine"
+    }
+  ],
+  "preferences": {
+    "success": false,
+    "failure": true,
+    "approval": true,
+    "started": false,
+    "productionBranches": [
+      "main",
+      "release/*"
+    ]
+  },
+  "armedBuildIds": [],
+  "watchLimit": 10,
+  "repositories": {
+    "items": [
+      {
+        "id": "example/payments-api",
+        "name": "payments-api",
+        "repository": "https://github.com/example/payments-api",
+        "builds": [
+          {
+            "id": "team:ledger",
+            "projectId": "circleci:payments",
+            "provider": "circleci",
+            "projectName": "payments-api",
+            "branch": "feat/ledger-export",
+            "status": "running",
+            "commit": "9f2c41ab77d0",
+            "commitMessage": "Stream the export instead of buffering it",
+            "author": "priya-raman",
+            "workflowName": "build-and-deploy",
+            "buildNumber": 1874,
+            "pullRequestNumber": 482,
+            "pullRequestTitle": "Export ledger entries as CSV",
+            "pullRequestUrl": "https://github.com/example/payments-api/pull/482",
+            "startedAt": "2026-12-10T09:36:40.000Z",
+            "updatedAt": "2026-12-10T09:40:40.000Z",
+            "url": "https://app.circleci.com/pipelines/github/example/payments-api",
+            "jobs": [
+              {
+                "id": "l1",
+                "name": "install",
+                "status": "success"
+              },
+              {
+                "id": "l2",
+                "name": "lint",
+                "status": "success"
+              },
+              {
+                "id": "l3",
+                "name": "unit-tests",
+                "status": "running"
+              },
+              {
+                "id": "l4",
+                "name": "deploy-devnet",
+                "status": "queued"
+              }
+            ]
+          },
+          {
+            "id": "team:ledger-docs",
+            "projectId": "vercel:payments-docs",
+            "provider": "vercel",
+            "projectName": "payments-docs",
+            "branch": "feat/ledger-export",
+            "status": "success",
+            "commit": "9f2c41ab77d0",
+            "commitMessage": "Document the CSV export",
+            "author": "priya-raman",
+            "previewUrl": "https://payments-docs-git-feat-ledger-export.vercel.app",
+            "startedAt": "2026-12-10T09:36:00.000Z",
+            "finishedAt": "2026-12-10T09:36:58.000Z",
+            "updatedAt": "2026-12-10T09:36:58.000Z",
+            "url": "https://vercel.com/example/payments-api",
+            "environment": "preview",
+            "jobs": []
+          },
+          {
+            "id": "team:release-hold",
+            "projectId": "circleci:payments",
+            "provider": "circleci",
+            "projectName": "payments-api",
+            "branch": "release/2.15",
+            "status": "approval",
+            "commit": "9f2c41ab77d0",
+            "commitMessage": "Bump version to 2.15.0",
+            "author": "mbianchi",
+            "workflowName": "sigma-manual-deploy",
+            "buildNumber": 1871,
+            "pullRequestNumber": 486,
+            "pullRequestTitle": "Release 2.15",
+            "pullRequestUrl": "https://github.com/example/payments-api/pull/486",
+            "startedAt": "2026-12-10T09:26:00.000Z",
+            "updatedAt": "2026-12-10T09:30:00.000Z",
+            "url": "https://app.circleci.com/pipelines/github/example/payments-api",
+            "jobs": [
+              {
+                "id": "r1",
+                "name": "install",
+                "status": "success"
+              },
+              {
+                "id": "r2",
+                "name": "unit-tests",
+                "status": "success"
+              },
+              {
+                "id": "r3",
+                "name": "build-image",
+                "status": "success"
+              },
+              {
+                "id": "team:release-hold-gate",
+                "name": "approve-sigma-deploy",
+                "status": "approval",
+                "approvalRequestId": "team:release-hold-request"
+              },
+              {
+                "id": "r5",
+                "name": "deploy-sigma",
+                "status": "not_run"
+              }
+            ]
+          },
+          {
+            "id": "team:release-live",
+            "projectId": "circleci:payments",
+            "provider": "circleci",
+            "projectName": "payments-api",
+            "branch": "release/2.14",
+            "status": "success",
+            "commit": "9f2c41ab77d0",
+            "commitMessage": "Bump version to 2.14.0",
+            "author": "mbianchi",
+            "workflowName": "sigma-manual-deploy",
+            "buildNumber": 1802,
+            "startedAt": "2026-12-09T09:41:00.000Z",
+            "finishedAt": "2026-12-09T09:51:12.000Z",
+            "updatedAt": "2026-12-09T09:51:12.000Z",
+            "url": "https://app.circleci.com/pipelines/github/example/payments-api",
+            "jobs": [
+              {
+                "id": "team:release-live-build",
+                "name": "build",
+                "status": "success"
+              }
+            ]
+          },
+          {
+            "id": "team:develop-hold",
+            "projectId": "circleci:payments",
+            "provider": "circleci",
+            "projectName": "payments-api",
+            "branch": "develop",
+            "status": "approval",
+            "commit": "9f2c41ab77d0",
+            "commitMessage": "Merge pull request #480",
+            "author": "lenafischer",
+            "workflowName": "devnet-manual-deploy",
+            "buildNumber": 1866,
+            "startedAt": "2026-12-10T08:11:00.000Z",
+            "updatedAt": "2026-12-10T08:15:00.000Z",
+            "url": "https://app.circleci.com/pipelines/github/example/payments-api",
+            "jobs": [
+              {
+                "id": "d1",
+                "name": "build",
+                "status": "success"
+              },
+              {
+                "id": "team:develop-hold-gate",
+                "name": "approve-devnet-deploy",
+                "status": "approval",
+                "approvalRequestId": "team:develop-hold-request"
+              }
+            ]
+          },
+          {
+            "id": "team:develop",
+            "projectId": "circleci:payments",
+            "provider": "circleci",
+            "projectName": "payments-api",
+            "branch": "develop",
+            "status": "success",
+            "commit": "9f2c41ab77d0",
+            "commitMessage": "Merge pull request #481",
+            "author": "lenafischer",
+            "workflowName": "build-and-test",
+            "buildNumber": 1869,
+            "startedAt": "2026-12-10T09:11:00.000Z",
+            "finishedAt": "2026-12-10T09:16:18.000Z",
+            "updatedAt": "2026-12-10T09:16:18.000Z",
+            "url": "https://app.circleci.com/pipelines/github/example/payments-api",
+            "jobs": [
+              {
+                "id": "team:develop-build",
+                "name": "build",
+                "status": "success"
+              }
+            ]
+          },
+          {
+            "id": "team:webhooks",
+            "projectId": "circleci:payments",
+            "provider": "circleci",
+            "projectName": "payments-api",
+            "branch": "fix/webhook-retries",
+            "status": "failed",
+            "commit": "9f2c41ab77d0",
+            "commitMessage": "Cap retries at five attempts",
+            "author": "tortega",
+            "workflowName": "build-and-test",
+            "buildNumber": 1868,
+            "pullRequestNumber": 479,
+            "pullRequestTitle": "Retry webhooks with backoff",
+            "pullRequestUrl": "https://github.com/example/payments-api/pull/479",
+            "startedAt": "2026-12-10T08:56:00.000Z",
+            "finishedAt": "2026-12-10T08:59:25.000Z",
+            "updatedAt": "2026-12-10T08:59:25.000Z",
+            "url": "https://app.circleci.com/pipelines/github/example/payments-api",
+            "jobs": [
+              {
+                "id": "w1",
+                "name": "install",
+                "status": "success"
+              },
+              {
+                "id": "w2",
+                "name": "lint",
+                "status": "success"
+              },
+              {
+                "id": "w3",
+                "name": "integration-tests",
+                "status": "failed"
+              },
+              {
+                "id": "w4",
+                "name": "build-image",
+                "status": "not_run"
+              }
+            ]
+          },
+          {
+            "id": "team:main",
+            "projectId": "circleci:payments",
+            "provider": "circleci",
+            "projectName": "payments-api",
+            "branch": "main",
+            "status": "success",
+            "commit": "9f2c41ab77d0",
+            "commitMessage": "Release 2.14",
+            "author": "mbianchi",
+            "workflowName": "build-and-test",
+            "buildNumber": 1860,
+            "startedAt": "2026-12-10T06:41:00.000Z",
+            "finishedAt": "2026-12-10T06:47:42.000Z",
+            "updatedAt": "2026-12-10T06:47:42.000Z",
+            "url": "https://app.circleci.com/pipelines/github/example/payments-api",
+            "jobs": [
+              {
+                "id": "team:main-build",
+                "name": "build",
+                "status": "success"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "example/web-app",
+        "name": "web-app",
+        "repository": "https://github.com/example/web-app",
+        "builds": [
+          {
+            "id": "team:web-release",
+            "projectId": "circleci:web",
+            "provider": "circleci",
+            "projectName": "web-app",
+            "branch": "release/web-3.8",
+            "status": "approval",
+            "commit": "9f2c41ab77d0",
+            "commitMessage": "Bump web to 3.8.0",
+            "author": "aiko-t",
+            "workflowName": "release",
+            "buildNumber": 905,
+            "pullRequestNumber": 1204,
+            "pullRequestTitle": "Web release 3.8",
+            "pullRequestUrl": "https://github.com/example/web-app/pull/1204",
+            "startedAt": "2026-12-10T09:31:00.000Z",
+            "updatedAt": "2026-12-10T09:35:00.000Z",
+            "url": "https://app.circleci.com/pipelines/github/example/web-app",
+            "jobs": [
+              {
+                "id": "a1",
+                "name": "build",
+                "status": "success"
+              },
+              {
+                "id": "a2",
+                "name": "e2e",
+                "status": "success"
+              },
+              {
+                "id": "team:web-release-gate",
+                "name": "hold-for-release",
+                "status": "approval",
+                "approvalRequestId": "team:web-release-request"
+              },
+              {
+                "id": "a4",
+                "name": "publish",
+                "status": "not_run"
+              }
+            ]
+          },
+          {
+            "id": "team:web-hotfix",
+            "projectId": "circleci:web",
+            "provider": "circleci",
+            "projectName": "web-app",
+            "branch": "hotfix/session-timeout",
+            "status": "running",
+            "commit": "9f2c41ab77d0",
+            "commitMessage": "Read the timeout from config",
+            "author": "samokafor",
+            "workflowName": "release",
+            "buildNumber": 906,
+            "pullRequestNumber": 1207,
+            "pullRequestTitle": "Extend idle session timeout",
+            "pullRequestUrl": "https://github.com/example/web-app/pull/1207",
+            "startedAt": "2026-12-10T09:38:00.000Z",
+            "updatedAt": "2026-12-10T09:41:00.000Z",
+            "url": "https://app.circleci.com/pipelines/github/example/web-app",
+            "autoApproveArmed": true,
+            "jobs": [
+              {
+                "id": "h1",
+                "name": "build",
+                "status": "running"
+              },
+              {
+                "id": "team:web-hotfix-gate",
+                "name": "hold-for-release",
+                "status": "queued",
+                "approvalRequestId": "team:web-hotfix-request"
+              }
+            ]
+          },
+          {
+            "id": "team:web-deps",
+            "projectId": "circleci:web",
+            "provider": "circleci",
+            "projectName": "web-app",
+            "branch": "chore/bump-deps",
+            "status": "canceled",
+            "commit": "9f2c41ab77d0",
+            "commitMessage": "Bump eslint to 9.12",
+            "author": "samokafor",
+            "workflowName": "build-and-test",
+            "buildNumber": 899,
+            "startedAt": "2026-12-10T05:41:00.000Z",
+            "finishedAt": "2026-12-10T05:42:15.000Z",
+            "updatedAt": "2026-12-10T05:42:15.000Z",
+            "url": "https://app.circleci.com/pipelines/github/example/web-app",
+            "jobs": [
+              {
+                "id": "team:web-deps-build",
+                "name": "build",
+                "status": "canceled"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "updatedAt": "2026-12-10T09:41:00.000Z"
+  }
+}

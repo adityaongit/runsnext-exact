@@ -1,0 +1,248 @@
+// Material 3 parts for the Android screens (docs/exact/ANDROID-DESIGN.md).
+// Type roles are Material's type scale in rem, so they follow the font-size setting.
+
+style DisplaySmall
+  font-size = "2.25rem"
+  line-height = "2.75rem"
+  font-weight = 400
+
+style HeadlineEmphasized
+  font-size = "1.75rem"
+  line-height = "2.25rem"
+  font-weight = 600
+
+style HeadlineMedium
+  font-size = "1.75rem"
+  line-height = "2.25rem"
+  font-weight = 400
+
+style DisplayEmphasized
+  font-size = "2.25rem"
+  line-height = "2.75rem"
+  font-weight = 500
+
+style HeadlineSmall
+  font-size = "1.5rem"
+  line-height = "2rem"
+  font-weight = 400
+
+style TitleLarge
+  font-size = "1.375rem"
+  line-height = "1.75rem"
+  font-weight = 400
+
+style TitleMedium
+  font-size = "1rem"
+  line-height = "1.5rem"
+  font-weight = 500
+
+style TitleEmphasized
+  font-size = "1rem"
+  line-height = "1.5rem"
+  font-weight = 600
+
+style TitleLargeEmphasized
+  font-size = "1.375rem"
+  line-height = "1.75rem"
+  font-weight = 600
+
+style TitleSmall
+  font-size = "0.875rem"
+  line-height = "1.25rem"
+  font-weight = 500
+
+style BodyLarge
+  font-size = "1rem"
+  line-height = "1.5rem"
+  font-weight = 400
+
+style BodyMedium
+  font-size = "0.875rem"
+  line-height = "1.25rem"
+  font-weight = 400
+
+style LabelLarge
+  font-size = "0.875rem"
+  line-height = "1.25rem"
+  font-weight = 500
+
+style LabelMedium
+  font-size = "0.75rem"
+  line-height = "1rem"
+  font-weight = 500
+
+style OneLine
+  white-space = "nowrap"
+  overflow = "hidden"
+  text-overflow = "ellipsis"
+
+// M3 Expressive's spatial spring: a quick press-in, an overshooting release. Exact cannot animate
+// `-exact-press-scale`, so the spring moves the node down 2 dp instead of scaling it.
+style Springy
+  transition = "translate 360ms cubic-bezier(0.34, 1.56, 0.64, 1)"
+  :active
+    translate = "0 2px"
+    transition = "translate 80ms ease-out"
+
+// The large and medium flexible top app bars' collapse: as the content scrolls under the bar, the small
+// title fades into the 64 dp row and the row takes the scrolled colour (`surfaceContainer`).
+keyframes barTitleIn
+  from opacity=0
+  to opacity=1
+
+// A tone is a status family: ok, fail, hold, run, idle (app.ts `tone`).
+fn toneFill(t: string): string = match t {
+  case "ok" => "status.ok.container",
+  case "fail" => "status.fail.container",
+  case "hold" => "status.hold.container",
+  case "run" => "ButtonFace",
+  else => "-exact-tertiary-grouped-background"
+}
+fn toneInk(t: string): string = match t {
+  case "ok" => "status.ok.on",
+  case "fail" => "status.fail.on",
+  case "hold" => "status.hold.on",
+  case "run" => "-exact-label",
+  else => "-exact-secondary-label"
+}
+fn toneAccent(t: string): string = match t {
+  case "ok" => "status.ok",
+  case "fail" => "status.fail",
+  case "hold" => "status.hold",
+  case "run" => "AccentColor",
+  else => "-exact-secondary-label"
+}
+fn toneIcon(t: string): string = match t {
+  case "ok" => "symbol:icon.success",
+  case "fail" => "symbol:icon.failed",
+  case "hold" => "symbol:icon.hold",
+  case "run" => "symbol:icon.running",
+  else => "symbol:icon.canceled"
+}
+fn providerIcon(p: string): string = p == "vercel" ? "symbol:icon.vercel" : "symbol:icon.circleci"
+
+// Expressive segmented lists: each item its own tile, 2 dp apart, large outer corners, small inner ones.
+fn segTop(i: number, n: number): number = i == 0 ? 20 : 4
+fn segBottom(i: number, n: number): number = i == n - 1 ? 20 : 4
+
+// The top app bar, drawn here because Exact projects only the small bar: a 64 dp row whose title
+// appears as the page's headline scrolls under it. The page's scroller names the `--bar` timeline.
+component TopBar
+  props
+    title: string
+    canBack: bool
+    goBack: action
+  slot
+  view
+    header appearance="none" display="flex" flex-direction="column" flex-shrink=0 position="relative"
+      padding-top="var(--exact-safe-area-inset-top)"
+      // The scrolled container colour, faded in under the row (keyframes take no platform colour).
+      view position="absolute" inset=0 background-color="-exact-tertiary-grouped-background" aria-hidden=true
+        animation="barTitleIn 1s linear both" animation-timeline="--bar" animation-range="40px 96px"
+      row height=64 align-items="center" padding="0 4px" gap=4
+        if canBack
+          button press=goBack aria-label="Back" testId="back" min-width=48 min-height=48 border-radius=24
+            display="flex" align-items="center" justify-content="center"
+            image "symbol:icon.back" width="1.5rem" height="1.5rem" color="-exact-label" aria-hidden=true
+        else
+          view width=12
+        text title class=TitleLarge color="-exact-label" flex=1 min-width=0 white-space="nowrap" overflow="hidden"
+          text-overflow="ellipsis" aria-hidden=true
+          animation="barTitleIn 1s linear both" animation-timeline="--bar" animation-range="56px 104px"
+        children
+
+// The headline the bar collapses: display small on a root screen, as Android 16 Settings shows it.
+component Headline
+  props
+    title: string
+    sub: string
+  view
+    column padding="4px 16px 20px" gap=4
+      text title class=DisplaySmall color="-exact-label" role="heading" aria-level=1
+      if sub != ""
+        text sub class=BodyMedium color="-exact-secondary-label"
+
+// A status as a tonal disc holding its icon: the colour is never the only cue.
+component StatusDisc
+  props
+    tone: string
+    size: number
+    label: string
+  view
+    column width=`${size / 16}rem` height=`${size / 16}rem` min-width=`${size / 16}rem` border-radius=`${size / 32}rem`
+      align-items="center" justify-content="center" background-color=toneFill(tone) role="img" aria-label=label
+      image toneIcon(tone) width=`${size * 0.6 / 16}rem` height=`${size * 0.6 / 16}rem` color=toneAccent(tone) aria-hidden=true
+
+// The bold version, for the hero and the attention cards: the accent fills a rounded square.
+component StatusBadge
+  props
+    tone: string
+    size: number
+    label: string
+  view
+    column width=`${size / 16}rem` height=`${size / 16}rem` min-width=`${size / 16}rem` border-radius=`${size * 0.3 / 16}rem`
+      align-items="center" justify-content="center" background-color=toneAccent(tone) role="img" aria-label=label
+      image toneIcon(tone) width=`${size * 0.55 / 16}rem` height=`${size * 0.55 / 16}rem`
+        color=(tone == "run" ? "AccentColorText" : "status.on-accent") aria-hidden=true
+
+// An icon and a short label: how a row carries its meta (author, pull request, preview).
+component Meta
+  props
+    icon: string
+    label: string
+    ink: string
+  view
+    row gap=4 align-items="center" min-width=0
+      image icon width="1rem" height="1rem" color=ink aria-hidden=true
+      text label class=LabelMedium color=ink
+
+// A live environment: a small tonal chip, `running` while the deploy goes.
+component EnvChip
+  props
+    env: string
+    deploying: bool
+  view
+    row gap=4 align-items="center" height=24 padding="0 8px 0 6px" border-radius=8
+      background-color=(deploying ? "ButtonFace" : "status.ok.container")
+      image (deploying ? "symbol:icon.running" : "symbol:icon.deploy") width="1rem" height="1rem"
+        color=(deploying ? "AccentColor" : "status.ok") aria-hidden=true
+      text (deploying ? `${env} deploying` : `${env} live`) class=LabelMedium color=(deploying ? "-exact-label" : "status.ok.on")
+
+// A filter chip: 32 dp chip in a 48 dp target, a check when selected.
+component FilterChip
+  props
+    label: string
+    selected: bool
+    pick: action
+    chipId: string
+  view
+    button press=pick aria-pressed=selected testId=chipId min-height=48 display="flex" align-items="center"
+      row height=32 gap=8 align-items="center" border-radius=8 box-sizing="border-box"
+        padding=(selected ? "0 16px 0 8px" : "0 16px")
+        background-color=(selected ? "ButtonFace" : "transparent")
+        border-width=(selected ? 0 : 1) border-style="solid" border-color="-exact-separator"
+        if selected
+          image "symbol:icon.check" width="1.125rem" height="1.125rem" color="-exact-label" aria-hidden=true
+        text label class=LabelLarge color=(selected ? "-exact-label" : "-exact-secondary-label")
+
+// A list's section header: title small in primary, 16 dp in, close to its group.
+component SectionTitle
+  props
+    title: string
+  view
+    text title class=TitleSmall color="AccentColor" role="heading" aria-level=2 padding="20px 16px 8px"
+
+// A two-line segmented tile: label above, value below (run information, settings values).
+component InfoTile
+  props
+    label: string
+    value: string
+    i: number
+    n: number
+  view
+    column padding="0 16px" min-height=72 box-sizing="border-box" justify-content="center" gap=0
+      background-color="-exact-secondary-grouped-background"
+      border-top-left-radius=segTop(i, n) border-top-right-radius=segTop(i, n)
+      border-bottom-left-radius=segBottom(i, n) border-bottom-right-radius=segBottom(i, n)
+      text label class=BodyMedium color="-exact-secondary-label"
+      text value class=BodyLarge color="-exact-label"

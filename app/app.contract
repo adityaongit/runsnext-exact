@@ -1,210 +1,982 @@
-// runsnext on Android: a skeleton of the iOS app's screens over static demo data.
-// Sign in (Google only), then three tabs, each its own stack:
-// Projects -> Project (its branches) -> Build (jobs and actions), Activity -> Build, Settings.
-// No networking yet: app.ts answers from copies of contracts/examples/*.json.
-use Badge, RowText from "exact:content"
+// runsnext: CircleCI and Vercel runs, approvals and deploys, over demo data (app.ts).
+// Android draws Material 3 (material.contract, docs/exact/ANDROID-DESIGN.md); iOS and the web keep the
+// native grouped lists of the SwiftUI app (docs/images/). Both branches share routes, state and testIds.
+use DisplaySmall, DisplayEmphasized, HeadlineEmphasized, HeadlineMedium, TitleLarge, TitleLargeEmphasized, TitleMedium, TitleSmall, BodyLarge, BodyMedium, LabelLarge, LabelMedium, Springy, toneFill, toneInk, toneAccent, toneIcon, providerIcon, segTop, segBottom, TopBar, Headline, StatusDisc, StatusBadge, Meta, EnvChip, FilterChip, SectionTitle, InfoTile from "./material.contract"
 
 routes nav
   tab projects "/"
     project "/project/:id"
-    build "/build/:id"
+    run "/run/:id"
+    pipeline "/pipeline/:id"
   tab activity "/activity"
-    activityBuild "/activity/build/:id"
+    activityRun "/activity/run/:id"
   tab settings "/settings"
+
+shape Page
+  platform: string
 
 shape Job
   id: string
   name: string
-  status: string
+  tone: string
+  statusTitle: string
+  gate: bool
 
-shape Build
+shape Run
   id: string
-  projectId: string
+  cardId: string
   projectName: string
   provider: string
+  providerLabel: string
   branch: string
-  status: string
-  commit: string
-  commitMessage: string
+  tone: string
+  statusTitle: string
+  subject: string
   author: string
+  mine: bool
+  workflow: string
+  number: string
+  commit: string
+  prNumber: string
+  prTitle: string
+  prUrl: string
+  previewUrl: string
+  url: string
   environment: string
-  updatedAt: string
+  span: string
+  time: string
+  started: string
+  duration: string
+  durationLabel: string
+  gate: string
+  deployEnv: string
+  armed: bool
+  superseded: bool
   jobs: Job[]
-  availableActions: string[]
+  actions: string[]
+  prompts: Prompt[]
 
-shape Project
+shape Prompt
+  verb: string
+  title: string
+  message: string
+  confirm: string
+  destructive: bool
+
+shape EnvBadge
+  env: string
+  deploying: bool
+
+shape Branch
+  branch: string
+  runId: string
+  tone: string
+  statusTitle: string
+  subject: string
+  author: string
+  mine: bool
+  prNumber: string
+  span: string
+  preview: bool
+  armed: bool
+  badges: EnvBadge[]
+  providers: string[]
+
+shape RepoCard
+  id: string
+  title: string
+  repository: string
+  providers: string[]
+  providersLabel: string
+  tone: string
+  statusTitle: string
+  monitoring: string
+  canRunPipeline: bool
+  branches: Branch[]
+  runIds: string[]
+
+shape Attention
+  runId: string
+  kind: string
+
+shape Day
+  id: string
+  title: string
+  runIds: string[]
+
+shape Home
+  cards: RepoCard[]
+  attention: Attention[]
+  runs: Run[]
+  days: Day[]
+  updated: string
+
+shape Connection
+  id: string
+  provider: string
+  providerLabel: string
+  label: string
+  healthy: bool
+  projects: number
+
+shape Followed
   id: string
   name: string
-  builds: Build[]
+  provider: string
+  follow: string
+  monitoring: string
+  healthy: bool
 
-shape Preferences
-  success: bool
-  failure: bool
+shape Settings
+  account: string
+  connections: Connection[]
+  projects: Followed[]
+  productionBranches: string
   approval: bool
+  failure: bool
+  success: bool
   started: bool
 
-fn statusLabel(s: string): string = match s {
-  case "success" => "Succeeded",
-  case "failed" => "Failed",
-  case "running" => "Running",
-  case "approval" => "Needs approval",
-  case "canceled" => "Canceled",
-  else => s
+fn keeps(b: Branch, title: string, filter: string, q: string): bool = (
+  (filter == "all" or (filter == "attention" and (b.tone == "hold" or b.tone == "fail")) or (filter == "mine" and b.mine))
+    and (q == "" or b.branch.toLowerCase().includes(q) or b.subject.toLowerCase().includes(q) or title.toLowerCase().includes(q)))
+fn runKeeps(r: Run, filter: string, q: string): bool = (
+  (filter != "mine" or r.mine)
+    and (q == "" or r.branch.toLowerCase().includes(q) or r.subject.toLowerCase().includes(q) or r.projectName.toLowerCase().includes(q)))
+fn lead(r: Run): string = match r.actions.at(0) { case some(x) => x, case none => "" }
+fn findRun(runs: Run[], id: string): Run[] = runs.filter(r => r.id == id)
+fn routeTitle(name: string): string = match name {
+  case "projects" => "Projects",
+  case "activity" => "Activity",
+  case "settings" => "Settings",
+  case "pipeline" => "Run pipeline",
+  else => "Run details"
 }
-fn statusTint(s: string): option<string> = match s {
-  case "success" => some("-exact-system-green"),
-  case "failed" => some("-exact-system-red"),
-  case "approval" => some("-exact-system-orange"),
-  case "running" => some("-exact-system-blue"),
-  else => none
+fn actionLabel(verb: string, r: Run): string = match verb {
+  case "approve" => "Approve",
+  case "deploy" => `Deploy to ${r.deployEnv}`,
+  case "reject" => "Reject",
+  case "retry" => "Retry",
+  case "cancel" => "Cancel workflow",
+  else => verb
 }
-fn providerLabel(p: string): string = p == "circleci" ? "CircleCI" : p == "vercel" ? "Vercel" : p
-fn byline(b: Build): string = [providerLabel(b.provider), b.author, b.commitMessage].filter(s => s != "").join(" · ")
-fn titleOf(projects: Project[], id: string): string = match first(projects.filter(p => p.id == id)) { case some(p) => p.name, case none => "" }
+// The snackbar names what the button named: Approve, then Approved.
+fn doneMessage(verb: string, r: Run): string = match verb {
+  case "approve" => `Approved ${r.branch}`,
+  case "deploy" => `Deployed ${r.branch} to ${r.deployEnv}`,
+  case "reject" => `Rejected ${r.branch}`,
+  case "retry" => `Retry requested for ${r.branch}`,
+  case "cancel" => `Workflow canceled for ${r.branch}`,
+  case "copy" => `Copied ${r.branch}`,
+  case "open" => `Opened ${r.branch} in ${r.providerLabel}`,
+  case "pr" => `Opened pull request ${r.prNumber}`,
+  else => verb
+}
+fn attentionTitle(kind: string, r: Run): string = match kind {
+  case "deploy" => `Deploy to ${r.deployEnv}`,
+  case "approve" => "Approval needed",
+  else => "Build failed"
+}
+fn attentionDetail(kind: string, r: Run): string = `${r.branch} in ${r.projectName}`
+fn attentionTone(kind: string): string = kind == "failed" ? "fail" : "hold"
+fn primaryVerb(kind: string): string = match kind {
+  case "deploy" => "deploy",
+  case "approve" => "approve",
+  else => "retry"
+}
+shape Fact
+  label: string
+  value: string
+
+// Run information, in the order the iOS app lists it; empty facts are left out.
+fn facts(r: Run): Fact[] = [
+  Fact(label="Workflow", value=(r.number == "" ? r.workflow : `${r.workflow} ${r.number}`)),
+  Fact(label="Environment", value=(r.deployEnv == "" ? r.environment : r.deployEnv)),
+  Fact(label="Author", value=r.author),
+  Fact(label="Commit", value=r.commit),
+  Fact(label="Message", value=r.subject),
+  Fact(label="Preview", value=r.previewUrl.replaceAll("https://", ""))
+].filter(f => f.value != "" and f.value != " ")
+// Tab icons: literal arms, so every host resolves each token (a token named by data is not resolved natively).
+fn tabIcon(name: string, on: bool): string = match name {
+  case "projects" => on ? "symbol:icon.projects" : "symbol:icon.projects-off",
+  case "activity" => "symbol:icon.activity",
+  else => on ? "symbol:icon.settings" : "symbol:icon.settings-off"
+}
+fn appleIcon(name: string): string = match name {
+  case "projects" => "symbol:layers",
+  case "activity" => "symbol:activity",
+  else => "symbol:settings"
+}
+fn noPrompt(verb: string): Prompt = Prompt(verb=verb, title="", message="", confirm="", destructive=false)
+// The confirm dialog's words for one action on one run (app.ts words them as iOS's ActionPromptCopy).
+fn promptFor(runs: Run[], id: string, verb: string): Prompt = match findRun(runs, id).at(0) {
+  case some(r) => (match r.prompts.filter(p => p.verb == verb).at(0) { case some(p) => p, case none => noPrompt(verb) }),
+  case none => noPrompt(verb)
+}
+fn initial(s: string): string = s == "" ? "?" : s.slice(0, 1).toUpperCase()
 
 component App
   state signedIn = false persist
+  state appearance = "system" persist
   state notice = ""
-  resource projects = loadProjects() as shape Project[] else empty()
-  resource prefs = loadPreferences() as shape Preferences
-  derive builds = sortBy(projects.map(p => p.builds).flat(), b => b.updatedAt, "desc")
-  derive pending = builds.filter(b => b.status == "approval")
+  state handled = []
+  state asking = ""
+  state askingId = ""
+  state moreNeeds = false
+  state filter = "all"
+  state query = ""
+  state pipelineBranch = "main"
+  state pipelineEnv = ""
+  state notifyApproval = true persist
+  state notifyFailure = true persist
+  state notifySuccess = false persist
+  state notifyStarted = false persist
+  state followMine = ["circleci:web"] persist
+  resource page = exactPage() as shape Page
+  resource home = loadHome() as shape Home
+  resource settings = loadSettings() as shape Settings
+  derive material = page.platform == "android"
+  derive q = query.trim().toLowerCase()
+  derive open = home.attention.filter(a => not handled.includes(a.runId))
+  derive attention = open.filter(a => findRun(home.runs, a.runId).filter(r => runKeeps(r, filter, q)).length > 0)
+  // At most two attention cards show until the person asks for the rest, so the repositories start in view.
+  derive needs = moreNeeds ? attention : attention.slice(0, 2)
+  derive prompt = promptFor(home.runs, askingId, asking)
+  derive cards = home.cards.map(c => RepoCard(c, branches=c.branches.filter(b => keeps(b, c.title, filter, q)))).filter(c => c.branches.length > 0)
 
   action signIn
     signedIn = true
   action signOut
     signedIn = false
+    handled = []
     nav = select(nav, "projects")
   action pick(name: string)
     nav = select(nav, name)
   action follow(url: string)
     nav = go(nav, url)
-  action act(verb: string, b: Build)
-    notice = `${verb} sent for ${b.branch} (demo, nothing was called)`
+  action back
+    nav = back(nav)
+  action setFilter(f: string)
+    filter = f
+  action search(v: string)
+    query = v
+  action clearFilters
+    filter = "all"
+    query = ""
+  action act(verb: string, id: string)
+    match first(findRun(home.runs, id))
+      case some(r)
+        notice = `${doneMessage(verb, r)} (demo)`
+      case none
+        notice = ""
+    if verb == "approve" or verb == "deploy" or verb == "reject" or verb == "retry"
+      handled = handled.concat([id])
+  // Deploy, Approve and Reject ask first in an alert; Retry and Cancel workflow act on one tap.
+  action ask(verb: string, id: string)
+    asking = verb
+    askingId = id
+    showModal("confirm")
+  action toggleNeeds
+    moreNeeds = not moreNeeds
+  action hide
+    notice = ""
+  action openPipeline(cardId: string)
+    nav = go(nav, path("pipeline", cardId))
+  action editBranch(v: string)
+    pipelineBranch = v
+  action editEnv(v: string)
+    pipelineEnv = v
+  action runPipeline
+    notice = `Pipeline requested for ${pipelineBranch.trim()}${pipelineEnv.trim() == "" ? "" : ` on ${pipelineEnv.trim()}`} (demo)`
+    nav = back(nav)
+  action setAppearance(v: string)
+    appearance = v
+    setScheme(v)
+  action setFollow(id: string, mine: bool)
+    followMine = mine ? followMine.filter(x => x != id).concat([id]) : followMine.filter(x => x != id)
+  action setApproval(v: bool)
+    notifyApproval = v
+  action setFailure(v: bool)
+    notifyFailure = v
+  action setSuccess(v: bool)
+    notifySuccess = v
+  action setStarted(v: bool)
+    notifyStarted = v
+  action reconnect(label: string)
+    notice = `Reconnecting ${label} comes with sign-in (demo)`
+  task dismiss when notice != "" key=notice
+    after(4000, hide)
 
   view
-    main navigationKey=`${top(nav).id}` navigate=follow testId="app" width="100%" height="100%"
-      display="flex" flex-direction="column"
+    main navigationKey=`${top(nav).id}` navigationBack="back" navigate=follow testId="app" width="100%" height="100%"
+      display="flex" flex-direction="column" position="relative"
       // Sign-in gates the whole app; it is not a screen the person navigates to and back from.
       if not signedIn
-        column testId="sign-in" flex=1 align-items="center" justify-content="center" gap=16 padding=24
-          text "runsnext" role="heading" aria-level=1 font="-exact-large-title"
-          text "CircleCI and Vercel runs, approvals and deploys." color="-exact-secondary-label" text-align="center"
-          // ponytail: plain button until @exact/sign-in is wired (phase 4); then `exact-sign-in-button provider="google"`.
-          button press=signIn buttonStyle="filled" testId="google-sign-in"
-            text "Continue with Google"
+        if material
+          column testId="sign-in" flex=1 align-items="center" justify-content="center" gap=40 padding=32
+            column align-items="center" gap=20
+              column width="6rem" height="6rem" border-radius="2rem" background-color="ButtonFace" align-items="center" justify-content="center"
+                image "symbol:icon.deploy" width="3rem" height="3rem" color="AccentColor" aria-hidden=true
+              column align-items="center" gap=8
+                text "runsnext" class=DisplaySmall role="heading" aria-level=1
+                text "Less checking. More context." class=BodyLarge color="-exact-secondary-label" text-align="center"
+            column align-items="center" gap=16
+              button press=signIn buttonStyle="filled" testId="google-sign-in"
+                text "Continue with Google"
+              text "Demo workspace. Actions here send nothing." class=BodyMedium color="-exact-secondary-label"
+        else
+          column testId="sign-in" flex=1 align-items="center" justify-content="center" gap=16 padding=24
+            text "runsnext" role="heading" aria-level=1 font="-exact-large-title"
+            text "Less checking. More context." color="-exact-secondary-label" text-align="center"
+            // ponytail: plain button until @exact/sign-in is wired (phase 4); then `exact-sign-in-button`.
+            button press=signIn buttonStyle="filled" testId="google-sign-in"
+              text "Continue with Apple"
       // The tab bar stays in the tree while signed out (hidden), so every host finds the panels' routes.
       column flex=1 min-height=0 position="relative" display=(signedIn ? "flex" : "none")
         for t in nav.tabs key=t.name
           column role="tabpanel" id=`panel-${t.name}` position="absolute" inset=0
             for e in t.stack key=e.id
-              column navigationKey=`${e.id}` navigationScroll=`content-${e.id}` position="absolute" inset=0
-                display="flex" flex-direction="column"
-                // Signed out, the hidden panel must not project its title into the top app bar.
-                if signedIn
+              if e.name == "pipeline"
+                column navigationKey=`${e.id}` navigationPresentation="modal" navigationDetent="fit-content" position="absolute" inset=0
+                  display="flex" flex-direction="column"
                   header display="flex" align-items="center" gap=8 padding="8px 16px"
-                    text (e.name == "projects" ? "Projects" : e.name == "activity" ? "Activity" : e.name == "settings" ? "Settings" : e.name == "project" ? titleOf(projects, e.params.id) : "Run details")
-                      role="heading" aria-level=(t.stack.length == 1 ? 1 : 2) flex=1
-                match e.name
-                  case "projects"
-                    list id=`content-${e.id}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0 testId="projects-list"
-                      if pending.length > 0
-                        section
-                          header
-                            text "Pending approvals"
-                          for b in pending key=b.id
-                            link href=path("build", b.id) testId=`pending-${b.id}`
-                              RowText(title=b.projectName, detail=b.branch, value=none)
-                              image "symbol:forward-chevron"
-                      for p in projects key=p.id
-                        section
-                          header
-                            link href=path("project", p.id) testId=`project-${p.id}` min-height=48 display="flex" align-items="center"
-                              text p.name
-                          for b in p.builds key=b.id
-                            link href=path("build", b.id) testId=`build-${b.id}`
-                              RowText(title=b.branch, detail=byline(b), value=none)
-                              Badge(label=statusLabel(b.status), tint=statusTint(b.status))
-                  case "project"
-                    list id=`content-${e.id}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
-                      for p in projects.filter(x => x.id == e.params.id) key=p.id
-                        section
-                          header
-                            text "Branches"
-                          for b in p.builds key=b.id
-                            link href=path("build", b.id) testId=`branch-${b.id}`
-                              RowText(title=b.branch, detail=byline(b), value=none)
-                              Badge(label=statusLabel(b.status), tint=statusTint(b.status))
-                  case "activity"
-                    list id=`content-${e.id}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0 testId="activity-list"
-                      section
-                        for b in builds key=b.id
-                          link href=path("activityBuild", b.id) testId=`activity-${b.id}`
-                            RowText(title=`${b.projectName} · ${b.branch}`, detail=`${statusLabel(b.status)} · ${b.updatedAt.slice(0, 16).replaceAll("T", " ")}`, value=none)
-                            image "symbol:forward-chevron"
-                  case "settings"
-                    list id=`content-${e.id}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0 testId="settings-list"
-                      section
-                        header
-                          text "Notify me when a run"
-                        row
-                          text "Needs approval" flex=1
-                          input type="checkbox" role="switch" checked=prefs.approval disabled=true aria-label="Needs approval"
-                        row
-                          text "Fails" flex=1
-                          input type="checkbox" role="switch" checked=prefs.failure disabled=true aria-label="Fails"
-                        row
-                          text "Succeeds" flex=1
-                          input type="checkbox" role="switch" checked=prefs.success disabled=true aria-label="Succeeds"
-                        row
-                          text "Starts" flex=1
-                          input type="checkbox" role="switch" checked=prefs.started disabled=true aria-label="Starts"
-                      section
-                        button press=signOut destructive=true testId="sign-out"
-                          text "Sign out"
-                  else
-                    list id=`content-${e.id}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
-                      for b in builds.filter(x => x.id == e.params.id) key=b.id
-                        section
-                          row gap=8 align-items="center"
-                            RowText(title=b.branch, detail=`${b.projectName} · ${providerLabel(b.provider)}`, value=none)
-                            Badge(label=statusLabel(b.status), tint=statusTint(b.status))
-                        section
-                          header
-                            text "Workflow jobs"
-                          for j in b.jobs key=j.id
-                            RowText(title=j.name, detail="", value=some(statusLabel(j.status)))
-                        section
-                          header
-                            text "Run controls"
-                          row flex-wrap="wrap" gap=8 padding-top=8 padding-bottom=8
-                            button press=act("Approve", b) buttonStyle="filled" disabled=(not b.availableActions.includes("approve")) testId="approve"
-                              text "Approve"
-                            button press=act("Reject", b) buttonStyle="bordered" disabled=(not b.availableActions.includes("reject")) testId="reject"
-                              text "Reject"
-                            button press=act("Retry", b) buttonStyle="bordered" disabled=(not b.availableActions.includes("retry")) testId="retry"
-                              text "Retry"
-                            button press=act("Cancel", b) buttonStyle="bordered" destructive=true disabled=(not b.availableActions.includes("cancel")) testId="cancel"
-                              text "Cancel"
-                          footer
-                            text notice role="status" testId="notice"
-                        section
-                          header
-                            text "Run information"
-                          RowText(title="Provider", detail="", value=some(providerLabel(b.provider)))
-                          RowText(title="Environment", detail="", value=some(b.environment == "" ? "—" : b.environment))
-                          RowText(title="Author", detail="", value=some(b.author == "" ? "—" : b.author))
-                          RowText(title="Commit", detail="", value=some(b.commit == "" ? "—" : b.commit))
-      row role="tablist" testId="tabs" display=(signedIn ? "flex" : "none")
-        button role="tab" aria-controls="panel-projects" aria-selected=(nav.tab == "projects") press=pick("projects")
-          testId="tab-projects" flex=1
-          image "symbol:layers"
-          text "Projects"
-        button role="tab" aria-controls="panel-activity" aria-selected=(nav.tab == "activity") press=pick("activity")
-          testId="tab-activity" flex=1
-          image "symbol:activity"
-          text "Activity"
-        button role="tab" aria-controls="panel-settings" aria-selected=(nav.tab == "settings") press=pick("settings")
-          testId="tab-settings" flex=1
-          image "symbol:settings"
-          text "Settings"
+                    button id="back" press=back aria-label="Close" testId="pipeline-close"
+                      image "symbol:close"
+                    text "Run pipeline" role="heading" aria-level=2 flex=1
+                  scroll flex=1 min-height=0
+                    column padding="8px 24px 32px" gap=16
+                      for c in home.cards.filter(x => x.id == e.params.id) key=c.id
+                        text `Starts the ${c.title} pipeline on CircleCI with this branch's configuration.` class=BodyMedium
+                          color="-exact-secondary-label"
+                      input value=pipelineBranch input=editBranch placeholder="Branch name" aria-label="Branch name"
+                        autocapitalize="off" autocorrect="off" testId="pipeline-branch"
+                      input value=pipelineEnv input=editEnv placeholder="Environment (optional)" aria-label="Environment (optional)"
+                        autocapitalize="off" autocorrect="off" testId="pipeline-env"
+                      text "Leave the environment blank to use the pipeline's default." class=BodyMedium color="-exact-secondary-label"
+                      button press=runPipeline buttonStyle="filled" disabled=(pipelineBranch.trim() == "") testId="pipeline-run"
+                        text "Run pipeline"
+              else
+                column navigationKey=`${e.id}` navigationScroll=`content-${e.id}` position="absolute" inset=0
+                  display="flex" flex-direction="column"
+                  // Signed out, the hidden panel must not project its title into the top app bar. Android draws
+                  // its own large and medium flexible bars inside each screen (TopBar), so only Apple's header is here.
+                  if signedIn and not material
+                    header display="flex" align-items="center" gap=8 padding="8px 16px"
+                      if e.name == "project"
+                        for c in home.cards.filter(x => x.id == e.params.id) key=c.id
+                          column flex=1 min-width=0
+                            text c.title role="heading" aria-level=2
+                            text c.repository
+                      else
+                        text routeTitle(e.name) role="heading" aria-level=(t.stack.length == 1 ? 1 : 2) flex=1
+                  match e.name
+                    case "projects"
+                      if material
+                        column flex=1 min-height=0 timeline-scope="--bar"
+                          TopBar(title="Projects", canBack=false, goBack=back)
+                            button appearance="none" press=pick("settings") aria-label=`Account, ${settings.account}` testId="avatar"
+                              min-width=48 min-height=48 display="flex" align-items="center" justify-content="center"
+                              column width="2rem" height="2rem" border-radius="1rem" background-color="AccentColor" align-items="center" justify-content="center"
+                                text initial(settings.account) class=TitleSmall color="AccentColorText"
+                          list id=`content-${e.id}` appearance="none" flex=1 min-height=0 testId="projects-list" scroll-timeline="--bar"
+                            Headline(title="Projects", sub="")
+                            column padding="0 16px" gap=4
+                              row height=56 border-radius=28 background-color="-exact-tertiary-grouped-background"
+                                padding="0 16px" gap=16 align-items="center"
+                                image "symbol:icon.search" width="1.5rem" height="1.5rem" color="-exact-label" aria-hidden=true
+                                input type="search" value=query input=search placeholder="Search branches"
+                                  aria-label="Search projects and branches" appearance="none" border="none" background-color="transparent"
+                                  class=BodyLarge flex=1 min-width=0 testId="search"
+                              row gap=8 flex-wrap="wrap" role="group" aria-label="Show"
+                                FilterChip(label="All", selected=(filter == "all"), pick=setFilter("all"), chipId="filter-all")
+                                FilterChip(label="Needs you", selected=(filter == "attention"), pick=setFilter("attention"), chipId="filter-attention")
+                                FilterChip(label="Mine", selected=(filter == "mine"), pick=setFilter("mine"), chipId="filter-mine")
+                            if attention.length > 0
+                              column padding="8px 16px 0" gap=8 testId="attention"
+                                row align-items="center" gap=12 padding="8px 4px 4px"
+                                  text "Needs you" class=TitleLargeEmphasized role="heading" aria-level=2
+                                  text `${attention.length}` class=LabelLarge color="status.on-accent" background-color="status.hold"
+                                    min-width="1.5rem" height="1.5rem" border-radius="0.75rem" text-align="center" line-height="1.5rem" padding="0 4px"
+                                    font-variant-numeric="tabular-nums" testId="attention-count"
+                                // Calm cards: the surface container, the status colour only on the leading badge.
+                                row flex-wrap="wrap" gap=8
+                                  for a in needs key=a.runId
+                                    for r in findRun(home.runs, a.runId) key=r.id
+                                      column flex="1 1 340px" min-width=0 background-color="-exact-tertiary-grouped-background"
+                                        border-radius=24 padding="12px 12px 8px 16px" gap=0 testId=`attention-${r.id}`
+                                        link href=path("run", r.id) testId=`attention-open-${r.id}` class=Springy
+                                          display="flex" gap=16 align-items="center" min-height=48 box-sizing="border-box"
+                                          StatusBadge(tone=attentionTone(a.kind), size=40, label=r.statusTitle)
+                                          column flex=1 min-width=0
+                                            text attentionTitle(a.kind, r) class=TitleMedium
+                                            text (r.superseded ? `${attentionDetail(a.kind, r)}, superseded` : attentionDetail(a.kind, r))
+                                              class=BodyMedium color="-exact-secondary-label" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+                                          text r.span class=LabelMedium color="-exact-secondary-label" font-variant-numeric="tabular-nums" white-space="nowrap"
+                                        row align-items="center" gap=8 justify-content="flex-end"
+                                          if a.kind == "failed"
+                                            button press=act("retry", r.id) buttonStyle="tinted" testId=`retry-${r.id}`
+                                              text "Retry"
+                                          else
+                                            button press=ask("reject", r.id) buttonStyle="plain" testId=`reject-${r.id}`
+                                              text "Reject"
+                                            button press=ask(primaryVerb(a.kind), r.id) buttonStyle="filled"
+                                              testId=`${primaryVerb(a.kind)}-${r.id}`
+                                              text (a.kind == "deploy" ? "Deploy" : "Approve")
+                                if attention.length > 2
+                                  row justify-content="flex-start"
+                                    button press=toggleNeeds buttonStyle="plain" aria-expanded=moreNeeds testId="attention-more"
+                                      text (moreNeeds ? "Show less" : `Show ${attention.length - 2} more`)
+                            if cards.length == 0
+                              column align-items="center" gap=12 padding="48px 32px" testId="empty"
+                                image "symbol:icon.search" width="2rem" height="2rem" color="-exact-secondary-label" aria-hidden=true
+                                text "No branch matches" class=TitleMedium
+                                text "Try another search, or show every branch." class=BodyMedium color="-exact-secondary-label" text-align="center"
+                                button press=clearFilters buttonStyle="tinted" testId="clear-filters"
+                                  text "Show all"
+                            row flex-wrap="wrap" gap=16 padding="8px 16px 0" align-items="flex-start"
+                              for c in cards key=c.id
+                                column flex="1 1 340px" min-width=0 gap=2 padding-top=12 testId=`card-${c.id}`
+                                  link href=path("project", c.id) testId=`project-${c.id}` display="flex" align-items="center" gap=16 flex-wrap="wrap"
+                                    padding="12px 16px" min-height=72 box-sizing="border-box" background-color="-exact-secondary-grouped-background"
+                                    border-top-left-radius=segTop(0, c.branches.length + 1) border-top-right-radius=segTop(0, c.branches.length + 1) border-bottom-left-radius=segBottom(0, c.branches.length + 1) border-bottom-right-radius=segBottom(0, c.branches.length + 1)
+                                    column width="2.5rem" height="2.5rem" min-width="2.5rem" border-radius="0.75rem" background-color="-exact-tertiary-grouped-background"
+                                      align-items="center" justify-content="center"
+                                      for pv in c.providers.slice(0, 1) key=pv
+                                        image providerIcon(pv) width="1.25rem" height="1.25rem" color="-exact-label" aria-hidden=true
+                                    column flex="1 1 8rem" min-width=0 gap=0
+                                      text c.title class=TitleLargeEmphasized white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+                                      text c.providersLabel class=BodyMedium color="-exact-secondary-label"
+                                    row gap=4 align-items="center" height=28 padding="0 10px 0 6px" border-radius=14 background-color=toneFill(c.tone)
+                                      image toneIcon(c.tone) width="1.125rem" height="1.125rem" color=toneAccent(c.tone) aria-hidden=true
+                                      text c.statusTitle class=LabelMedium color=toneInk(c.tone) white-space="nowrap"
+                                  for b, i in c.branches key=b.branch
+                                    link href=path("run", b.runId) testId=`row-${b.runId}` display="flex" gap=16 align-items="flex-start"
+                                      padding="12px 16px" min-height=72 box-sizing="border-box" background-color="-exact-secondary-grouped-background"
+                                      border-top-left-radius=segTop(i + 1, c.branches.length + 1) border-top-right-radius=segTop(i + 1, c.branches.length + 1) border-bottom-left-radius=segBottom(i + 1, c.branches.length + 1) border-bottom-right-radius=segBottom(i + 1, c.branches.length + 1)
+                                      StatusDisc(tone=b.tone, size=40, label=b.statusTitle)
+                                      column flex=1 min-width=0 gap=0
+                                        row gap=8 align-items="baseline"
+                                          text b.branch class=TitleMedium flex=1 min-width=0 white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+                                          text b.span class=LabelMedium color="-exact-secondary-label" font-variant-numeric="tabular-nums" white-space="nowrap"
+                                        text b.subject class=BodyMedium color="-exact-secondary-label" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+                                        if b.badges.length > 0 or b.prNumber != "" or b.author != "" or b.preview or b.armed
+                                          row gap=12 row-gap=6 flex-wrap="wrap" align-items="center" padding-top=8
+                                            for d in b.badges key=d.env
+                                              EnvChip(env=d.env, deploying=d.deploying)
+                                            if b.prNumber != ""
+                                              Meta(icon="symbol:icon.pr", label=b.prNumber, ink="-exact-secondary-label")
+                                            if b.author != ""
+                                              Meta(icon="symbol:icon.person", label=b.author, ink="-exact-secondary-label")
+                                            if b.preview
+                                              Meta(icon="symbol:icon.preview", label="Preview", ink="-exact-secondary-label")
+                                            if b.armed
+                                              Meta(icon="symbol:icon.bolt", label="Auto-approve", ink="AccentColor")
+                            row gap=8 align-items="center" justify-content="center" padding="24px 0 32px"
+                              image "symbol:icon.queued" width="1rem" height="1rem" color="-exact-secondary-label" aria-hidden=true
+                              text home.updated class=BodyMedium color="-exact-secondary-label" testId="updated"
+                      else
+                        list id=`content-${e.id}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0 testId="projects-list"
+                          section
+                            row
+                              input type="search" value=query input=search placeholder="Project or branch" aria-label="Search projects and branches"
+                                flex=1 testId="search"
+                            row gap=8
+                              button press=setFilter("all") aria-pressed=(filter == "all") buttonStyle=(filter == "all" ? "tinted" : "plain") testId="filter-all"
+                                text "All"
+                              button press=setFilter("attention") aria-pressed=(filter == "attention") buttonStyle=(filter == "attention" ? "tinted" : "plain")
+                                testId="filter-attention"
+                                text "Needs you"
+                              button press=setFilter("mine") aria-pressed=(filter == "mine") buttonStyle=(filter == "mine" ? "tinted" : "plain") testId="filter-mine"
+                                text "Mine"
+                          if attention.length > 0
+                            section testId="attention"
+                              header
+                                row gap=8
+                                  text "Needs you" flex=1
+                                  text `${attention.length}` testId="attention-count"
+                              for a in needs key=a.runId
+                                for r in findRun(home.runs, a.runId) key=r.id
+                                  row gap=12 align-items="center" testId=`attention-${r.id}`
+                                    image toneIcon(r.tone) color=(r.tone == "fail" ? "-exact-system-red" : "-exact-system-orange") aria-hidden=true
+                                    link href=path("run", r.id) flex=1 min-width=0 testId=`attention-open-${r.id}`
+                                      column
+                                        text r.projectName font-weight=600
+                                        text (a.kind == "deploy" ? `${r.branch} to ${r.deployEnv}` : r.branch) color="-exact-secondary-label"
+                                    if a.kind == "failed"
+                                      button press=act("retry", r.id) buttonStyle="filled" testId=`retry-${r.id}`
+                                        text "Retry"
+                                    else
+                                      button press=ask(primaryVerb(a.kind), r.id) buttonStyle="filled" testId=`${primaryVerb(a.kind)}-${r.id}`
+                                        text (a.kind == "deploy" ? "Deploy" : "Approve")
+                                      button press=ask("reject", r.id) buttonStyle="plain" testId=`reject-${r.id}`
+                                        text "Reject"
+                              if attention.length > 2
+                                row
+                                  button press=toggleNeeds aria-expanded=moreNeeds testId="attention-more"
+                                    text (moreNeeds ? "Show less" : `Show ${attention.length - 2} more`)
+                          if cards.length == 0
+                            section testId="empty"
+                              row
+                                text "No branch fits this search and filter." color="-exact-secondary-label" flex=1
+                                button press=clearFilters testId="clear-filters"
+                                  text "Show all"
+                          for c in cards key=c.id
+                            section testId=`card-${c.id}`
+                              header
+                                link href=path("project", c.id) testId=`project-${c.id}` min-height=48 display="flex" align-items="center" gap=8
+                                  text c.title font-weight=600
+                                  text c.providersLabel color="-exact-secondary-label"
+                              for b in c.branches key=b.branch
+                                link href=path("run", b.runId) testId=`row-${b.runId}`
+                                  row gap=12 align-items="center"
+                                    image toneIcon(b.tone) aria-label=b.statusTitle
+                                      color=(b.tone == "ok" ? "-exact-system-green" : b.tone == "fail" ? "-exact-system-red" : b.tone == "hold" ? "-exact-system-orange" : "-exact-secondary-label")
+                                    column flex=1 min-width=0
+                                      row gap=8
+                                        text b.branch font-weight=600 flex=1 min-width=0
+                                        text b.span color="-exact-secondary-label"
+                                      text (b.author == "" ? b.subject : `${b.author}: ${b.subject}`) color="-exact-secondary-label"
+                                  image "symbol:forward-chevron"
+                          section
+                            footer
+                              text home.updated testId="updated"
+                    case "project"
+                      for c in home.cards.filter(x => x.id == e.params.id) key=c.id
+                        if material
+                          column flex=1 min-height=0 position="relative" timeline-scope="--bar"
+                            TopBar(title=c.title, canBack=true, goBack=back)
+                            list id=`content-${e.id}` appearance="none" flex=1 min-height=0 testId="project-detail" scroll-timeline="--bar"
+                              column padding="4px 16px 16px" gap=4
+                                text c.title class=HeadlineMedium role="heading" aria-level=1
+                                text c.repository class=BodyMedium color="-exact-secondary-label"
+                              row gap=8 flex-wrap="wrap" padding="0 16px"
+                                row gap=6 align-items="center" height=32 padding="0 12px 0 8px" border-radius=8 background-color=toneFill(c.tone)
+                                  image toneIcon(c.tone) width="1.125rem" height="1.125rem" color=toneAccent(c.tone) aria-hidden=true
+                                  text c.statusTitle class=LabelLarge color=toneInk(c.tone)
+                                for pv in c.providers key=pv
+                                  row gap=6 align-items="center" height=32 padding="0 12px 0 8px" border-radius=8
+                                    border-width=1 border-style="solid" border-color="-exact-separator"
+                                    image providerIcon(pv) width="1.125rem" height="1.125rem" color="-exact-secondary-label" aria-hidden=true
+                                    text (pv == "vercel" ? "Vercel" : "CircleCI") class=LabelLarge color="-exact-secondary-label"
+                              SectionTitle(title="Branches")
+                              column padding="0 16px" gap=2
+                                for b, i in c.branches key=b.branch
+                                  link href=path("run", b.runId) testId=`branch-${b.runId}` display="flex" gap=16 align-items="center"
+                                    padding="8px 16px" min-height=72 box-sizing="border-box" background-color="-exact-secondary-grouped-background"
+                                    border-top-left-radius=segTop(i, c.branches.length) border-top-right-radius=segTop(i, c.branches.length) border-bottom-left-radius=segBottom(i, c.branches.length) border-bottom-right-radius=segBottom(i, c.branches.length)
+                                    StatusDisc(tone=b.tone, size=40, label=b.statusTitle)
+                                    column flex=1 min-width=0
+                                      text b.branch class=TitleMedium white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+                                      text b.subject class=BodyMedium color="-exact-secondary-label" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+                                    text b.span class=LabelMedium color="-exact-secondary-label" font-variant-numeric="tabular-nums" white-space="nowrap"
+                              SectionTitle(title="Recent runs")
+                              column padding="0 16px 104px" gap=2
+                                for id, i in c.runIds key=id
+                                  for r in findRun(home.runs, id) key=r.id
+                                    link href=path("run", r.id) testId=`recent-${r.id}` display="flex" gap=16 align-items="center"
+                                      padding="8px 16px" min-height=72 box-sizing="border-box" background-color="-exact-secondary-grouped-background"
+                                      border-top-left-radius=segTop(i, c.runIds.length) border-top-right-radius=segTop(i, c.runIds.length) border-bottom-left-radius=segBottom(i, c.runIds.length) border-bottom-right-radius=segBottom(i, c.runIds.length)
+                                      column width="2.5rem" height="2.5rem" min-width="2.5rem" border-radius="1.25rem" background-color="-exact-tertiary-grouped-background"
+                                        align-items="center" justify-content="center"
+                                        image providerIcon(r.provider) width="1.25rem" height="1.25rem" color="-exact-label" aria-label=r.providerLabel
+                                      column flex=1 min-width=0
+                                        text r.branch class=TitleMedium white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+                                        text (r.workflow == "" ? r.providerLabel : r.workflow) class=BodyMedium color="-exact-secondary-label"
+                                          white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+                                      column align-items="flex-end" gap=2
+                                        row gap=4 align-items="center"
+                                          image toneIcon(r.tone) width="1rem" height="1rem" color=toneAccent(r.tone) aria-hidden=true
+                                          text r.statusTitle class=LabelMedium color=toneAccent(r.tone) white-space="nowrap"
+                                        text r.span class=LabelMedium color="-exact-secondary-label" font-variant-numeric="tabular-nums" white-space="nowrap"
+                            if c.canRunPipeline
+                              button appearance="none" press=openPipeline(c.id) position="absolute" right=16 bottom=16 class=Springy
+                                height=56 border-radius=16 padding="0 20px 0 16px" background-color="ButtonFace"
+                                display="flex" align-items="center" gap=12
+                                box-shadow="0 4px 8px 3px rgba(0, 0, 0, 0.15), 0 1px 3px rgba(0, 0, 0, 0.3)" testId="run-pipeline"
+                                image "symbol:icon.play" width="1.5rem" height="1.5rem" color="-exact-label" aria-hidden=true
+                                text "Run pipeline" class=LabelLarge color="-exact-label"
+                        else
+                          list id=`content-${e.id}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0 testId="project-detail"
+                            section
+                              row gap=8
+                                column flex=1
+                                  text c.title font-weight=600
+                                  text c.repository color="-exact-secondary-label"
+                                text c.statusTitle color="-exact-secondary-label"
+                            section
+                              header
+                                text "Branches"
+                              for b in c.branches key=b.branch
+                                link href=path("run", b.runId) testId=`branch-${b.runId}`
+                                  row gap=12 align-items="center"
+                                    image toneIcon(b.tone) aria-label=b.statusTitle
+                                    column flex=1 min-width=0
+                                      text b.branch font-weight=600
+                                      text b.subject color="-exact-secondary-label"
+                                    text b.span color="-exact-secondary-label"
+                                  image "symbol:forward-chevron"
+                            section
+                              header
+                                text "Recent runs"
+                              for id in c.runIds key=id
+                                for r in findRun(home.runs, id) key=r.id
+                                  link href=path("run", r.id) testId=`recent-${r.id}`
+                                    row gap=12 align-items="center"
+                                      image toneIcon(r.tone) aria-label=r.statusTitle
+                                      column flex=1 min-width=0
+                                        text r.branch font-weight=600
+                                        text r.providerLabel color="-exact-secondary-label"
+                                      text r.span color="-exact-secondary-label"
+                                    image "symbol:forward-chevron"
+                            if c.canRunPipeline
+                              section
+                                button press=openPipeline(c.id) testId="run-pipeline"
+                                  text "Run pipeline"
+                    case "activity"
+                      if material
+                        column flex=1 min-height=0 timeline-scope="--bar"
+                          TopBar(title="Activity", canBack=false, goBack=back)
+                          list id=`content-${e.id}` appearance="none" flex=1 min-height=0 testId="activity-list" scroll-timeline="--bar"
+                            Headline(title="Activity", sub="")
+                            for d in home.days key=d.id
+                              SectionTitle(title=d.title)
+                              column padding="0 16px" gap=2
+                                for id, i in d.runIds key=id
+                                  for r in findRun(home.runs, id) key=r.id
+                                    link href=path("activityRun", r.id) testId=`activity-${r.id}` display="flex" gap=16 align-items="center"
+                                      padding="8px 16px" min-height=72 box-sizing="border-box" background-color="-exact-secondary-grouped-background"
+                                      border-top-left-radius=segTop(i, d.runIds.length) border-top-right-radius=segTop(i, d.runIds.length) border-bottom-left-radius=segBottom(i, d.runIds.length) border-bottom-right-radius=segBottom(i, d.runIds.length)
+                                      StatusDisc(tone=r.tone, size=40, label=r.statusTitle)
+                                      column flex=1 min-width=0
+                                        text r.branch class=TitleMedium white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+                                        text `${r.statusTitle} in ${r.projectName}` class=BodyMedium color="-exact-secondary-label"
+                                          white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+                                      text r.time class=LabelMedium color="-exact-secondary-label" font-variant-numeric="tabular-nums" white-space="nowrap"
+                            view height=32
+                      else
+                        list id=`content-${e.id}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0 testId="activity-list"
+                          for d in home.days key=d.id
+                            section
+                              header
+                                text d.title
+                              for id in d.runIds key=id
+                                for r in findRun(home.runs, id) key=r.id
+                                  link href=path("activityRun", r.id) testId=`activity-${r.id}`
+                                    row gap=12 align-items="center"
+                                      image toneIcon(r.tone) aria-label=r.statusTitle
+                                      column flex=1 min-width=0
+                                        text r.projectName font-weight=600
+                                        text r.branch color="-exact-secondary-label"
+                                      text r.time color="-exact-secondary-label"
+                                    image "symbol:forward-chevron"
+                    case "settings"
+                      if material
+                        column flex=1 min-height=0 timeline-scope="--bar"
+                          TopBar(title="Settings", canBack=false, goBack=back)
+                          list id=`content-${e.id}` appearance="none" flex=1 min-height=0 testId="settings-list" scroll-timeline="--bar"
+                            Headline(title="Settings", sub="")
+                            column padding="0 16px"
+                              row gap=16 align-items="center" padding="16px" border-radius=28 background-color="-exact-secondary-grouped-background"
+                                column width="3.5rem" height="3.5rem" min-width="3.5rem" border-radius="1.75rem" background-color="AccentColor" align-items="center" justify-content="center"
+                                  text initial(settings.account) class=TitleLarge color="AccentColorText"
+                                column flex=1 min-width=0
+                                  text settings.account class=TitleLargeEmphasized testId="account"
+                                  text "Signed in with Google" class=BodyMedium color="-exact-secondary-label"
+                            SectionTitle(title="Connections")
+                            column padding="0 16px" gap=2
+                              for cn, i in settings.connections key=cn.id
+                                row gap=16 row-gap=8 flex-wrap="wrap" align-items="center" padding="8px 16px" min-height=72 box-sizing="border-box"
+                                  background-color="-exact-secondary-grouped-background"
+                                  border-top-left-radius=segTop(i, settings.connections.length) border-top-right-radius=segTop(i, settings.connections.length) border-bottom-left-radius=segBottom(i, settings.connections.length) border-bottom-right-radius=segBottom(i, settings.connections.length) testId=`connection-${cn.id}`
+                                  column width="2.5rem" height="2.5rem" min-width="2.5rem" border-radius="1.25rem" background-color="-exact-tertiary-grouped-background"
+                                    align-items="center" justify-content="center"
+                                    image providerIcon(cn.provider) width="1.25rem" height="1.25rem" color="-exact-label" aria-hidden=true
+                                  column flex="1 1 8rem" min-width=0 gap=2
+                                    text `${cn.providerLabel}, ${cn.label}` class=TitleMedium white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+                                    if cn.healthy
+                                      Meta(icon="symbol:icon.success", label=`Connected, ${cn.projects} ${cn.projects == 1 ? "project" : "projects"}`, ink="status.ok")
+                                    else
+                                      Meta(icon="symbol:icon.warning", label="Needs reconnecting", ink="status.fail")
+                                  if not cn.healthy
+                                    button press=reconnect(cn.providerLabel) buttonStyle="tinted" testId=`reconnect-${cn.id}`
+                                      text "Reconnect"
+                            SectionTitle(title="Notify me when a run")
+                            column padding="0 16px" gap=2
+                              row gap=16 align-items="center" padding="0 16px" min-height=56 box-sizing="border-box" background-color="-exact-secondary-grouped-background" border-top-left-radius=segTop(0, 4) border-top-right-radius=segTop(0, 4) border-bottom-left-radius=segBottom(0, 4) border-bottom-right-radius=segBottom(0, 4)
+                                image "symbol:icon.hold" width="1.5rem" height="1.5rem" color="-exact-secondary-label" aria-hidden=true
+                                text "Needs approval" class=BodyLarge flex=1
+                                input type="checkbox" switch checked=notifyApproval change=setApproval aria-label="Needs approval" testId="notify-approval"
+                              row gap=16 align-items="center" padding="0 16px" min-height=56 box-sizing="border-box" background-color="-exact-secondary-grouped-background" border-top-left-radius=segTop(1, 4) border-top-right-radius=segTop(1, 4) border-bottom-left-radius=segBottom(1, 4) border-bottom-right-radius=segBottom(1, 4)
+                                image "symbol:icon.failed" width="1.5rem" height="1.5rem" color="-exact-secondary-label" aria-hidden=true
+                                text "Fails" class=BodyLarge flex=1
+                                input type="checkbox" switch checked=notifyFailure change=setFailure aria-label="Fails" testId="notify-failure"
+                              row gap=16 align-items="center" padding="0 16px" min-height=56 box-sizing="border-box" background-color="-exact-secondary-grouped-background" border-top-left-radius=segTop(2, 4) border-top-right-radius=segTop(2, 4) border-bottom-left-radius=segBottom(2, 4) border-bottom-right-radius=segBottom(2, 4)
+                                image "symbol:icon.success" width="1.5rem" height="1.5rem" color="-exact-secondary-label" aria-hidden=true
+                                text "Succeeds" class=BodyLarge flex=1
+                                input type="checkbox" switch checked=notifySuccess change=setSuccess aria-label="Succeeds" testId="notify-success"
+                              row gap=16 align-items="center" padding="0 16px" min-height=56 box-sizing="border-box" background-color="-exact-secondary-grouped-background" border-top-left-radius=segTop(3, 4) border-top-right-radius=segTop(3, 4) border-bottom-left-radius=segBottom(3, 4) border-bottom-right-radius=segBottom(3, 4)
+                                image "symbol:icon.play" width="1.5rem" height="1.5rem" color="-exact-secondary-label" aria-hidden=true
+                                text "Starts" class=BodyLarge flex=1
+                                input type="checkbox" switch checked=notifyStarted change=setStarted aria-label="Starts" testId="notify-started"
+                            SectionTitle(title="Follow")
+                            column padding="0 16px" gap=2
+                              for p, i in settings.projects key=p.id
+                                row gap=16 row-gap=8 flex-wrap="wrap" align-items="center" padding="8px 8px 8px 16px" min-height=72 box-sizing="border-box" background-color="-exact-secondary-grouped-background"
+                                  border-top-left-radius=segTop(i, settings.projects.length) border-top-right-radius=segTop(i, settings.projects.length) border-bottom-left-radius=segBottom(i, settings.projects.length) border-bottom-right-radius=segBottom(i, settings.projects.length)
+                                  column flex="1 1 8rem" min-width=0
+                                    text p.name class=TitleMedium white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+                                    text `${followMine.includes(p.id) ? "My builds only" : "All builds"}, ${p.monitoring.toLowerCase()}` class=BodyMedium
+                                      color="-exact-secondary-label"
+                                  row role="radiogroup" aria-label=`Follow ${p.name}`
+                                    button role="radio" aria-checked=(not followMine.includes(p.id)) press=setFollow(p.id, false) testId=`follow-all-${p.id}`
+                                      text "All"
+                                    button role="radio" aria-checked=followMine.includes(p.id) press=setFollow(p.id, true) testId=`follow-mine-${p.id}`
+                                      text "Mine"
+                            SectionTitle(title="Deploys")
+                            column padding="0 16px"
+                              InfoTile(label="Production branches", value=settings.productionBranches, i=0, n=1)
+                            SectionTitle(title="Appearance")
+                            column padding="0 16px"
+                              column
+                                row role="radiogroup" aria-label="Appearance"
+                                  button role="radio" aria-checked=(appearance == "system") press=setAppearance("system") testId="appearance-system" flex=1
+                                    text "System"
+                                  button role="radio" aria-checked=(appearance == "light") press=setAppearance("light") testId="appearance-light" flex=1
+                                    text "Light"
+                                  button role="radio" aria-checked=(appearance == "dark") press=setAppearance("dark") testId="appearance-dark" flex=1
+                                    text "Dark"
+                            column padding="24px 16px 32px"
+                              button appearance="none" press=signOut testId="sign-out" display="flex" align-items="center" gap=16
+                                padding="0 16px" min-height=56 box-sizing="border-box" border-radius=20 background-color="-exact-secondary-grouped-background"
+                                image "symbol:icon.logout" width="1.5rem" height="1.5rem" color="status.fail" aria-hidden=true
+                                text "Sign out" class=BodyLarge color="status.fail"
+                      else
+                        list id=`content-${e.id}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0 testId="settings-list"
+                          section
+                            row gap=12 align-items="center"
+                              column flex=1 min-width=0
+                                text settings.account font-weight=600 testId="account"
+                                text "Signed in with Google" color="-exact-secondary-label"
+                          section
+                            header
+                              text "Connections"
+                            for cn in settings.connections key=cn.id
+                              row gap=12 align-items="center" testId=`connection-${cn.id}`
+                                image providerIcon(cn.provider) aria-hidden=true
+                                column flex=1 min-width=0
+                                  text cn.label
+                                  text (cn.healthy ? cn.providerLabel : `${cn.providerLabel}: needs reconnecting`)
+                                    color=(cn.healthy ? "-exact-secondary-label" : "-exact-system-red")
+                                if not cn.healthy
+                                  button press=reconnect(cn.providerLabel) testId=`reconnect-${cn.id}`
+                                    text "Reconnect"
+                          section
+                            header
+                              text "Notify me when a run"
+                            row
+                              text "Needs approval" flex=1
+                              input type="checkbox" switch checked=notifyApproval change=setApproval aria-label="Needs approval" testId="notify-approval"
+                            row
+                              text "Fails" flex=1
+                              input type="checkbox" switch checked=notifyFailure change=setFailure aria-label="Fails" testId="notify-failure"
+                            row
+                              text "Succeeds" flex=1
+                              input type="checkbox" switch checked=notifySuccess change=setSuccess aria-label="Succeeds" testId="notify-success"
+                            row
+                              text "Starts" flex=1
+                              input type="checkbox" switch checked=notifyStarted change=setStarted aria-label="Starts" testId="notify-started"
+                          section
+                            header
+                              text "Follow"
+                            for p in settings.projects key=p.id
+                              row gap=8 align-items="center"
+                                text p.name flex=1
+                                row role="radiogroup" aria-label=`Follow ${p.name}`
+                                  button role="radio" aria-checked=(not followMine.includes(p.id)) press=setFollow(p.id, false) testId=`follow-all-${p.id}`
+                                    text "All"
+                                  button role="radio" aria-checked=followMine.includes(p.id) press=setFollow(p.id, true) testId=`follow-mine-${p.id}`
+                                    text "Mine"
+                          section
+                            header
+                              text "Deploys"
+                            row
+                              text "Production branches" flex=1
+                              text settings.productionBranches color="-exact-secondary-label"
+                          section
+                            header
+                              text "Appearance"
+                            row role="radiogroup" aria-label="Appearance"
+                              button role="radio" aria-checked=(appearance == "system") press=setAppearance("system") testId="appearance-system"
+                                text "System"
+                              button role="radio" aria-checked=(appearance == "light") press=setAppearance("light") testId="appearance-light"
+                                text "Light"
+                              button role="radio" aria-checked=(appearance == "dark") press=setAppearance("dark") testId="appearance-dark"
+                                text "Dark"
+                          section
+                            button press=signOut destructive=true testId="sign-out"
+                              text "Sign out"
+                    else
+                      for r in findRun(home.runs, e.params.id) key=r.id
+                        if material
+                          column flex=1 min-height=0 timeline-scope="--bar"
+                            TopBar(title=r.branch, canBack=true, goBack=back)
+                              button popovertarget=`menu-${e.id}` aria-label="More actions" testId="run-more"
+                                image "symbol:icon.more"
+                            list id=`content-${e.id}` appearance="none" flex=1 min-height=0 testId="run-detail" scroll-timeline="--bar"
+                              column padding="4px 16px 0"
+                                column background-color=toneFill(r.tone) border-radius=28 padding="24px 20px 20px" gap=20 testId="run-hero"
+                                  row gap=16 align-items="center"
+                                    StatusBadge(tone=r.tone, size=56, label=r.statusTitle)
+                                    column flex=1 min-width=0
+                                      text r.statusTitle class=HeadlineEmphasized color=toneInk(r.tone) role="heading" aria-level=1 testId="run-status"
+                                      text `${r.projectName} on ${r.providerLabel}` class=BodyMedium color=toneInk(r.tone)
+                                  row gap=8 align-items="center"
+                                    image "symbol:icon.branch" width="1.25rem" height="1.25rem" color=toneInk(r.tone) aria-hidden=true
+                                    text r.branch class=TitleLarge color=toneInk(r.tone) flex=1 min-width=0 testId="run-branch"
+                                  if r.duration != ""
+                                    row gap=32 align-items="flex-end"
+                                      column
+                                        text r.durationLabel class=LabelMedium color=toneInk(r.tone)
+                                        text r.duration class=DisplayEmphasized color=toneInk(r.tone) font-variant-numeric="tabular-nums" testId="run-duration"
+                                      column padding-bottom=6
+                                        text "Started" class=LabelMedium color=toneInk(r.tone)
+                                        text r.started class=BodyLarge color=toneInk(r.tone)
+                                  if lead(r) == "deploy" or lead(r) == "approve"
+                                    row gap=8
+                                      button press=ask("reject", r.id) flex=1 testId="reject"
+                                        text "Reject"
+                                      button press=ask(lead(r), r.id) buttonStyle="filled" accent-color=toneAccent(r.tone) flex=1 testId=lead(r)
+                                        text actionLabel(lead(r), r)
+                                  if lead(r) == "retry"
+                                    button press=act("retry", r.id) buttonStyle="filled" accent-color=toneAccent(r.tone) testId="retry"
+                                      text "Retry"
+                                  if lead(r) == "cancel"
+                                    button press=act("cancel", r.id) testId="cancel"
+                                      text "Cancel workflow"
+                              if r.prNumber != ""
+                                SectionTitle(title="Pull request")
+                                column padding="0 16px"
+                                  row background-color="-exact-secondary-grouped-background" border-radius=20 gap=16 align-items="center" padding="8px 16px" min-height=72 box-sizing="border-box"
+                                    column width="2.5rem" height="2.5rem" min-width="2.5rem" border-radius="1.25rem" background-color="-exact-tertiary-grouped-background" align-items="center" justify-content="center"
+                                      image "symbol:icon.pr" width="1.25rem" height="1.25rem" color="-exact-label" aria-hidden=true
+                                    column flex=1 min-width=0
+                                      text r.prTitle class=TitleMedium
+                                      text `${r.prNumber} by ${r.author}` class=BodyMedium color="-exact-secondary-label"
+                              if r.jobs.length > 0
+                                SectionTitle(title="Workflow jobs")
+                                column padding="0 16px" gap=2 testId="jobs"
+                                  for j, i in r.jobs key=j.id
+                                    row gap=16 align-items="center" padding="0 16px" min-height=56 box-sizing="border-box" background-color="-exact-secondary-grouped-background"
+                                      border-top-left-radius=segTop(i, r.jobs.length) border-top-right-radius=segTop(i, r.jobs.length) border-bottom-left-radius=segBottom(i, r.jobs.length) border-bottom-right-radius=segBottom(i, r.jobs.length) testId=`job-${j.id}`
+                                      image toneIcon(j.tone) width="1.5rem" height="1.5rem" color=toneAccent(j.tone) aria-hidden=true
+                                      text j.name class=BodyLarge flex=1 min-width=0 white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+                                      if j.gate and j.tone == "hold"
+                                        button press=ask(lead(r), r.id) buttonStyle="tinted" testId="approve-job"
+                                          text (lead(r) == "deploy" ? "Deploy" : "Approve")
+                                      else
+                                        text j.statusTitle class=LabelMedium color=toneAccent(j.tone) white-space="nowrap"
+                              SectionTitle(title="Run information")
+                              column padding="0 16px 32px" gap=2
+                                for f, i in facts(r) key=f.label
+                                  InfoTile(label=f.label, value=f.value, i=i, n=facts(r).length)
+                            column id=`menu-${e.id}` popover="auto" role="menu"
+                              button press=act("open", r.id) popovertarget=`menu-${e.id}` popovertargetaction="hide" testId="menu-open"
+                                text `Open in ${r.providerLabel}`
+                              if r.prNumber != ""
+                                button press=act("pr", r.id) popovertarget=`menu-${e.id}` popovertargetaction="hide" testId="menu-pr"
+                                  text "Open pull request"
+                              button press=act("copy", r.id) popovertarget=`menu-${e.id}` popovertargetaction="hide" testId="menu-copy"
+                                text "Copy branch name"
+                              if r.actions.includes("cancel") and lead(r) != "cancel"
+                                button press=act("cancel", r.id) destructive=true popovertarget=`menu-${e.id}` popovertargetaction="hide"
+                                  testId="menu-cancel"
+                                  text "Cancel workflow"
+                        else
+                          list id=`content-${e.id}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0 testId="run-detail"
+                            section testId="run-hero"
+                              row gap=12 align-items="center"
+                                image toneIcon(r.tone) aria-hidden=true
+                                  color=(r.tone == "ok" ? "-exact-system-green" : r.tone == "fail" ? "-exact-system-red" : r.tone == "hold" ? "-exact-system-orange" : "-exact-secondary-label")
+                                column flex=1 min-width=0
+                                  text r.branch font-weight=600 testId="run-branch"
+                                  row gap=4
+                                    text r.statusTitle color="-exact-secondary-label" testId="run-status"
+                                    text `in ${r.projectName} on ${r.providerLabel}` color="-exact-secondary-label"
+                              if r.duration != ""
+                                row
+                                  text r.durationLabel flex=1
+                                  text r.duration color="-exact-secondary-label" testId="run-duration"
+                            if r.jobs.length > 0
+                              section testId="jobs"
+                                header
+                                  text "Workflow jobs"
+                                for j in r.jobs key=j.id
+                                  row gap=12 align-items="center" testId=`job-${j.id}`
+                                    image toneIcon(j.tone) aria-hidden=true
+                                    text j.name flex=1
+                                    text j.statusTitle color="-exact-secondary-label"
+                            section
+                              header
+                                text "Run information"
+                              row
+                                text "Provider" flex=1
+                                text r.providerLabel color="-exact-secondary-label"
+                              if r.environment != ""
+                                row
+                                  text "Environment" flex=1
+                                  text r.environment color="-exact-secondary-label"
+                              if r.author != ""
+                                row
+                                  text "Author" flex=1
+                                  text r.author color="-exact-secondary-label"
+                              if r.commit != ""
+                                row
+                                  text "Commit" flex=1
+                                  text r.commit color="-exact-secondary-label" font-family="monospace"
+                            if r.actions.length > 0
+                              section
+                                header
+                                  text "Run controls"
+                                for verb in r.actions key=verb
+                                  if verb == "retry" or verb == "cancel"
+                                    button press=act(verb, r.id) destructive=(verb == "cancel") testId=verb
+                                      text actionLabel(verb, r)
+                                  else
+                                    button press=ask(verb, r.id) destructive=(verb == "reject") testId=verb
+                                      text actionLabel(verb, r)
+        // One confirm for Deploy, Approve and Reject: iOS's alert, Android's basic dialog. The confirm button
+        // keeps the verb the person tapped, and the snackbar after it says what happened.
+        dialog id="confirm" role="alertdialog" aria-label=prompt.title testId="confirm-dialog"
+          text prompt.message
+          button press=act(asking, askingId) destructive=prompt.destructive commandfor="confirm" command="close" testId="confirm"
+            text prompt.confirm
+          button commandfor="confirm" command="close" testId="confirm-cancel"
+            text "Cancel"
+        // A snackbar (Material's: inverse surface, 4 dp corners, body medium), above the navigation bar.
+        // Mounted before it has words so screen readers hear each message (vocab toast).
+        row position="absolute" left=16 right=16 bottom=12
+          background-color="-exact-label" border-radius=4 pointer-events="none" min-height=(notice == "" ? 0 : 48) align-items="center"
+          padding=(notice == "" ? 0 : "14px 16px") opacity=(notice == "" ? 0 : 1)
+          translate=(notice == "" ? "0 16px" : "0 0") transition="opacity 150ms ease-out, translate 250ms cubic-bezier(0.2, 0, 0, 1)"
+          box-shadow="0 3px 6px rgba(0, 0, 0, 0.2)"
+          text notice class=BodyMedium color="-exact-background" aria-live="polite" testId="notice"
+      row role="tablist" testId="tabs" display=(signedIn ? "flex" : "none") appearance=(material ? "none" : "auto")
+        min-height=(material ? 64 : 0)
+        background-color=(material ? "-exact-secondary-grouped-background" : "transparent")
+        for name in ["projects", "activity", "settings"] key=name
+          if material
+            button role="tab" appearance="none" aria-controls=`panel-${name}` aria-selected=(nav.tab == name)
+              press=pick(name) testId=`tab-${name}` flex=1 display="flex" flex-direction="column" align-items="center"
+              justify-content="center" gap=4
+              column width="3.5rem" height="2rem" border-radius="1rem" align-items="center" justify-content="center"
+                background-color=(nav.tab == name ? "ButtonFace" : "transparent")
+                image tabIcon(name, nav.tab == name) width="1.5rem" height="1.5rem"
+                  color=(nav.tab == name ? "-exact-label" : "-exact-secondary-label") aria-hidden=true
+              text routeTitle(name) font-size="0.75rem" line-height="1rem" font-weight=(nav.tab == name ? 700 : 500)
+                color=(nav.tab == name ? "-exact-label" : "-exact-secondary-label")
+          else
+            button role="tab" aria-controls=`panel-${name}` aria-selected=(nav.tab == name) press=pick(name)
+              testId=`tab-${name}` flex=1
+              image appleIcon(name)
+              text routeTitle(name)

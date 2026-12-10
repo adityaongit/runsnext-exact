@@ -1,0 +1,52 @@
+forma runsnext
+
+// Build-status colours: Material 3 custom colours (tone 40 / 90 / 10 in light, 80 / 30 / 90 in dark),
+// which keep their meaning whatever the wallpaper's dynamic scheme is. Running uses the dynamic scheme.
+theme
+  status.ok = light-dark(#3b6939, #a1d39a)
+  status.ok.container = light-dark(#bcf0b4, #235024)
+  status.ok.on = light-dark(#002204, #bcf0b4)
+  status.fail = light-dark(#ba1a1a, #ffb4ab)
+  status.fail.container = light-dark(#ffdad6, #93000a)
+  status.fail.on = light-dark(#410002, #ffdad6)
+  status.hold = light-dark(#825500, #ffb951)
+  status.hold.container = light-dark(#ffddb3, #633f00)
+  status.hold.on = light-dark(#291800, #ffddb3)
+  status.on-accent = light-dark(#ffffff, #1d1b16)
+
+// Material Symbols, Rounded (Apache-2.0), written by tools/symbols.mjs from @iconify-json/material-symbols;
+// the provider marks are Simple Icons (CC0), written by tools/icons.mjs from react-icons.
+icons
+  icon.success = icon(sf "checkmark.circle.fill", svg "icons/success.svg")
+  icon.failed = icon(sf "xmark.circle.fill", svg "icons/failed.svg")
+  icon.hold = icon(sf "pause.circle.fill", svg "icons/hold.svg")
+  icon.running = icon(sf "arrow.triangle.2.circlepath", svg "icons/running.svg")
+  icon.queued = icon(sf "clock", svg "icons/queued.svg")
+  icon.canceled = icon(sf "nosign", svg "icons/canceled.svg")
+  icon.deploy = icon(sf "paperplane.fill", svg "icons/deploy.svg")
+  icon.open = icon(sf "arrow.up.right.square", svg "icons/open.svg")
+  icon.copy = icon(sf "doc.on.doc", svg "icons/copy.svg")
+  icon.person = icon(sf "person", svg "icons/person.svg")
+  icon.timer = icon(sf "timer", svg "icons/timer.svg")
+  icon.preview = icon(sf "globe", svg "icons/preview.svg")
+  icon.more = icon(sf "ellipsis.circle", svg "icons/more.svg")
+  icon.branch = icon(sf "arrow.triangle.branch", svg "icons/branch.svg")
+  icon.pr = icon(sf "arrow.triangle.pull", svg "icons/pr.svg")
+  icon.commit = icon(sf "smallcircle.filled.circle", svg "icons/commit.svg")
+  icon.circleci = icon(svg "icons/circleci.svg")
+  icon.vercel = icon(svg "icons/vercel.svg")
+  icon.bolt = icon(sf "bolt.fill", svg "icons/bolt.svg")
+  icon.check = icon(sf "checkmark", svg "icons/check.svg")
+  icon.play = icon(sf "play.fill", svg "icons/play.svg")
+  icon.warning = icon(sf "exclamationmark.triangle.fill", svg "icons/warning.svg")
+  icon.logout = icon(sf "rectangle.portrait.and.arrow.right", svg "icons/logout.svg")
+  icon.search = icon(sf "magnifyingglass", svg "icons/search.svg")
+  icon.bell = icon(sf "bell", svg "icons/bell.svg")
+  icon.follow = icon(sf "eye", svg "icons/follow.svg")
+  icon.back = icon(sf "chevron.backward", svg "icons/back.svg")
+  icon.close = icon(sf "xmark", svg "icons/close.svg")
+  icon.projects = icon(sf "square.grid.2x2.fill", svg "icons/projects.svg")
+  icon.projects-off = icon(sf "square.grid.2x2", svg "icons/projects-off.svg")
+  icon.activity = icon(sf "clock.arrow.circlepath", svg "icons/activity.svg")
+  icon.settings = icon(sf "gearshape.fill", svg "icons/settings.svg")
+  icon.settings-off = icon(sf "gearshape", svg "icons/settings-off.svg")
