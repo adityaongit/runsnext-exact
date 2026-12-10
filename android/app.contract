@@ -1,0 +1,210 @@
+// runsnext on Android: a skeleton of the iOS app's screens over static demo data.
+// Sign in (Google only), then three tabs, each its own stack:
+// Projects -> Project (its branches) -> Build (jobs and actions), Activity -> Build, Settings.
+// No networking yet: app.ts answers from copies of contracts/examples/*.json.
+use Badge, RowText from "exact:content"
+
+routes nav
+  tab projects "/"
+    project "/project/:id"
+    build "/build/:id"
+  tab activity "/activity"
+    activityBuild "/activity/build/:id"
+  tab settings "/settings"
+
+shape Job
+  id: string
+  name: string
+  status: string
+
+shape Build
+  id: string
+  projectId: string
+  projectName: string
+  provider: string
+  branch: string
+  status: string
+  commit: string
+  commitMessage: string
+  author: string
+  environment: string
+  updatedAt: string
+  jobs: Job[]
+  availableActions: string[]
+
+shape Project
+  id: string
+  name: string
+  builds: Build[]
+
+shape Preferences
+  success: bool
+  failure: bool
+  approval: bool
+  started: bool
+
+fn statusLabel(s: string): string = match s {
+  case "success" => "Succeeded",
+  case "failed" => "Failed",
+  case "running" => "Running",
+  case "approval" => "Needs approval",
+  case "canceled" => "Canceled",
+  else => s
+}
+fn statusTint(s: string): option<string> = match s {
+  case "success" => some("-exact-system-green"),
+  case "failed" => some("-exact-system-red"),
+  case "approval" => some("-exact-system-orange"),
+  case "running" => some("-exact-system-blue"),
+  else => none
+}
+fn providerLabel(p: string): string = p == "circleci" ? "CircleCI" : p == "vercel" ? "Vercel" : p
+fn byline(b: Build): string = [providerLabel(b.provider), b.author, b.commitMessage].filter(s => s != "").join(" · ")
+fn titleOf(projects: Project[], id: string): string = match first(projects.filter(p => p.id == id)) { case some(p) => p.name, case none => "" }
+
+component App
+  state signedIn = false persist
+  state notice = ""
+  resource projects = loadProjects() as shape Project[] else empty()
+  resource prefs = loadPreferences() as shape Preferences
+  derive builds = sortBy(projects.map(p => p.builds).flat(), b => b.updatedAt, "desc")
+  derive pending = builds.filter(b => b.status == "approval")
+
+  action signIn
+    signedIn = true
+  action signOut
+    signedIn = false
+    nav = select(nav, "projects")
+  action pick(name: string)
+    nav = select(nav, name)
+  action follow(url: string)
+    nav = go(nav, url)
+  action act(verb: string, b: Build)
+    notice = `${verb} sent for ${b.branch} (demo, nothing was called)`
+
+  view
+    main navigationKey=`${top(nav).id}` navigate=follow testId="app" width="100%" height="100%"
+      display="flex" flex-direction="column"
+      // Sign-in gates the whole app; it is not a screen the person navigates to and back from.
+      if not signedIn
+        column testId="sign-in" flex=1 align-items="center" justify-content="center" gap=16 padding=24
+          text "runsnext" role="heading" aria-level=1 font="-exact-large-title"
+          text "CircleCI and Vercel runs, approvals and deploys." color="-exact-secondary-label" text-align="center"
+          // ponytail: plain button until @exact/sign-in is wired (phase 4); then `exact-sign-in-button provider="google"`.
+          button press=signIn buttonStyle="filled" testId="google-sign-in"
+            text "Continue with Google"
+      // The tab bar stays in the tree while signed out (hidden), so every host finds the panels' routes.
+      column flex=1 min-height=0 position="relative" display=(signedIn ? "flex" : "none")
+        for t in nav.tabs key=t.name
+          column role="tabpanel" id=`panel-${t.name}` position="absolute" inset=0
+            for e in t.stack key=e.id
+              column navigationKey=`${e.id}` navigationScroll=`content-${e.id}` position="absolute" inset=0
+                display="flex" flex-direction="column"
+                // Signed out, the hidden panel must not project its title into the top app bar.
+                if signedIn
+                  header display="flex" align-items="center" gap=8 padding="8px 16px"
+                    text (e.name == "projects" ? "Projects" : e.name == "activity" ? "Activity" : e.name == "settings" ? "Settings" : e.name == "project" ? titleOf(projects, e.params.id) : "Run details")
+                      role="heading" aria-level=(t.stack.length == 1 ? 1 : 2) flex=1
+                match e.name
+                  case "projects"
+                    list id=`content-${e.id}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0 testId="projects-list"
+                      if pending.length > 0
+                        section
+                          header
+                            text "Pending approvals"
+                          for b in pending key=b.id
+                            link href=path("build", b.id) testId=`pending-${b.id}`
+                              RowText(title=b.projectName, detail=b.branch, value=none)
+                              image "symbol:forward-chevron"
+                      for p in projects key=p.id
+                        section
+                          header
+                            link href=path("project", p.id) testId=`project-${p.id}` min-height=48 display="flex" align-items="center"
+                              text p.name
+                          for b in p.builds key=b.id
+                            link href=path("build", b.id) testId=`build-${b.id}`
+                              RowText(title=b.branch, detail=byline(b), value=none)
+                              Badge(label=statusLabel(b.status), tint=statusTint(b.status))
+                  case "project"
+                    list id=`content-${e.id}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+                      for p in projects.filter(x => x.id == e.params.id) key=p.id
+                        section
+                          header
+                            text "Branches"
+                          for b in p.builds key=b.id
+                            link href=path("build", b.id) testId=`branch-${b.id}`
+                              RowText(title=b.branch, detail=byline(b), value=none)
+                              Badge(label=statusLabel(b.status), tint=statusTint(b.status))
+                  case "activity"
+                    list id=`content-${e.id}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0 testId="activity-list"
+                      section
+                        for b in builds key=b.id
+                          link href=path("activityBuild", b.id) testId=`activity-${b.id}`
+                            RowText(title=`${b.projectName} · ${b.branch}`, detail=`${statusLabel(b.status)} · ${b.updatedAt.slice(0, 16).replaceAll("T", " ")}`, value=none)
+                            image "symbol:forward-chevron"
+                  case "settings"
+                    list id=`content-${e.id}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0 testId="settings-list"
+                      section
+                        header
+                          text "Notify me when a run"
+                        row
+                          text "Needs approval" flex=1
+                          input type="checkbox" role="switch" checked=prefs.approval disabled=true aria-label="Needs approval"
+                        row
+                          text "Fails" flex=1
+                          input type="checkbox" role="switch" checked=prefs.failure disabled=true aria-label="Fails"
+                        row
+                          text "Succeeds" flex=1
+                          input type="checkbox" role="switch" checked=prefs.success disabled=true aria-label="Succeeds"
+                        row
+                          text "Starts" flex=1
+                          input type="checkbox" role="switch" checked=prefs.started disabled=true aria-label="Starts"
+                      section
+                        button press=signOut destructive=true testId="sign-out"
+                          text "Sign out"
+                  else
+                    list id=`content-${e.id}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+                      for b in builds.filter(x => x.id == e.params.id) key=b.id
+                        section
+                          row gap=8 align-items="center"
+                            RowText(title=b.branch, detail=`${b.projectName} · ${providerLabel(b.provider)}`, value=none)
+                            Badge(label=statusLabel(b.status), tint=statusTint(b.status))
+                        section
+                          header
+                            text "Workflow jobs"
+                          for j in b.jobs key=j.id
+                            RowText(title=j.name, detail="", value=some(statusLabel(j.status)))
+                        section
+                          header
+                            text "Run controls"
+                          row flex-wrap="wrap" gap=8 padding-top=8 padding-bottom=8
+                            button press=act("Approve", b) buttonStyle="filled" disabled=(not b.availableActions.includes("approve")) testId="approve"
+                              text "Approve"
+                            button press=act("Reject", b) buttonStyle="bordered" disabled=(not b.availableActions.includes("reject")) testId="reject"
+                              text "Reject"
+                            button press=act("Retry", b) buttonStyle="bordered" disabled=(not b.availableActions.includes("retry")) testId="retry"
+                              text "Retry"
+                            button press=act("Cancel", b) buttonStyle="bordered" destructive=true disabled=(not b.availableActions.includes("cancel")) testId="cancel"
+                              text "Cancel"
+                          footer
+                            text notice role="status" testId="notice"
+                        section
+                          header
+                            text "Run information"
+                          RowText(title="Provider", detail="", value=some(providerLabel(b.provider)))
+                          RowText(title="Environment", detail="", value=some(b.environment == "" ? "—" : b.environment))
+                          RowText(title="Author", detail="", value=some(b.author == "" ? "—" : b.author))
+                          RowText(title="Commit", detail="", value=some(b.commit == "" ? "—" : b.commit))
+      row role="tablist" testId="tabs" display=(signedIn ? "flex" : "none")
+        button role="tab" aria-controls="panel-projects" aria-selected=(nav.tab == "projects") press=pick("projects")
+          testId="tab-projects" flex=1
+          image "symbol:layers"
+          text "Projects"
+        button role="tab" aria-controls="panel-activity" aria-selected=(nav.tab == "activity") press=pick("activity")
+          testId="tab-activity" flex=1
+          image "symbol:activity"
+          text "Activity"
+        button role="tab" aria-controls="panel-settings" aria-selected=(nav.tab == "settings") press=pick("settings")
+          testId="tab-settings" flex=1
+          image "symbol:settings"
+          text "Settings"

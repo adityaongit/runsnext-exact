@@ -1,0 +1,48 @@
+test "Continue with Google opens Projects"
+  expect tree has "google-sign-in"
+  tap "google-sign-in"
+  clock data
+  expect tree has "projects-list"
+  expect state nav.tab == "projects"
+
+test "the tabs switch between Projects, Activity and Settings"
+  tap "google-sign-in"
+  clock data
+  tap "tab-activity"
+  expect state nav.tab == "activity"
+  expect tree has "activity-list"
+  tap "tab-settings"
+  expect state nav.tab == "settings"
+  expect tree has "settings-list"
+  tap "tab-projects"
+  expect state nav.tab == "projects"
+  expect tree has "projects-list"
+
+test "a project's branch opens its build, with jobs and actions"
+  tap "google-sign-in"
+  clock data
+  tap "project-github-com-example-mobile-api"
+  clock settle
+  tap "branch-00000000-0000-4000-8000-000000000003"
+  clock settle
+  expect tree has "approve"
+  tap "approve"
+  expect text "notice" == "Approve sent for feature/checkout (demo, nothing was called)"
+
+test "Activity opens a build detail"
+  tap "google-sign-in"
+  clock data
+  tap "tab-activity"
+  tap "activity-00000000-0000-4000-8000-000000000003"
+  clock settle
+  expect tree has "approve"
+  back
+  clock settle
+  expect tree has "activity-list"
+
+test "sign out returns to sign in"
+  tap "google-sign-in"
+  clock data
+  tap "tab-settings"
+  tap "sign-out"
+  expect tree has "google-sign-in"

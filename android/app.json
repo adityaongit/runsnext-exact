@@ -1,0 +1,21 @@
+{
+  "host": {
+    "web": {},
+    "android": {}
+  },
+  "deploy": {
+    "store": {
+      "web": "0"
+    }
+  },
+  "$schema": ".exact/checkout/scripts/app.schema.json",
+  "name": "runsnext",
+  "short_name": "runsnext",
+  "id": "dev.adityaongit.runsnext",
+  "start_url": "/",
+  "display": "standalone",
+  "app": {
+    "id": "dev.adityaongit.runsnext",
+    "name": "runsnext"
+  }
+}
