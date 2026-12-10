@@ -17,6 +17,17 @@ struct MenuRowActions {
     var opensDetails = false
 }
 
+/// Order controls for a repository header when more than one repository is shown.
+struct RepoReorderActions {
+    let canMoveUp: Bool
+    let canMoveDown: Bool
+    let canMoveToTop: Bool
+    let moveUp: () -> Void
+    let moveDown: () -> Void
+    let moveToTop: () -> Void
+    let openReorder: () -> Void
+}
+
 // MARK: - Repository section
 
 struct RepoCardSection: View {
@@ -28,6 +39,7 @@ struct RepoCardSection: View {
     /// section, and a last row offers every branch when only some are shown.
     var openProject: (() -> Void)?
     var branchCount: Int?
+    var reorder: RepoReorderActions?
 
     @State private var isExpanded = true
     @State private var isRepoLinkHovered = false
@@ -116,6 +128,12 @@ struct RepoCardSection: View {
             if let repoURL {
                 Button("Open repository on the web") { actions.openURL(repoURL) }
             }
+            if let reorder {
+                if reorder.canMoveToTop { Button(RunCopy.moveToTop, action: reorder.moveToTop) }
+                if reorder.canMoveUp { Button(RunCopy.moveUp, action: reorder.moveUp) }
+                if reorder.canMoveDown { Button(RunCopy.moveDown, action: reorder.moveDown) }
+                Button(RunCopy.reorderProjects, action: reorder.openReorder)
+            }
         }
         .contextMenu {
             if let project = card.circleCIProject {
@@ -123,6 +141,19 @@ struct RepoCardSection: View {
             }
             if let repoURL {
                 Button("Open Repository on the Web") { actions.openURL(repoURL) }
+            }
+            if let reorder {
+                Divider()
+                if reorder.canMoveToTop {
+                    Button(RunCopy.moveToTop, systemImage: "arrow.up.to.line", action: reorder.moveToTop)
+                }
+                if reorder.canMoveUp {
+                    Button(RunCopy.moveUp, systemImage: "arrow.up", action: reorder.moveUp)
+                }
+                if reorder.canMoveDown {
+                    Button(RunCopy.moveDown, systemImage: "arrow.down", action: reorder.moveDown)
+                }
+                Button("\(RunCopy.reorderProjects)…", systemImage: "arrow.up.arrow.down", action: reorder.openReorder)
             }
         }
     }

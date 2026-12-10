@@ -232,11 +232,13 @@ public struct ProjectSummary: Codable, Identifiable, Equatable {
     public var isWatched: Bool
     public let monitoringMode: MonitoringMode?
     public var followMode: ProjectFollowMode?
+    public var sortOrder: Int?
 
     public var effectiveFollowMode: ProjectFollowMode { followMode ?? .all }
 
     public init(id: String, connectionId: String, provider: Provider, name: String, repository: String?,
-                isWatched: Bool, monitoringMode: MonitoringMode? = nil, followMode: ProjectFollowMode? = nil) {
+                isWatched: Bool, monitoringMode: MonitoringMode? = nil, followMode: ProjectFollowMode? = nil,
+                sortOrder: Int? = nil) {
         self.id = id
         self.connectionId = connectionId
         self.provider = provider
@@ -245,6 +247,7 @@ public struct ProjectSummary: Codable, Identifiable, Equatable {
         self.isWatched = isWatched
         self.monitoringMode = monitoringMode
         self.followMode = followMode
+        self.sortOrder = sortOrder
     }
 }
 

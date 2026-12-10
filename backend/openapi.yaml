@@ -699,6 +699,52 @@
         }
       }
     },
+    "/v1/projects/order": {
+      "put": {
+        "summary": "Set the display order for the authenticated account's projects",
+        "security": [{ "session": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "projectIds": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 100,
+                    "items": { "type": "string", "format": "uuid" }
+                  }
+                },
+                "required": ["projectIds"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "projectIds": {
+                      "type": "array",
+                      "items": { "type": "string", "format": "uuid" }
+                    }
+                  },
+                  "required": ["projectIds"]
+                }
+              }
+            }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "description": "Error", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
     "/v1/projects/{id}/watch": {
       "put": {
         "summary": "Set watched state and/or per-project follow mode; default maximum ten projects",
@@ -1600,6 +1646,16 @@
           },
           "isWatched": {
             "type": "boolean"
+          },
+          "sortOrder": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [

@@ -7,8 +7,16 @@ struct ManageProjectsView: View {
     @State private var query = ""
     @State private var changingProjectID: String?
     @State private var connectionProvider: Provider?
+    @State private var showingReorder = false
 
     private var watchedCount: Int { store.projects.filter(\.isWatched).count }
+    private var watchedCardCount: Int {
+        WorkspacePresentation.build(
+            projects: store.projects,
+            builds: [],
+            productionBranches: store.preferences.effectiveProductionBranches
+        ).repoCards.count
+    }
     private var filteredProjects: [ProjectSummary] {
         store.projects.filter {
             query.isEmpty || $0.name.localizedStandardContains(query)
@@ -16,7 +24,13 @@ struct ManageProjectsView: View {
                 || $0.provider.title.localizedStandardContains(query)
         }.sorted { left, right in
             if left.isWatched != right.isWatched { return left.isWatched }
-            return left.name.localizedStandardCompare(right.name) == .orderedAscending
+            switch (left.sortOrder, right.sortOrder) {
+            case let (l?, r?) where l != r: return l < r
+            case (_?, nil): return true
+            case (nil, _?): return false
+            default:
+                return left.name.localizedStandardCompare(right.name) == .orderedAscending
+            }
         }
     }
 
@@ -27,6 +41,12 @@ struct ManageProjectsView: View {
                     Text("\(watchedCount) of \(store.watchLimit)").monospacedDigit().foregroundStyle(Palette.textMuted)
                 }
                 .font(RunType.rowBody)
+                if watchedCardCount > 1 {
+                    Button { showingReorder = true } label: {
+                        Label(RunCopy.reorderProjects, systemImage: "arrow.up.arrow.down")
+                            .font(RunType.rowBody)
+                    }
+                }
             } footer: {
                 Text(watchedCount >= store.watchLimit ? "Turn off a project before watching another." : "Choose the projects you want to monitor and receive alerts for.")
                     .foregroundStyle(Color.secondaryText)
@@ -76,6 +96,7 @@ struct ManageProjectsView: View {
             }
         }
         .sheet(item: $connectionProvider) { ConnectionView(provider: $0) }
+        .sheet(isPresented: $showingReorder) { ReorderProjectsSheet() }
     }
 
     private var connectMenu: some View {

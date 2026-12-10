@@ -138,4 +138,28 @@ final class ParityPresentationTests: XCTestCase {
         XCTAssertNil(SafeLink.buildID(URL(string: "buildnotifier://build?id=abc-123")!))
         XCTAssertEqual(SafeLink.build("abc-123").scheme, "runsnext")
     }
+
+    func testWorkspacePresentationHonorsSortOrderAndReorderHelpers() {
+        let projects = [
+            ProjectSummary(id: "p-alpha", connectionId: "c1", provider: .circleci, name: "alpha", repository: "https://github.com/org/alpha", isWatched: true, sortOrder: 2),
+            ProjectSummary(id: "p-beta", connectionId: "c1", provider: .circleci, name: "beta", repository: "https://github.com/org/beta", isWatched: true, sortOrder: 0),
+            ProjectSummary(id: "p-beta-v", connectionId: "c2", provider: .vercel, name: "beta-web", repository: "https://github.com/org/beta", isWatched: true, sortOrder: 1),
+            ProjectSummary(id: "p-gamma", connectionId: "c1", provider: .circleci, name: "gamma", repository: "https://github.com/org/gamma", isWatched: true),
+        ]
+        let presentation = WorkspacePresentation.build(projects: projects, builds: [], productionBranches: ProductionBranches.defaults)
+        XCTAssertEqual(presentation.repoCards.map(\.title), ["beta", "alpha", "gamma"])
+
+        let movedTop = WorkspacePresentation.movingCardToTop(presentation.repoCards[2].id, in: presentation.repoCards)
+        XCTAssertEqual(movedTop.map(\.title), ["gamma", "beta", "alpha"])
+
+        let movedUp = WorkspacePresentation.movingCard(movedTop[2].id, by: -1, in: movedTop)
+        XCTAssertEqual(movedUp.map(\.title), ["gamma", "alpha", "beta"])
+
+        let ids = WorkspacePresentation.reorderedProjectIDs(from: movedUp)
+        XCTAssertEqual(ids, ["p-gamma", "p-alpha", "p-beta", "p-beta-v"])
+
+        let applied = WorkspacePresentation.applyingOrder(ids, to: projects)
+        let rebuilt = WorkspacePresentation.build(projects: applied, builds: [], productionBranches: ProductionBranches.defaults)
+        XCTAssertEqual(rebuilt.repoCards.map(\.title), ["gamma", "alpha", "beta"])
+    }
 }

@@ -11,6 +11,7 @@ interface WorkspaceRows {
     projects: {
         id: string; connectionId: string; provider: Provider; name: string; repository: string | null;
         isWatched: boolean; monitoringMode: 'legacy' | 'webhook' | 'manual'; followMode: 'all' | 'mine';
+        sortOrder: number | null;
     }[];
     preferences: WorkspacePreferences;
     armedBuildIds: string[];
@@ -23,7 +24,7 @@ interface WorkspaceRows {
 const readWorkspace = `
     WITH owner AS MATERIALIZED (
         SELECT a.preferences || jsonb_build_object('productionBranches',to_jsonb(a.production_branches)) AS preferences,
-            format('"workspace-3-%s-%s-%s"',a.id,r.revision,$3::text) AS etag
+            format('"workspace-4-%s-%s-%s"',a.id,r.revision,$3::text) AS etag
         FROM accounts a JOIN workspace_revisions r ON r.account_id=a.id WHERE a.id=$1
     )
     SELECT etag,CASE WHEN NOT ('*'=ANY($2::text[]) OR etag=ANY($2::text[])) THEN
@@ -35,11 +36,11 @@ const readWorkspace = `
             'projects',COALESCE((SELECT jsonb_agg(jsonb_build_object(
                 'id',p.id,'connectionId',p.connection_id,'provider',c.provider,'name',p.name,
                 'repository',p.repository,'isWatched',p.watched,'monitoringMode',p.monitoring_mode,
-                'followMode',p.follow_mode
-            ) ORDER BY p.name,p.id) FROM projects p JOIN connections c ON c.id=p.connection_id WHERE c.account_id=$1),'[]'::jsonb),
+                'followMode',p.follow_mode,'sortOrder',p.sort_order
+            ) ORDER BY p.sort_order NULLS LAST,p.name,p.id) FROM projects p JOIN connections c ON c.id=p.connection_id WHERE c.account_id=$1),'[]'::jsonb),
             'armedBuildIds',COALESCE((SELECT jsonb_agg(build_id ORDER BY armed_at,build_id)
                 FROM auto_approvals WHERE account_id=$1),'[]'::jsonb),
-            'repositoryProjects',COALESCE((SELECT jsonb_agg(to_jsonb(project) ORDER BY project.name,project.id)
+            'repositoryProjects',COALESCE((SELECT jsonb_agg(to_jsonb(project) ORDER BY project.sort_order NULLS LAST,project.name,project.id)
                 FROM (${repositoryProjectRows}) project),'[]'::jsonb)
         ) END AS data
     FROM owner`;

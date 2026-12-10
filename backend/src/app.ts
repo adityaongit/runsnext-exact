@@ -182,6 +182,10 @@ export function createApp(deps: AppDependencies) {
         await webhooks.refresh(c.get('accountId'), UUID.parse(c.req.param('id')));
         return c.body(null, 204);
     });
+    app.put('/v1/projects/order', requireSession, writeLimit, async c => {
+        const { projectIds } = await json(c, z.object({ projectIds: z.array(UUID).min(1).max(100) }).strict());
+        return c.json(await connections.reorderProjects(c.get('accountId'), projectIds));
+    });
     app.put('/v1/projects/:id/watch', requireSession, writeLimit, async c => {
         const input = await json(c, z.object({
             isWatched: z.boolean().optional(),

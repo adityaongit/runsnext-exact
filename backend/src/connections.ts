@@ -13,7 +13,7 @@ export const reconnectProjectError = 'Reconnect the provider account.';
 const connectionJSON = (connection: Connection) => ({ id: connection.id, provider: connection.provider, label: connection.label, needsReconnect: connection.needs_reconnect });
 const projectJSON = (project: Project, provider: Provider) => ({
     id: project.id, connectionId: project.connection_id, provider, name: project.name, repository: project.repository,
-    isWatched: project.watched, followMode: project.follow_mode ?? 'all',
+    isWatched: project.watched, followMode: project.follow_mode ?? 'all', sortOrder: project.sort_order ?? null,
 });
 // For a provider call made inside a transaction, which cannot run this module's reconnect bookkeeping.
 export const providerAccess = (connection: Connection): ProviderAccess => ({ provider: connection.provider,
@@ -101,7 +101,7 @@ export class Connections {
                         IS DISTINCT FROM (EXCLUDED.name,EXCLUDED.repository,EXCLUDED.metadata)`,
                     [connection.id, JSON.stringify(candidates.slice(start, start + 250))]);
             }
-            const projects = await tx.query<Project>('SELECT * FROM projects WHERE connection_id=$1 ORDER BY name,id', [connection.id]);
+            const projects = await tx.query<Project>('SELECT * FROM projects WHERE connection_id=$1 ORDER BY sort_order NULLS LAST,name,id', [connection.id]);
             return { items: projects.rows.map(project => projectJSON(project, connection.provider)), watchLimit: watchLimit() };
         });
     }
@@ -119,6 +119,7 @@ export class Connections {
                 const count = await one<{ count: string }>(tx, 'SELECT count(*)::text AS count FROM projects p JOIN connections c ON c.id=p.connection_id WHERE c.account_id=$1 AND p.watched AND p.id<>$2', [accountId, project.id]);
                 if (nextWatched && Number(count?.count) >= watchLimit()) throw new ApiError(422, 'watch_limit', 'The watched project limit has been reached.');
                 await tx.query(`UPDATE projects SET watched=$2,follow_mode=$4,
+                    sort_order=CASE WHEN $2 THEN sort_order ELSE NULL END,
                     baseline_at=CASE WHEN $2 AND monitoring_mode='webhook' THEN now() ELSE NULL END,
                     monitoring_since=now(),next_poll_at=now(),lease_id=NULL,lease_until=NULL,
                     monitoring_mode=CASE WHEN $2 AND $3 AND monitoring_mode='legacy' THEN 'manual' ELSE monitoring_mode END
@@ -131,9 +132,45 @@ export class Connections {
             } else {
                 await tx.query('UPDATE projects SET follow_mode=$2 WHERE id=$1', [project.id, nextFollowMode]);
             }
-            return { ...current, watched: nextWatched, follow_mode: nextFollowMode };
+            return { ...current, watched: nextWatched, follow_mode: nextFollowMode, sort_order: nextWatched ? current.sort_order : null };
         });
         return projectJSON(updated, connection.provider);
+    }
+
+    async reorderProjects(accountId: string, projectIds: string[]) {
+        const parsed = projectIds.map(id => uuid.parse(id));
+        if (!parsed.length || new Set(parsed).size !== parsed.length) {
+            throw new ApiError(400, 'invalid_request', 'Provide a non-empty list of unique project IDs.');
+        }
+        return this.db.transaction(async tx => {
+            await tx.query('SELECT id FROM accounts WHERE id=$1 FOR NO KEY UPDATE', [accountId]);
+            const owned = await tx.query<{ id: string }>(
+                `SELECT p.id FROM projects p JOIN connections c ON c.id=p.connection_id
+                 WHERE c.account_id=$1 AND p.id=ANY($2::uuid[])`,
+                [accountId, parsed],
+            );
+            if (owned.rows.length !== parsed.length) {
+                throw new ApiError(404, 'not_found', 'Project not found.');
+            }
+            await tx.query(
+                `UPDATE projects AS p
+                 SET sort_order = ordered.position - 1
+                 FROM unnest($1::uuid[]) WITH ORDINALITY AS ordered(id, position)
+                 WHERE p.id = ordered.id`,
+                [parsed],
+            );
+            await tx.query(
+                `WITH remaining AS (
+                     SELECT p.id, ROW_NUMBER() OVER (ORDER BY p.sort_order NULLS LAST, p.name, p.id) AS pos
+                     FROM projects p JOIN connections c ON c.id=p.connection_id
+                     WHERE c.account_id=$1 AND p.watched AND NOT (p.id = ANY($2::uuid[]))
+                 )
+                 UPDATE projects p SET sort_order = $3 + remaining.pos - 1
+                 FROM remaining WHERE p.id = remaining.id`,
+                [accountId, parsed, parsed.length],
+            );
+            return { projectIds: parsed };
+        });
     }
 
     async detail(owned: OwnedBuild) {

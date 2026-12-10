@@ -106,6 +106,10 @@ public struct MergedRepoCardModel: Identifiable, Equatable {
         circleCIProject ?? vercelProjects[0]
     }
 
+    public var sortOrder: Int? {
+        projects.compactMap(\.sortOrder).min()
+    }
+
     public var providersLabel: String {
         var names: [String] = []
         if circleCIProject != nil { names.append(Provider.circleci.title) }
@@ -287,8 +291,14 @@ public struct WorkspacePresentation: Equatable {
         }
 
         cards.sort { lhs, rhs in
-            let comparison = lhs.title.localizedCaseInsensitiveCompare(rhs.title)
-            return comparison == .orderedSame ? lhs.id < rhs.id : comparison == .orderedAscending
+            switch (lhs.sortOrder, rhs.sortOrder) {
+            case let (l?, r?) where l != r: return l < r
+            case (_?, nil): return true
+            case (nil, _?): return false
+            default:
+                let comparison = lhs.title.localizedCaseInsensitiveCompare(rhs.title)
+                return comparison == .orderedSame ? lhs.id < rhs.id : comparison == .orderedAscending
+            }
         }
 
         // Deduplicate deploy holds to the newest per (projectId, branch, environment).
@@ -318,6 +328,49 @@ public struct WorkspacePresentation: Equatable {
             attentionRuns: attention,
             recentRuns: recent
         )
+    }
+
+    public static func reorderedProjectIDs(from cards: [MergedRepoCardModel]) -> [String] {
+        cards.flatMap { $0.projects.map(\.id) }
+    }
+
+    public static func applyingOrder(_ projectIDs: [String], to projects: [ProjectSummary]) -> [ProjectSummary] {
+        let rank = Dictionary(uniqueKeysWithValues: projectIDs.enumerated().map { ($1, $0) })
+        return projects.map { project in
+            var copy = project
+            if let index = rank[project.id] {
+                copy.sortOrder = index
+            }
+            return copy
+        }
+    }
+
+    public static func movingCard(_ cardID: String, to destinationID: String, in cards: [MergedRepoCardModel]) -> [MergedRepoCardModel] {
+        guard cardID != destinationID,
+              let from = cards.firstIndex(where: { $0.id == cardID }),
+              let to = cards.firstIndex(where: { $0.id == destinationID }) else { return cards }
+        var updated = cards
+        let moved = updated.remove(at: from)
+        updated.insert(moved, at: to)
+        return updated
+    }
+
+    public static func movingCard(_ cardID: String, by offset: Int, in cards: [MergedRepoCardModel]) -> [MergedRepoCardModel] {
+        guard offset != 0, let from = cards.firstIndex(where: { $0.id == cardID }) else { return cards }
+        let target = from + offset
+        guard cards.indices.contains(target) else { return cards }
+        var updated = cards
+        let moved = updated.remove(at: from)
+        updated.insert(moved, at: target)
+        return updated
+    }
+
+    public static func movingCardToTop(_ cardID: String, in cards: [MergedRepoCardModel]) -> [MergedRepoCardModel] {
+        guard let from = cards.firstIndex(where: { $0.id == cardID }), from > 0 else { return cards }
+        var updated = cards
+        let moved = updated.remove(at: from)
+        updated.insert(moved, at: 0)
+        return updated
     }
 
     public static func normalizedRepoKey(_ repository: String?) -> String? {

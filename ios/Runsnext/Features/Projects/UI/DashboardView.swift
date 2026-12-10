@@ -16,6 +16,7 @@ struct DashboardView: View {
     @State private var prompt: DashboardPrompt?
     @State private var preparingID: String?
     @State private var redeploy: RedeployTarget?
+    @State private var showingReorder = false
 
     private var presentation: WorkspacePresentation {
         WorkspacePresentation.build(
@@ -103,7 +104,7 @@ struct DashboardView: View {
                     approvalsSection(approvals)
                 }
                 ForEach(Array(visible.enumerated()), id: \.element.id) { index, card in
-                    repositorySection(card, isFirst: index == 0, isLast: index == visible.count - 1)
+                    repositorySection(card, index: index, cards: visible)
                 }
             }
         }
@@ -113,6 +114,13 @@ struct DashboardView: View {
         .navigationTitle("Projects")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            if cards.count > 1 {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showingReorder = true } label: {
+                        Label(RunCopy.reorderProjects, systemImage: "arrow.up.arrow.down")
+                    }
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Picker("Build status", selection: $filter) {
@@ -131,6 +139,9 @@ struct DashboardView: View {
         .refreshable { await store.refresh() }
         .sheet(item: $redeploy) { target in
             DeployView(projectID: target.projectID, branch: target.branch)
+        }
+        .sheet(isPresented: $showingReorder) {
+            ReorderProjectsSheet()
         }
         // A modal alert keeps taps outside the confirmation away from the list's navigation links.
         .alert(
@@ -222,7 +233,9 @@ struct DashboardView: View {
         }
     }
 
-    private func repositorySection(_ card: MergedRepoCardModel, isFirst: Bool, isLast: Bool) -> some View {
+    private func repositorySection(_ card: MergedRepoCardModel, index: Int, cards: [MergedRepoCardModel]) -> some View {
+        let isLast = index == cards.count - 1
+        let canReorder = !isFiltering && cards.count > 1
         let rows = isFiltering ? card.matchingBranches(search: search, filter: filter) : card.branches
         let shown = Array(rows.prefix(Self.branchesPerRepository))
         return Section {
@@ -258,6 +271,42 @@ struct DashboardView: View {
                 RepositoryHeaderRow(card: card)
             }
             .buttonStyle(.plain)
+            .contextMenu {
+                if canReorder {
+                    if index > 1 {
+                        Button(RunCopy.moveToTop, systemImage: "arrow.up.to.line") {
+                            Task { await store.moveProjectToTop(card.id, in: cards) }
+                        }
+                    }
+                    if index > 0 {
+                        Button(RunCopy.moveUp, systemImage: "arrow.up") {
+                            Task { await store.moveProject(card.id, by: -1, in: cards) }
+                        }
+                    }
+                    if !isLast {
+                        Button(RunCopy.moveDown, systemImage: "arrow.down") {
+                            Task { await store.moveProject(card.id, by: 1, in: cards) }
+                        }
+                    }
+                    Button("\(RunCopy.reorderProjects)…", systemImage: "arrow.up.arrow.down") {
+                        showingReorder = true
+                    }
+                }
+            }
+            .accessibilityActions {
+                if canReorder {
+                    if index > 1 {
+                        Button(RunCopy.moveToTop) { Task { await store.moveProjectToTop(card.id, in: cards) } }
+                    }
+                    if index > 0 {
+                        Button(RunCopy.moveUp) { Task { await store.moveProject(card.id, by: -1, in: cards) } }
+                    }
+                    if !isLast {
+                        Button(RunCopy.moveDown) { Task { await store.moveProject(card.id, by: 1, in: cards) } }
+                    }
+                    Button(RunCopy.reorderProjects) { showingReorder = true }
+                }
+            }
             .runSectionInsets()
         } footer: {
             if isLast && !isFiltering { FreshnessView(date: store.updatedAt, offline: store.isOffline) }

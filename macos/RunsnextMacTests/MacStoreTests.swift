@@ -298,6 +298,72 @@ final class MacStoreTests: XCTestCase {
         XCTAssertEqual(results.map(\.outcome), [.switched, .setupRequired, .pending])
     }
 
+    func testReorderingProjectsPostsOrderAndRollsBackOnError() async throws {
+        var sentBodies: [[String: Any]] = []
+        var failOrder = false
+        var orderMap: [String: Int] = [:]
+        func workspaceJSON() -> String {
+            func project(_ id: String, _ name: String) -> String {
+                let order = orderMap[id].map(String.init) ?? "null"
+                return """
+                { "id": "\(id)", "connectionId": "c1", "provider": "circleci", "name": "\(name)", "repository": "https://github.com/org/\(name)", "isWatched": true, "monitoringMode": "webhook", "followMode": "all", "sortOrder": \(order) }
+                """
+            }
+            return """
+            {
+              "connections": [{ "id": "c1", "provider": "circleci", "label": "octocat", "needsReconnect": false }],
+              "projects": [\(project("p1", "api-console")), \(project("p2", "cache-purge")), \(project("p3", "shepherd"))],
+              "preferences": { "success": true, "failure": true, "approval": true, "started": false },
+              "armedBuildIds": [],
+              "watchLimit": 10,
+              "repositories": { "items": [], "updatedAt": "2026-10-16T08:03:00Z" }
+            }
+            """
+        }
+
+        MacMockURLProtocol.handler = { request in
+            let path = request.url?.path ?? ""
+            if path == "/v1/workspace" { return (200, Data(workspaceJSON().utf8)) }
+            if path == "/v1/projects/order", request.httpMethod == "PUT" {
+                let body = try JSONSerialization.jsonObject(with: Self.body(of: request)) as? [String: Any] ?? [:]
+                sentBodies.append(body)
+                if failOrder {
+                    return (500, Data(#"{"error":{"code":"internal_error","message":"Order failed"}}"#.utf8))
+                }
+                if let ids = body["projectIds"] as? [String] {
+                    orderMap = Dictionary(uniqueKeysWithValues: ids.enumerated().map { ($1, $0) })
+                }
+                return (200, Data(#"{"projectIds":[]}"#.utf8))
+            }
+            return (404, Data(#"{"error":{"code":"not_found","message":"Not found"}}"#.utf8))
+        }
+        defer { MacMockURLProtocol.handler = nil }
+
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MacMockURLProtocol.self]
+        let client = APIClient(baseURL: URL(string: "https://runsnext.example"), session: URLSession(configuration: config), vault: MacStubSession())
+        let store = MacStore(api: client)
+
+        let loaded = expectation(description: "Workspace loaded")
+        store.presentationDidChange = { presentation in
+            if presentation.repoCards.count == 3 { loaded.fulfill() }
+        }
+        store.updateVisibility(windowVisible: true, popoverVisible: false)
+        await fulfillment(of: [loaded], timeout: 3)
+        store.presentationDidChange = nil
+
+        XCTAssertEqual(store.repoCards.map(\.title), ["api-console", "cache-purge", "shepherd"])
+
+        await store.moveProjectToTop(store.repoCards[2].id)
+        XCTAssertEqual(store.repoCards.map(\.title), ["shepherd", "api-console", "cache-purge"])
+        XCTAssertEqual(sentBodies.first?["projectIds"] as? [String], ["p3", "p1", "p2"])
+
+        failOrder = true
+        await store.moveProject(store.repoCards[0].id, by: 1)
+        XCTAssertEqual(store.repoCards.map(\.title), ["shepherd", "api-console", "cache-purge"])
+        XCTAssertEqual(store.presentedError, "Order failed")
+    }
+
     private static func body(of request: URLRequest) throws -> Data {
         if let data = request.httpBody { return data }
         let stream = try XCTUnwrap(request.httpBodyStream)

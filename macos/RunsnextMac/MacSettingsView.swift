@@ -18,6 +18,7 @@ struct MacSettingsView: View {
     @State private var deletingAccount = false
     @State private var loginStatus = SMAppService.mainApp.status
     @State private var confirmingSwitchAll = false
+    @State private var showingReorder = false
 
     var body: some View {
         Form {
@@ -88,6 +89,9 @@ struct MacSettingsView: View {
         }
         .sheet(item: $monitoringProject) { project in
             MacMonitoringSheet(store: store, project: project)
+        }
+        .sheet(isPresented: $showingReorder) {
+            MacReorderProjectsSheet(store: store)
         }
         .confirmationDialog("Disconnect Provider?", isPresented: Binding(
             get: { pendingDisconnect != nil },
@@ -161,11 +165,22 @@ struct MacSettingsView: View {
     }
 
     private func watchlist(_ projects: [ProjectSummary], limit: Int) -> some View {
-        Section {
-            if projects.isEmpty {
+        let sorted = projects.sorted { left, right in
+            if left.isWatched != right.isWatched { return left.isWatched }
+            switch (left.sortOrder, right.sortOrder) {
+            case let (l?, r?) where l != r: return l < r
+            case (_?, nil): return true
+            case (nil, _?): return false
+            default:
+                let comparison = left.name.localizedCaseInsensitiveCompare(right.name)
+                return comparison == .orderedSame ? left.id < right.id : comparison == .orderedAscending
+            }
+        }
+        return Section {
+            if sorted.isEmpty {
                 Text("Connect a provider to find projects.").foregroundStyle(.secondary)
             }
-            ForEach(projects) { project in
+            ForEach(sorted) { project in
                 HStack {
                     Toggle(isOn: Binding(get: { project.isWatched }, set: { enabled in
                         watchChanges.insert(project.id)
@@ -209,7 +224,15 @@ struct MacSettingsView: View {
                 }
             }
         } header: {
-            Text("Watched Projects")
+            HStack {
+                Text("Watched Projects")
+                Spacer()
+                if store.repoCards.count > 1 {
+                    Button("\(RunCopy.reorderProjects)…") { showingReorder = true }
+                        .buttonStyle(.link)
+                        .font(.caption)
+                }
+            }
         } footer: {
             Text("\(projects.filter(\.isWatched).count) of \(limit) projects watched")
         }

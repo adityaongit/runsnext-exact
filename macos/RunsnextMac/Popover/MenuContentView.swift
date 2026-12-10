@@ -1,6 +1,7 @@
 import AppKit
 import RunsnextClient
 import RunsnextCore
+import RunsnextDesign
 import SwiftUI
 
 /// The menu bar panel: deploy holds, approvals waiting on you, then each watched repository with
@@ -18,6 +19,8 @@ struct MenuContentView: View {
     @Environment(MenuMetrics.self) private var metrics
     @State private var isSearchExpanded = false
     @State private var searchText = ""
+    @State private var isReordering = false
+    @State private var dropTargetCardID: String?
     @State private var prompt: MenuPrompt?
     @State private var deployTarget: DeployTarget?
     @State private var preparingApprovalID: String?
@@ -89,6 +92,14 @@ struct MenuContentView: View {
 
                 HStack(spacing: 2) {
                     if store.isSignedIn {
+                        if store.repoCards.count > 1 {
+                            HeaderIconButton(
+                                systemName: "arrow.up.arrow.down",
+                                help: isReordering ? RunCopy.done : RunCopy.reorderProjects,
+                                isActive: isReordering,
+                                action: toggleReorder
+                            )
+                        }
                         HeaderIconButton(
                             systemName: isSearchExpanded ? "line.3.horizontal.decrease.circle.fill" : "magnifyingglass",
                             help: isSearchExpanded ? "Hide search" : "Search branches (S)",
@@ -248,6 +259,8 @@ struct MenuContentView: View {
                     }
                 )
             }
+        } else if isReordering {
+            reorderPanel
         } else {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
@@ -285,11 +298,53 @@ struct MenuContentView: View {
                     }
 
                     if !cards.isEmpty {
+                        let canReorder = trimmedSearch.isEmpty && cards.count > 1
                         ForEach(Array(cards.enumerated()), id: \.element.card.id) { index, item in
                             if index > 0 {
-                                Rectangle().fill(AppChrome.separator).frame(height: 1)
+                                Rectangle()
+                                    .fill(dropTargetCardID == item.card.id ? AppChrome.accent : AppChrome.separator)
+                                    .frame(height: dropTargetCardID == item.card.id ? 2 : 1)
+                            } else if dropTargetCardID == item.card.id {
+                                Rectangle().fill(AppChrome.accent).frame(height: 2)
                             }
-                            RepoCardSection(card: item.card, branches: item.branches, viewerLogins: store.viewerLogins, actions: rowActions)
+                            let reorderActions = canReorder ? RepoReorderActions(
+                                canMoveUp: index > 0,
+                                canMoveDown: index < cards.count - 1,
+                                canMoveToTop: index > 1,
+                                moveUp: { Task { await store.moveProject(item.card.id, by: -1) } },
+                                moveDown: { Task { await store.moveProject(item.card.id, by: 1) } },
+                                moveToTop: { Task { await store.moveProjectToTop(item.card.id) } },
+                                openReorder: { toggleReorder() }
+                            ) : nil
+                            RepoCardSection(
+                                card: item.card,
+                                branches: item.branches,
+                                viewerLogins: store.viewerLogins,
+                                actions: rowActions,
+                                reorder: reorderActions
+                            )
+                            .draggable(item.card.id) {
+                                Text(item.card.title)
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(AppChrome.hover))
+                            }
+                            .dropDestination(for: String.self) { dropped, _ in
+                                dropTargetCardID = nil
+                                guard canReorder, let sourceID = dropped.first else { return false }
+                                let reordered = WorkspacePresentation.movingCard(sourceID, to: item.card.id, in: store.repoCards)
+                                guard reordered.map(\.id) != store.repoCards.map(\.id) else { return false }
+                                Task { await store.reorderProjects(reordered) }
+                                return true
+                            } isTargeted: { targeted in
+                                guard canReorder else { return }
+                                if targeted {
+                                    dropTargetCardID = item.card.id
+                                } else if dropTargetCardID == item.card.id {
+                                    dropTargetCardID = nil
+                                }
+                            }
                         }
                     } else if !trimmedSearch.isEmpty {
                         ProviderEmptyStateCard(
@@ -307,6 +362,71 @@ struct MenuContentView: View {
             }
             .frame(maxHeight: .infinity)
         }
+    }
+
+    private var reorderPanel: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(RunCopy.reorderProjects)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(AppChrome.text)
+                        Text(RunCopy.reorderProjectsHelp)
+                            .font(.system(size: 11))
+                            .foregroundStyle(AppChrome.textMuted)
+                    }
+                    Spacer(minLength: 8)
+                    Button(RunCopy.done) {
+                        withAnimation(Motion.spring) { isReordering = false }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                }
+                .padding(.horizontal, RunMetrics.rowInset)
+                .padding(.top, 6)
+                .padding(.bottom, 4)
+
+                ForEach(Array(store.repoCards.enumerated()), id: \.element.id) { index, card in
+                    VStack(spacing: 0) {
+                        if dropTargetCardID == card.id {
+                            Rectangle().fill(AppChrome.accent).frame(height: 2).padding(.bottom, 4)
+                        }
+                        MenuReorderRow(
+                            card: card,
+                            canMoveUp: index > 0,
+                            canMoveDown: index < store.repoCards.count - 1,
+                            moveUp: { Task { await store.moveProject(card.id, by: -1) } },
+                            moveDown: { Task { await store.moveProject(card.id, by: 1) } }
+                        )
+                    }
+                    .draggable(card.id) {
+                        Text(card.title)
+                            .font(.system(size: 13, weight: .semibold))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(AppChrome.hover))
+                    }
+                    .dropDestination(for: String.self) { dropped, _ in
+                        dropTargetCardID = nil
+                        guard let sourceID = dropped.first else { return false }
+                        let reordered = WorkspacePresentation.movingCard(sourceID, to: card.id, in: store.repoCards)
+                        guard reordered.map(\.id) != store.repoCards.map(\.id) else { return false }
+                        Task { await store.reorderProjects(reordered) }
+                        return true
+                    } isTargeted: { targeted in
+                        if targeted {
+                            dropTargetCardID = card.id
+                        } else if dropTargetCardID == card.id {
+                            dropTargetCardID = nil
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+        }
+        .frame(maxHeight: .infinity)
     }
 
     private func welcome(title: String, message: String, actionTitle: String, action: @escaping () -> Void) -> some View {
@@ -441,7 +561,14 @@ struct MenuContentView: View {
         Task { await store.submitAction(prompt.action) }
     }
 
+    private func toggleReorder() {
+        if isSearchExpanded { closeSearch() }
+        dropTargetCardID = nil
+        withAnimation(Motion.spring) { isReordering.toggle() }
+    }
+
     private func toggleSearch() {
+        if isReordering { isReordering = false }
         isSearchExpanded ? closeSearch() : openSearch()
     }
 
@@ -460,12 +587,77 @@ struct MenuContentView: View {
     private func escape() {
         if prompt != nil { prompt = nil; return }
         if deployTarget != nil { deployTarget = nil; return }
+        if isReordering { withAnimation(Motion.spring) { isReordering = false }; return }
         if isSearchExpanded { closeSearch(); return }
         closePanel()
     }
 }
 
 // MARK: - Header and footer controls
+
+private struct MenuReorderRow: View {
+    let card: MergedRepoCardModel
+    let canMoveUp: Bool
+    let canMoveDown: Bool
+    let moveUp: () -> Void
+    let moveDown: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "line.3.horizontal")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(AppChrome.textMuted)
+                .frame(width: RunMetrics.statusColumn)
+                .accessibilityHidden(true)
+
+            Text(card.title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(AppChrome.text)
+                .lineLimit(1)
+                .truncationMode(.tail)
+
+            Text(card.providersLabel)
+                .font(Typography.sectionSubtitle)
+                .foregroundStyle(AppChrome.textMuted)
+                .lineLimit(1)
+                .fixedSize()
+
+            Spacer(minLength: 6)
+
+            HStack(spacing: 2) {
+                Button(action: moveUp) {
+                    Image(systemName: "chevron.up")
+                        .font(.system(size: 10, weight: .semibold))
+                        .frame(width: 22, height: 22)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(canMoveUp ? AppChrome.textSecondary : AppChrome.textMuted.opacity(0.35))
+                .disabled(!canMoveUp)
+                .help(RunCopy.moveUp)
+                .accessibilityLabel("\(RunCopy.moveUp) \(card.title)")
+
+                Button(action: moveDown) {
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 10, weight: .semibold))
+                        .frame(width: 22, height: 22)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(canMoveDown ? AppChrome.textSecondary : AppChrome.textMuted.opacity(0.35))
+                .disabled(!canMoveDown)
+                .help(RunCopy.moveDown)
+                .accessibilityLabel("\(RunCopy.moveDown) \(card.title)")
+            }
+        }
+        .padding(.horizontal, RunMetrics.rowInset)
+        .padding(.vertical, 8)
+        .background(RoundedRectangle(cornerRadius: AppChrome.radiusMedium, style: .continuous).fill(isHovered ? AppChrome.rowHover : Color.clear))
+        .contentShape(RoundedRectangle(cornerRadius: AppChrome.radiusMedium, style: .continuous))
+        .onHover { isHovered = $0 }
+        .animation(Motion.hover, value: isHovered)
+    }
+}
 
 private struct HeaderIconButton: View {
     let systemName: String

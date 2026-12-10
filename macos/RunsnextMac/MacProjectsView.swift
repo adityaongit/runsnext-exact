@@ -19,6 +19,8 @@ struct MacProjectsView: View {
     let confirmAction: (WorkspacePrompt) -> Void
 
     @State private var preparingApprovalID: String?
+    @State private var showingReorder = false
+    @State private var dropTargetCardID: String?
 
     var body: some View {
         if let card = store.repoCards.first(where: { $0.id == projectID || $0.projects.contains { $0.id == projectID } }) {
@@ -44,6 +46,14 @@ struct MacProjectsView: View {
                         .labelsHidden()
                         .fixedSize()
                     }
+                    if store.repoCards.count > 1 {
+                        ToolbarItem {
+                            Button { showingReorder = true } label: {
+                                Label(RunCopy.reorderProjects, systemImage: "arrow.up.arrow.down")
+                            }
+                            .help(RunCopy.reorderProjects)
+                        }
+                    }
                     ToolbarItem(placement: .primaryAction) {
                         Button { store.refreshVisible() } label: {
                             Label("Reload workspace", systemImage: "arrow.clockwise")
@@ -51,6 +61,9 @@ struct MacProjectsView: View {
                         .keyboardShortcut("r")
                         .disabled(store.loadingWorkspace)
                     }
+                }
+                .sheet(isPresented: $showingReorder) {
+                    MacReorderProjectsSheet(store: store)
                 }
         }
     }
@@ -127,11 +140,25 @@ struct MacProjectsView: View {
                             onShowDetails: { store.openBuild($0.id) }
                         )
                     }
+                    let canReorder = !isFiltering && matches.count > 1
                     ForEach(Array(matches.enumerated()), id: \.element.id) { index, card in
                         if index > 0 {
-                            Rectangle().fill(AppChrome.separator).frame(height: 1)
+                            Rectangle()
+                                .fill(dropTargetCardID == card.id ? AppChrome.accent : AppChrome.separator)
+                                .frame(height: dropTargetCardID == card.id ? 2 : 1)
+                        } else if dropTargetCardID == card.id {
+                            Rectangle().fill(AppChrome.accent).frame(height: 2)
                         }
                         let rows = isFiltering ? card.matchingBranches(search: search, filter: filter) : card.branches
+                        let reorderActions = canReorder ? RepoReorderActions(
+                            canMoveUp: index > 0,
+                            canMoveDown: index < matches.count - 1,
+                            canMoveToTop: index > 1,
+                            moveUp: { Task { await store.moveProject(card.id, by: -1) } },
+                            moveDown: { Task { await store.moveProject(card.id, by: 1) } },
+                            moveToTop: { Task { await store.moveProjectToTop(card.id) } },
+                            openReorder: { showingReorder = true }
+                        ) : nil
                         RepoCardSection(
                             card: card,
                             branches: Array(rows.prefix(Self.branchesPerRepository)),
@@ -142,8 +169,31 @@ struct MacProjectsView: View {
                                 showProjectHistory = false
                                 projectID = card.id
                             },
-                            branchCount: rows.count
+                            branchCount: rows.count,
+                            reorder: reorderActions
                         )
+                        .draggable(card.id) {
+                            Text(card.title)
+                                .font(.system(size: 13, weight: .semibold))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(AppChrome.hover))
+                        }
+                        .dropDestination(for: String.self) { dropped, _ in
+                            dropTargetCardID = nil
+                            guard canReorder, let sourceID = dropped.first else { return false }
+                            let reordered = WorkspacePresentation.movingCard(sourceID, to: card.id, in: store.repoCards)
+                            guard reordered.map(\.id) != store.repoCards.map(\.id) else { return false }
+                            Task { await store.reorderProjects(reordered) }
+                            return true
+                        } isTargeted: { targeted in
+                            guard canReorder else { return }
+                            if targeted {
+                                dropTargetCardID = card.id
+                            } else if dropTargetCardID == card.id {
+                                dropTargetCardID = nil
+                            }
+                        }
                     }
                 }
                 .padding(.horizontal, 12)
@@ -294,5 +344,73 @@ private struct MacRepoDetailView: View {
             .foregroundStyle(AppChrome.textMuted)
             .padding(.horizontal, RunMetrics.rowInset)
             .padding(.vertical, 6)
+    }
+}
+
+/// Drag-and-drop and keyboard-accessible sheet for ordering watched repositories across devices.
+struct MacReorderProjectsSheet: View {
+    let store: MacStore
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(RunCopy.reorderProjects).font(.headline)
+                    Text(RunCopy.reorderProjectsHelp).font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 12)
+                Button(RunCopy.done) { dismiss() }
+                    .keyboardShortcut(.defaultAction)
+            }
+            .padding(16)
+
+            Divider()
+
+            List {
+                ForEach(Array(store.repoCards.enumerated()), id: \.element.id) { index, card in
+                    HStack(spacing: 8) {
+                        Image(systemName: "line.3.horizontal")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(card.title).font(RunType.rowTitle)
+                            Text(card.providersLabel).font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 8)
+                        HStack(spacing: 4) {
+                            Button {
+                                Task { await store.moveProject(card.id, by: -1) }
+                            } label: {
+                                Image(systemName: "chevron.up")
+                            }
+                            .buttonStyle(.borderless)
+                            .disabled(index == 0)
+                            .help(RunCopy.moveUp)
+                            .accessibilityLabel("\(RunCopy.moveUp) \(card.title)")
+
+                            Button {
+                                Task { await store.moveProject(card.id, by: 1) }
+                            } label: {
+                                Image(systemName: "chevron.down")
+                            }
+                            .buttonStyle(.borderless)
+                            .disabled(index == store.repoCards.count - 1)
+                            .help(RunCopy.moveDown)
+                            .accessibilityLabel("\(RunCopy.moveDown) \(card.title)")
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+                .onMove { source, destination in
+                    var updated = store.repoCards
+                    updated.move(fromOffsets: source, toOffset: destination)
+                    Task { await store.reorderProjects(updated) }
+                }
+            }
+            .listStyle(.inset)
+        }
+        .frame(width: 380, height: 360)
     }
 }

@@ -462,6 +462,36 @@ final class MacStore {
         await refreshAfterChange()
     }
 
+    func reorderProjects(_ cards: [MergedRepoCardModel]) async {
+        guard let previous = workspace else { return }
+        let projectIDs = WorkspacePresentation.reorderedProjectIDs(from: cards)
+        guard !projectIDs.isEmpty else { return }
+        let updated = previous.replacing(projects: WorkspacePresentation.applyingOrder(projectIDs, to: previous.projects))
+        applyWorkspace(updated)
+        #if DEBUG
+        if demoDataScenario != nil { return }
+        #endif
+        do {
+            try await api.reorderProjects(projectIDs)
+            await refreshAfterChange()
+        } catch {
+            applyWorkspace(previous)
+            report(error)
+        }
+    }
+
+    func moveProject(_ cardID: String, by offset: Int) async {
+        let reordered = WorkspacePresentation.movingCard(cardID, by: offset, in: repoCards)
+        guard reordered.map(\.id) != repoCards.map(\.id) else { return }
+        await reorderProjects(reordered)
+    }
+
+    func moveProjectToTop(_ cardID: String) async {
+        let reordered = WorkspacePresentation.movingCardToTop(cardID, in: repoCards)
+        guard reordered.map(\.id) != repoCards.map(\.id) else { return }
+        await reorderProjects(reordered)
+    }
+
     func setAutoApprove(buildID: String, armed: Bool) async {
         guard isSignedIn else { return }
         do {

@@ -144,6 +144,38 @@ extension AppStore {
         } catch { if isCurrentAccount(epoch) { report(error) } }
     }
 
+    func reorderProjects(_ cards: [MergedRepoCardModel]) async {
+        let projectIDs = WorkspacePresentation.reorderedProjectIDs(from: cards)
+        guard !projectIDs.isEmpty else { return }
+        let previous = projects
+        projects = WorkspacePresentation.applyingOrder(projectIDs, to: projects)
+        if configuration.isDemo { return }
+        let epoch = accountEpoch
+        do {
+            try requireLiveAccount()
+            try await api.reorderProjects(projectIDs)
+            guard isCurrentAccount(epoch) else { return }
+            await reloadDashboard()
+        } catch {
+            if isCurrentAccount(epoch) {
+                projects = previous
+                report(error)
+            }
+        }
+    }
+
+    func moveProject(_ cardID: String, by offset: Int, in cards: [MergedRepoCardModel]) async {
+        let reordered = WorkspacePresentation.movingCard(cardID, by: offset, in: cards)
+        guard reordered.map(\.id) != cards.map(\.id) else { return }
+        await reorderProjects(reordered)
+    }
+
+    func moveProjectToTop(_ cardID: String, in cards: [MergedRepoCardModel]) async {
+        let reordered = WorkspacePresentation.movingCardToTop(cardID, in: cards)
+        guard reordered.map(\.id) != cards.map(\.id) else { return }
+        await reorderProjects(reordered)
+    }
+
     func savePreferences(_ value: NotificationPreferences) async {
         let epoch = accountEpoch
         do {

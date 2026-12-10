@@ -72,9 +72,15 @@ public struct ProjectCardModel: Identifiable {
         let byProject = Dictionary(grouping: builds, by: \.projectId)
         return projects.filter(\.isWatched).map {
             ProjectCardModel(project: $0, builds: byProject[$0.id] ?? [])
-        }.sorted {
-            let comparison = $0.project.name.localizedCaseInsensitiveCompare($1.project.name)
-            return comparison == .orderedSame ? $0.id < $1.id : comparison == .orderedAscending
+        }.sorted { lhs, rhs in
+            switch (lhs.project.sortOrder, rhs.project.sortOrder) {
+            case let (l?, r?) where l != r: return l < r
+            case (_?, nil): return true
+            case (nil, _?): return false
+            default:
+                let comparison = lhs.project.name.localizedCaseInsensitiveCompare(rhs.project.name)
+                return comparison == .orderedSame ? lhs.id < rhs.id : comparison == .orderedAscending
+            }
         }
     }
 

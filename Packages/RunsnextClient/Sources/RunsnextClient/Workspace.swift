@@ -20,6 +20,11 @@ public struct WorkspaceResponse: Codable {
                           watchLimit: watchLimit, repositories: repositories, armedBuildIds: armedBuildIds)
     }
 
+    public func replacing(projects: [ProjectSummary]) -> WorkspaceResponse {
+        WorkspaceResponse(connections: connections, projects: projects, preferences: preferences,
+                          watchLimit: watchLimit, repositories: repositories, armedBuildIds: armedBuildIds)
+    }
+
     /// The signed-in person's logins, lowercased. A CircleCI connection's label is the login
     /// CircleCI returned for its token, the same value the server matches for "My builds only".
     /// CircleCI and Vercel both report GitHub logins as authors, so one set covers both.
@@ -285,6 +290,10 @@ extension APIClient {
 
     public func setFollowMode(_ projectID: String, followMode: ProjectFollowMode) async throws -> ProjectSummary {
         try await mutate("/v1/projects/\(Self.component(projectID))/watch", method: "PUT", body: ["followMode": followMode.rawValue])
+    }
+
+    public func reorderProjects(_ projectIDs: [String]) async throws {
+        let _: EmptyResponse = try await mutate("/v1/projects/order", method: "PUT", body: ["projectIds": projectIDs])
     }
 
     /// Replaces the production branch patterns and leaves the alert switches as they are.

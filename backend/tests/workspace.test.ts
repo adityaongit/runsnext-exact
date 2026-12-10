@@ -311,3 +311,54 @@ describe('production branch storage', () => {
         expect(unchanged.data).toBeNull();
     });
 });
+
+describe('project ordering', () => {
+    it('persists custom order across workspace and repositories, bumps ETag, enforces ownership, and clears on unwatch', async () => {
+        const owner = await account(), other = await account();
+        const ownerConn = await connection(owner.id), otherConn = await connection(other.id);
+        const alpha = await project(ownerConn, 'alpha');
+        const beta = await project(ownerConn, 'beta');
+        const gamma = await project(ownerConn, 'gamma');
+        const foreign = await project(otherConn, 'foreign');
+        const { createApp } = await import('../src/app.js');
+        const app = createApp({ db, providers });
+
+        const initial = await workspace(db, owner.id);
+        expect(initial.data?.projects.map(item => item.name)).toEqual(['alpha', 'beta', 'gamma']);
+        expect(initial.data?.repositories.items.map(item => item.name)).toEqual(['alpha', 'beta', 'gamma']);
+
+        const putOrder = (token: string, projectIds: string[]) => app.request('/v1/projects/order', {
+            method: 'PUT',
+            headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ projectIds }),
+        });
+
+        expect((await putOrder(owner.token, [alpha, alpha])).status).toBe(400);
+        expect((await putOrder(owner.token, [gamma, foreign])).status).toBe(404);
+        expect((await putOrder(other.token, [gamma, alpha])).status).toBe(404);
+
+        const saved = await putOrder(owner.token, [gamma, alpha]);
+        expect(saved.status).toBe(200);
+        expect(await saved.json()).toEqual({ projectIds: [gamma, alpha] });
+
+        const reordered = await workspace(db, owner.id, initial.etag);
+        expect(reordered.etag).not.toBe(initial.etag);
+        expect(reordered.data?.projects.map(item => ({ name: item.name, sortOrder: item.sortOrder }))).toEqual([
+            { name: 'gamma', sortOrder: 0 },
+            { name: 'alpha', sortOrder: 1 },
+            { name: 'beta', sortOrder: 2 },
+        ]);
+        expect(reordered.data?.repositories.items.map(item => item.name)).toEqual(['gamma', 'alpha', 'beta']);
+
+        // Saving the same order again leaves the workspace revision unchanged.
+        expect((await putOrder(owner.token, [gamma, alpha, beta])).status).toBe(200);
+        const unchanged = await workspace(db, owner.id, reordered.etag);
+        expect(unchanged.etag).toBe(reordered.etag);
+        expect(unchanged.data).toBeNull();
+
+        // Unwatching clears sort_order so re-watching falls back after explicitly ordered projects.
+        const service = new Connections(db, providers);
+        await service.setWatched(owner.id, gamma, false);
+        expect((await one<{ sort_order: number | null }>(db, 'SELECT sort_order FROM projects WHERE id=$1', [gamma]))?.sort_order).toBeNull();
+    });
+});
