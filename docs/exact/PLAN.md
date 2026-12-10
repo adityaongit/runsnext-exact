@@ -54,7 +54,7 @@ flowchart TB
 
 `POST /v1/auth/google`, migration `010_google_fcm.sql`, `src/fcm.ts`, push routed by registration. Apple sign-in and APNs unchanged.
 
-### 2. Exact toolchain and app skeleton
+### 2. Exact toolchain and app skeleton — done
 
 - Rust, Bun 1.4.2, Exact checkout, `bun scripts/exact.mjs setup`.
 - `exact new`, run on the Android emulator, skeleton screens with demo data.
@@ -65,6 +65,8 @@ flowchart TB
 `app/domain/`: wire types, decoding, grouping, merged cards, deploy holds and presentation policies, 89 tests.
 
 ### 4. Screens and data (Contract + `app.ts`)
+
+Screens are done on Android with the demo workspace (see [ANDROID-DESIGN.md](ANDROID-DESIGN.md)): sign-in, Projects, Project, Run details, Activity and Settings, with 13 UI tests and a confirm dialog before Deploy, Approve and Reject. Still to do:
 
 - API client with session refresh; session tokens in Exact's encrypted secrets.
 - Sign-in screen that shows Google on Android and Apple on iOS.
@@ -90,9 +92,10 @@ flowchart TB
 - Cold start, scroll smoothness on a 500-run list, and time from action tap to updated status, on both platforms, against the SwiftUI app on iOS.
 - Write the results in `docs/exact/MEASUREMENTS.md`.
 
-### 8. Docs and screenshots
+### 8. Docs and screenshots — started
 
-- Rewrite the README for the Exact app, replace the screenshots in `docs/images/`, and update the other docs.
+- README rewritten for the Exact app; Android screenshots in `docs/images/android/`.
+- Still to do: iOS screenshots after phase 5, and retire the SwiftUI docs when the legacy apps go.
 
 ### Later
 

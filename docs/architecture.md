@@ -2,7 +2,22 @@
 
 The backend owns provider credentials and monitoring. The Mac and iPhone apps share account transport, cache, build policies, merged repository cards, deploy holds, and wire contracts through `RunsnextClient`. `RunsnextCore` supplies provider models, deploy environments, and repository grouping.
 
-## iOS
+## Exact app (`app/`)
+
+One Exact app builds for Android and iOS. See [the plan](exact/PLAN.md) for phases and [the Android design](exact/ANDROID-DESIGN.md) for the Material 3 choices.
+
+| Change | Start here |
+| --- | --- |
+| A screen, or how it differs between Android and iOS | `app/app.contract` (branches on `exactPage().platform`) |
+| Material 3 building blocks: top bar, status discs, chips, tiles | `app/material.contract` |
+| Status colors and icons | `app/app.forma`, icons in `app/assets/icons/` (`app/tools/symbols.mjs`) |
+| Data, actions and demo state | `app/app.ts` |
+| Wire types, grouping, deploy holds, run copy | `app/domain/src/` (ported from `Packages/`, see `app/domain/README.md`) |
+| UI tests | `app/app.test.contract` |
+
+The sections below describe the original SwiftUI apps, which stay until the Exact app matches them.
+
+## iOS (SwiftUI, legacy)
 
 | Change | Start here |
 | --- | --- |
@@ -18,7 +33,7 @@ Shared build details contain a summary plus jobs and actions and encode the exis
 
 Resource readers share in-flight work. Mutations explicitly invalidate it before asking for fresh data. Account changes invalidate work and select an account-bound cache. Action requests retain immutable parameters and one request identity across retries.
 
-## macOS
+## macOS (SwiftUI, legacy)
 
 The AppKit status item and native workspace window report visibility to the Mac store. The store coalesces reads across visible surfaces and cancels requests when both close. The Mac target owns local push registration, Apple sign-in, and launch at login. Build it with the `RunsnextMac` scheme in the generated Xcode project.
 
