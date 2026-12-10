@@ -1,0 +1,15 @@
+{
+  "name": "@runsnext/domain",
+  "private": true,
+  "type": "module",
+  "description": "runsnext's portable Swift policies (RunsnextCore, RunsnextClient) ported to plain TypeScript for the Android app.",
+  "main": "src/index.ts",
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p test"
+  },
+  "devDependencies": {
+    "@types/bun": "1.3.11",
+    "typescript": "5.9.3"
+  }
+}
