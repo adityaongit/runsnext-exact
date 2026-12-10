@@ -40,6 +40,7 @@ flowchart TB
 | --- | --- | --- |
 | Framework | Exact (pre-1.0, built from a checkout) | The experiment. One source for Android and iOS, with Google and Apple sign-in, FCM and APNs push, encrypted secrets, SQLite and widgets built in. |
 | Platforms | Android and iOS first; macOS and web later | Android is the reason for the fork; iOS comes from the same source. |
+| Design | Each platform looks native. iOS follows the original SwiftUI design; Android follows [Material 3](https://m3.material.io/) | Same screens, content and status colors on both. On Android: Material 3 color roles with dynamic color, 48 dp touch targets, content descriptions on controls, layouts that adapt to tablets and foldables (see the [mobile-android-design skill](https://github.com/wshobson/agents/blob/main/plugins/ui-design/skills/mobile-android-design/SKILL.md)). Exact already draws Material 3 bars, buttons, ripples and predictive Back. |
 | Sign-in | Google on Android, Apple on iOS, chosen by platform | Exact offers only Google on Android and only Apple on iOS. |
 | Account linking | None for now: a Google account and an Apple account are separate runsnext accounts | Apple often hides the real email, so matching by email is unreliable. Revisit if needed. |
 | Push | FCM on Android, APNs on iOS; the backend routes by registration | Done in phase 1. |
