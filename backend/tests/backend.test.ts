@@ -4,7 +4,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { SignJWT } from 'jose';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
-import { appVersions } from '../src/app-versions.js';
+import { appVersions, fetchFromAppStoreConnect, type AppStoreConnectConfig } from '../src/app-versions.js';
 import type { Database } from '../src/storage.js';
 import { one } from '../src/storage.js';
 import { authenticate, login, refresh } from '../src/auth.js';
@@ -910,6 +910,102 @@ describe('app versions', () => {
         for (const version of [released.ios, released.macos]) expect(version).toMatch(/^\d+(\.\d+)*$/);
         for (const version of Object.values(released.testFlight)) {
             if (version !== null) expect(version).toMatch(/^\d+(\.\d+)*$/);
+        }
+    });
+    it('syncs live App Store and TestFlight versions when ASC is configured, caches for 5m, and falls back on outage', async () => {
+        await db.query('DELETE FROM app_version_cache');
+        const ascConfig: AppStoreConnectConfig = { issuerId: 'issuer-1', keyId: 'KEY1234567', privateKey: 'unused', channel: 'external' };
+        let clock = 1_700_000_000_000;
+        let fail = false;
+        let nextVersion = '1.0.3';
+        const fetcher = vi.fn(async () => {
+            if (fail) throw new Error('asc down');
+            return { appStoreID: released.appStoreID, ios: '1.0.1', macos: '1.0.0', testFlight: { ios: nextVersion, macos: nextVersion } };
+        });
+        const app = createApp({ db, providers, ascConfig, fetchAppVersions: fetcher, now: () => clock });
+
+        const first = await app.request('/v1/app-versions');
+        expect(first.status).toBe(200);
+        expect(await first.json()).toEqual({
+            appStoreID: released.appStoreID,
+            ios: { latestVersion: '1.0.1', testFlightVersion: '1.0.3' },
+            macos: { latestVersion: '1.0.0', testFlightVersion: '1.0.3' },
+        });
+        expect(fetcher).toHaveBeenCalledTimes(1);
+
+        // Within the 5-minute TTL, serves from Postgres cache without calling Apple again.
+        clock += 60_000;
+        const cached = await app.request('/v1/app-versions');
+        expect(await cached.json()).toEqual({
+            appStoreID: released.appStoreID,
+            ios: { latestVersion: '1.0.1', testFlightVersion: '1.0.3' },
+            macos: { latestVersion: '1.0.0', testFlightVersion: '1.0.3' },
+        });
+        expect(fetcher).toHaveBeenCalledTimes(1);
+
+        // After TTL expires, an outage falls back to the last cached payload.
+        clock += 5 * 60_000;
+        fail = true;
+        const staleFallback = await app.request('/v1/app-versions');
+        expect(staleFallback.status).toBe(200);
+        expect(await staleFallback.json()).toEqual({
+            appStoreID: released.appStoreID,
+            ios: { latestVersion: '1.0.1', testFlightVersion: '1.0.3' },
+            macos: { latestVersion: '1.0.0', testFlightVersion: '1.0.3' },
+        });
+        expect(fetcher).toHaveBeenCalledTimes(2);
+
+        // When Apple recovers, refreshes and updates cache.
+        fail = false;
+        nextVersion = '1.0.4';
+        const refreshed = await app.request('/v1/app-versions');
+        expect(await refreshed.json()).toEqual({
+            appStoreID: released.appStoreID,
+            ios: { latestVersion: '1.0.1', testFlightVersion: '1.0.4' },
+            macos: { latestVersion: '1.0.0', testFlightVersion: '1.0.4' },
+        });
+        expect(fetcher).toHaveBeenCalledTimes(3);
+    });
+    it('parses App Store READY_FOR_SALE and TestFlight channel states from App Store Connect responses', async () => {
+        const { generateKeyPairSync } = await import('node:crypto');
+        const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+        const pem = privateKey.export({ format: 'pem', type: 'pkcs8' }).toString();
+        const originalFetch = globalThis.fetch;
+        vi.stubGlobal('fetch', vi.fn(async (input: string | URL) => {
+            const url = String(input);
+            if (url.includes('/appStoreVersions')) {
+                return new Response(JSON.stringify({
+                    data: [
+                        { attributes: { platform: 'IOS', versionString: '1.0.0' } },
+                        { attributes: { platform: 'IOS', versionString: '1.0.2' } },
+                        { attributes: { platform: 'MAC_OS', versionString: '1.0.1' } },
+                    ],
+                }), { status: 200 });
+            }
+            return new Response(JSON.stringify({
+                data: [
+                    { relationships: { preReleaseVersion: { data: { id: 'pr-ios-ext' } }, buildBetaDetail: { data: { id: 'bd-ios-ext' } } } },
+                    { relationships: { preReleaseVersion: { data: { id: 'pr-ios-int' } }, buildBetaDetail: { data: { id: 'bd-ios-int' } } } },
+                    { relationships: { preReleaseVersion: { data: { id: 'pr-mac-ext' } }, buildBetaDetail: { data: { id: 'bd-mac-ext' } } } },
+                ],
+                included: [
+                    { type: 'preReleaseVersions', id: 'pr-ios-ext', attributes: { platform: 'IOS', version: '1.0.3' } },
+                    { type: 'preReleaseVersions', id: 'pr-ios-int', attributes: { platform: 'IOS', version: '1.0.4' } },
+                    { type: 'preReleaseVersions', id: 'pr-mac-ext', attributes: { platform: 'MAC_OS', version: '1.0.3' } },
+                    { type: 'buildBetaDetails', id: 'bd-ios-ext', attributes: { externalBuildState: 'IN_BETA_TESTING', internalBuildState: 'IN_BETA_TESTING' } },
+                    { type: 'buildBetaDetails', id: 'bd-ios-int', attributes: { externalBuildState: 'WAITING_FOR_BETA_REVIEW', internalBuildState: 'IN_BETA_TESTING' } },
+                    { type: 'buildBetaDetails', id: 'bd-mac-ext', attributes: { externalBuildState: 'IN_BETA_TESTING', internalBuildState: 'IN_BETA_TESTING' } },
+                ],
+            }), { status: 200 });
+        }));
+        try {
+            const external = await fetchFromAppStoreConnect('6840628596', { issuerId: 'iss', keyId: 'KID1', privateKey: pem, channel: 'external' });
+            expect(external).toEqual({ appStoreID: '6840628596', ios: '1.0.2', macos: '1.0.1', testFlight: { ios: '1.0.3', macos: '1.0.3' } });
+
+            const internal = await fetchFromAppStoreConnect('6840628596', { issuerId: 'iss', keyId: 'KID1', privateKey: pem, channel: 'internal' });
+            expect(internal).toEqual({ appStoreID: '6840628596', ios: '1.0.2', macos: '1.0.1', testFlight: { ios: '1.0.4', macos: '1.0.3' } });
+        } finally {
+            vi.stubGlobal('fetch', originalFetch);
         }
     });
 });

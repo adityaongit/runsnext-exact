@@ -3,6 +3,7 @@ import type { ProviderClient } from './providers/contracts.js';
 import { legacyPollingEnabled, pollProject } from './monitor.js';
 import { deliverPush, readyPushes } from './notifications.js';
 import { expireInterruptedActions } from './actions.js';
+import { resolveAppVersions } from './app-versions.js';
 import { ProviderError, terminalStatuses, type PushSender } from './types.js';
 import { publishPushIds, Webhooks } from './webhooks.js';
 
@@ -60,6 +61,7 @@ export async function recover(db: Database, enqueue: Enqueue) {
     for (const event of events.rows) await enqueue('event', event.id, `recover:event:${event.id}:${bucket}`);
     const notifications = await dispatchPushes(db, enqueue);
     await expireInterruptedActions(db);
+    await resolveAppVersions(db, { forceRefresh: true });
     return { events: events.rows.length, notifications };
 }
 

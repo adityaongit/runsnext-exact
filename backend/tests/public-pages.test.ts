@@ -36,7 +36,7 @@ describe('public pages', () => {
         const providers: Record<string, string> = {
             'api.vercel.com': 'Vercel', 'vercel.com': 'Vercel', '@vercel/queue': 'Vercel',
             'circleci.com': 'CircleCI', 'app.circleci.com': 'CircleCI',
-            'appleid.apple.com': 'Apple', 'api.push.apple.com': 'Apple Push Notification service', 'api.sandbox.push.apple.com': 'Apple Push Notification service',
+            'appleid.apple.com': 'Apple', 'api.appstoreconnect.apple.com': 'Apple', 'api.push.apple.com': 'Apple Push Notification service', 'api.sandbox.push.apple.com': 'Apple Push Notification service',
             '@neondatabase/serverless': 'Neon',
         };
         const directory = new URL('src/', backend);
