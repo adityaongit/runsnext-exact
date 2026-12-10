@@ -58,7 +58,7 @@ flowchart TB
 
 - Rust, Bun 1.4.2, Exact checkout, `bun scripts/exact.mjs setup`.
 - `exact new`, run on the Android emulator, skeleton screens with demo data.
-- Then rename `android/` to `app/` and `docs/android/` to `docs/exact/`.
+- Renamed `android/` to `app/` and `docs/android/` to `docs/exact/` once the app became multi-platform.
 
 ### 3. Domain port — done
 

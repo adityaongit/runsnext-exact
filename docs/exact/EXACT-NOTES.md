@@ -1,6 +1,6 @@
 # Exact notes for the Android app
 
-Notes from setting up Exact for `android/` (phase 2 of [PLAN.md](PLAN.md)). Paths in backticks without `android/` are in the Exact checkout at `~/personal/exact`, pinned in `android/EXACT_COMMIT` (`5d4b9ec05d7fbb16f5a029b4a5f1881497a05c8d`, 2026-12-10). Exact changes daily: check these against the pinned commit before relying on them.
+Notes from setting up Exact for `app/` (phase 2 of [PLAN.md](PLAN.md)). Paths in backticks without `app/` are in the Exact checkout at `~/personal/exact`, pinned in `app/EXACT_COMMIT` (`5d4b9ec05d7fbb16f5a029b4a5f1881497a05c8d`, 2026-12-10). Exact changes daily: check these against the pinned commit before relying on them.
 
 ## Toolchain and commands
 
@@ -29,7 +29,7 @@ flowchart LR
     D --> F["verify android"]
 ```
 
-| Step | Command (from `android/` unless noted) | Observed time |
+| Step | Command (from `app/` unless noted) | Observed time |
 | --- | --- | --- |
 | One-time setup | `bun scripts/exact.mjs setup` (in `~/personal/exact`) | 808 s (13.5 min) |
 | Check Android prerequisites | `bun scripts/exact.mjs setup --check --platform android` | a few seconds |
@@ -45,7 +45,7 @@ flowchart LR
 
 Notes:
 - `test android` and `agent android` do not rebuild. Run `bun exact.mjs android` after every Contract edit, or the driver refuses to drive a stale build.
-- The build output goes to `android/target/` (gitignored by the scaffold). Native shells go to `android/.exact/shells/`, also gitignored.
+- The build output goes to `app/target/` (gitignored by the scaffold). Native shells go to `app/.exact/shells/`, also gitignored.
 - The APK is `android/target/android/app/outputs/apk/release/app-release.apk`. It is signed with a debug key unless the `EXACT_KEYSTORE*` variables are set (`docs/recipes/mobile-build.md`).
 
 ## Setup errors and fixes
@@ -189,7 +189,7 @@ Files: `docs/start-here.md` (tests table), `docs/recipes/tests.md`, `docs/contra
   - `bun exact.mjs test android` uses the installed APK, so run `bun exact.mjs android` first. It forwards the app server's loopback port to the device.
   - `bun exact.mjs test web` builds its own copy.
   - `verify android` builds by itself and also checks where each test ends.
-- **Unit tests:** `app.ts` can also be unit-tested with `bun test` (`docs/recipes/unit-tests.md`). That is the right place for `android/domain/`.
+- **Unit tests:** `app.ts` can also be unit-tested with `bun test` (`docs/recipes/unit-tests.md`). That is the right place for `app/domain/`.
 
 ## Telemetry
 

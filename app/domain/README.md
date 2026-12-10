@@ -1,9 +1,9 @@
-# android/domain
+# app/domain
 
 The Swift policies from `Packages/RunsnextCore` and `Packages/RunsnextClient` in plain TypeScript, for the Android app's data module (`app.ts`, running on Hermes). There are no runtime dependencies, nothing from Node, Bun or the DOM, no clock and no random source. Anything that needs the time takes a `now` argument, and anything that needs an id takes one from the caller.
 
 ```sh
-cd android/domain
+cd app/domain
 bun install        # dev only: typescript, @types/bun
 bun test           # 89 tests, 11 files
 bun run typecheck  # tsc on src/ (no ambient types, ES2020 lib) and on test/
