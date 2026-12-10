@@ -14,7 +14,7 @@ import { workspace } from './workspace.js';
 import { publishPushIds, Webhooks } from './webhooks.js';
 import type { Enqueue } from './jobs.js';
 import { activityPage } from './activity.js';
-import { appVersions } from './app-versions.js';
+import { resolveAppVersions, type AppStoreConnectConfig, type FetchAppVersions } from './app-versions.js';
 import { Registrations } from './registrations.js';
 import { VercelAuthorization } from './vercel-authorization.js';
 import { clientAddress, consumeRateLimit, forgetAccountRateLimits, type RateLimitName } from './rate-limits.js';
@@ -50,6 +50,8 @@ export interface AppDependencies {
     verifyIdentity?: typeof verifyApple; exchangeCode?: typeof exchangeAppleCode; verifyGoogle?: typeof verifyGoogle;
     revokeApple?: (token: string) => Promise<void>;
     oauthExchange?: (code: string) => Promise<{ access_token: string; team_id?: string }>;
+    ascConfig?: AppStoreConnectConfig | null;
+    fetchAppVersions?: FetchAppVersions;
     now?: () => number;
 }
 export function createApp(deps: AppDependencies) {
@@ -101,10 +103,10 @@ export function createApp(deps: AppDependencies) {
     });
     app.notFound(c => c.json({ error: { code: 'not_found', message: 'Endpoint not found.' } }, 404));
     app.get('/health', c => c.json({ status: 'ok' }));
-    // Public, so a signed-out app can still learn about an update. The answer changes only with a deploy.
-    app.get('/v1/app-versions', c => {
+    // Public, so a signed-out app can still learn about an update. Synced from App Store Connect when configured.
+    app.get('/v1/app-versions', async c => {
         c.header('Cache-Control', 'public, max-age=300, s-maxage=300');
-        return c.json(appVersions());
+        return c.json(await resolveAppVersions(db, { now, config: deps.ascConfig, fetcher: deps.fetchAppVersions }));
     });
     app.post('/v1/auth/apple', signInLimit, async c => {
         const input = await json(c, z.object({ identityToken: z.string().min(1).max(16000), nonce: z.string().min(16).max(256), authorizationCode: z.string().max(4000).optional() }));

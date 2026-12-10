@@ -85,7 +85,7 @@ The local tests and type checks are complete; live Apple/Vercel/Neon/APNs integr
 
 ### App versions
 
-`GET /v1/app-versions` returns the App Store ID and update versions for iPhone and Mac without a session. Each platform's `latestVersion` is its App Store release. When a beta is available to the intended testers, set that platform's `testFlight` entry in `app-versions.json` to its marketing version. The response includes it as `testFlightVersion` and omits the field when the entry is `null`. Update each channel after its build is available there. Merging the change deploys it, and the response is cached for up to five minutes.
+`GET /v1/app-versions` returns the App Store ID and update versions for iPhone and Mac without a session. When `ASC_ISSUER_ID`, `ASC_KEY_ID`, and `ASC_PRIVATE_KEY` are configured, the server queries the App Store Connect API for the newest `READY_FOR_SALE` App Store versions and `IN_BETA_TESTING` TestFlight builds (`ASC_TESTFLIGHT_CHANNEL` defaults to `external`; set `internal` or `any` to include internal-only builds), caches the result in Postgres for five minutes, and falls back to `app-versions.json` if Apple is unavailable or the key is not configured. Without ASC credentials, `app-versions.json` is served directly. The response is cached for up to five minutes.
 
 ## Rate limits
 
