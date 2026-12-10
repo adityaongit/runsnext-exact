@@ -10,9 +10,7 @@
     "api/retention.ts": { "maxDuration": 120 },
     "api/queues/event.ts": { "maxDuration": 75, "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "runsnext-provider-events" }] },
     "api/queues/poll.ts": { "maxDuration": 300, "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "runsnext-polls" }] },
-    "api/queues/poll-legacy.ts": { "maxDuration": 300, "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "build-notifier-polls" }] },
-    "api/queues/push.ts": { "maxDuration": 60, "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "runsnext-pushes" }] },
-    "api/queues/push-legacy.ts": { "maxDuration": 60, "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "build-notifier-pushes" }] }
+    "api/queues/push.ts": { "maxDuration": 60, "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "runsnext-pushes" }] }
   },
   "rewrites": [
     { "source": "/v1/:path*", "destination": "/api/index" }, { "source": "/health", "destination": "/api/index" },

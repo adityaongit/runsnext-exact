@@ -61,7 +61,7 @@ xcrun devicectl list devices
 xcrun devicectl device capture screenshot --help
 ```
 
-From the repository root, set the identifier shown for your own device and the installed app's bundle identifier. The bundle identifier below is the project default; use your `BN_BUNDLE_ID` if you changed it.
+From the repository root, set the identifier shown for your own device and the installed app's bundle identifier. The bundle identifier below is the project default; use your `RUNSNEXT_BUNDLE_ID` if you changed it.
 
 ```sh
 task_device_id='YOUR_DEVICE_IDENTIFIER'

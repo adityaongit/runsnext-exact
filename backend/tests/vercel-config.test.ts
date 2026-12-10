@@ -14,8 +14,8 @@ describe('vercel.json', () => {
         }
     });
 
-    it('consumes every published topic and still drains the pre-rename topics', async () => {
+    it('consumes every published topic', async () => {
         const subscribed = Object.values((await config()).functions).flatMap(fn => (fn.experimentalTriggers ?? []).map(trigger => trigger.topic));
-        for (const topic of [...Object.values(topics), 'build-notifier-polls', 'build-notifier-pushes']) expect(subscribed, topic).toContain(topic);
+        for (const topic of Object.values(topics)) expect(subscribed, topic).toContain(topic);
     });
 });

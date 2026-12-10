@@ -13,18 +13,18 @@ open ios/Runsnext.xcodeproj
 
 Copy `ios/Config/Local.xcconfig.example` to `ios/Config/Local.xcconfig` and set:
 
-- `BN_DEVELOPMENT_TEAM`: your Apple Developer team.
-- `BN_BUNDLE_ID`: the registered iPhone App ID; default `com.fntune.runsnext`. The widget ID appends `.widgets`.
-- `BN_APP_GROUP`: a registered App Group shared by the app and extension; default `group.com.fntune.runsnext`.
-- `BN_API_BASE_URL`: deployed backend origin, using `https:/$()/host` because xcconfig interprets `//` as a comment. Do not add `/v1`.
-- `BN_PRIVACY_URL` and `BN_SUPPORT_URL`: your published privacy and support pages.
-- `BN_SENTRY_DSN` (optional): a Sentry client key for crash reports from Release builds. Leave it empty to turn reporting off.
+- `RUNSNEXT_DEVELOPMENT_TEAM`: your Apple Developer team.
+- `RUNSNEXT_BUNDLE_ID`: the registered iPhone App ID; default `com.fntune.runsnext`. The widget ID appends `.widgets`.
+- `RUNSNEXT_APP_GROUP`: a registered App Group shared by the app and extension; default `group.com.fntune.runsnext`.
+- `RUNSNEXT_API_BASE_URL`: deployed backend origin, using `https:/$()/host` because xcconfig interprets `//` as a comment. Do not add `/v1`.
+- `RUNSNEXT_PRIVACY_URL` and `RUNSNEXT_SUPPORT_URL`: your published privacy and support pages.
+- `RUNSNEXT_SENTRY_DSN` (optional): a Sentry client key for crash reports from Release builds. Leave it empty to turn reporting off.
 
-Enable Sign in with Apple, Push Notifications, App Groups, and Keychain Sharing for the app. Enable the same App Group and the widget-reader Keychain group for the extension. The app's account session uses its private Keychain access group. Only a revocable, summary-reading widget token uses the shared group. Match the backend Apple audience and APNs bundle ID to `BN_BUNDLE_ID`. Debug uses APNs development entitlement and sends `sandbox` to the API; Release uses production.
+Enable Sign in with Apple, Push Notifications, App Groups, and Keychain Sharing for the app. Enable the same App Group and the widget-reader Keychain group for the extension. The app's account session uses its private Keychain access group. Only a revocable, summary-reading widget token uses the shared group. Match the backend Apple audience and APNs bundle ID to `RUNSNEXT_BUNDLE_ID`. Debug uses APNs development entitlement and sends `sandbox` to the API; Release uses production.
 
-Vercel token connections work by default. To enable the optional browser flow after configuring the backend integration, set `BNVercelOAuthEnabled: true` under `targets.Runsnext.info.properties` in `ios/project.yml` and regenerate the project. Leave it absent or false until the integration is ready.
+Vercel token connections work by default. To enable the optional browser flow after configuring the backend integration, set `RunsnextVercelOAuthEnabled: true` under `targets.Runsnext.info.properties` in `ios/project.yml` and regenerate the project. Leave it absent or false until the integration is ready.
 
-Sign-in sends an Apple identity token with a SHA-256 nonce and authorization code. Vercel browser authorization uses the registered backend callback and returns to `buildnotifier://oauth/complete`. The backend must verify OAuth state. CircleCI uses a personal API token. No server origin is baked into production, and a missing origin presents setup instructions instead of a fake account flow.
+Sign-in sends an Apple identity token with a SHA-256 nonce and authorization code. Vercel browser authorization uses the registered backend callback and returns to `runsnext://oauth/complete`. The backend must verify OAuth state. CircleCI uses a personal API token. No server origin is baked into production, and a missing origin presents setup instructions instead of a fake account flow.
 
 ## Build and test
 

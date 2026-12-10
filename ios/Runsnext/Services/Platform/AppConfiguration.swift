@@ -18,12 +18,12 @@ struct AppConfiguration {
     static var current: AppConfiguration {
         let bundle = Bundle.main
         var configuration = AppConfiguration(
-            baseURL: SafeLink.web(bundle.object(forInfoDictionaryKey: "BNAPIBaseURL") as? String),
-            privacyURL: SafeLink.web(bundle.object(forInfoDictionaryKey: "BNPrivacyURL") as? String),
-            supportURL: SafeLink.web(bundle.object(forInfoDictionaryKey: "BNSupportURL") as? String),
-            pushEnvironment: bundle.object(forInfoDictionaryKey: "BNPushEnvironment") as? String == "production" ? "production" : "sandbox",
+            baseURL: SafeLink.web(bundle.object(forInfoDictionaryKey: "RunsnextAPIBaseURL") as? String),
+            privacyURL: SafeLink.web(bundle.object(forInfoDictionaryKey: "RunsnextPrivacyURL") as? String),
+            supportURL: SafeLink.web(bundle.object(forInfoDictionaryKey: "RunsnextSupportURL") as? String),
+            pushEnvironment: bundle.object(forInfoDictionaryKey: "RunsnextPushEnvironment") as? String == "production" ? "production" : "sandbox",
             isDemo: demoEnabled,
-            vercelOAuthEnabled: bundle.object(forInfoDictionaryKey: "BNVercelOAuthEnabled") as? Bool ?? false
+            vercelOAuthEnabled: bundle.object(forInfoDictionaryKey: "RunsnextVercelOAuthEnabled") as? Bool ?? false
         )
         #if DEBUG
         if configuration.isDemo {

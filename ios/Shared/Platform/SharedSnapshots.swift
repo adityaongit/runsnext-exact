@@ -4,7 +4,7 @@ import RunsnextClient
 enum SharedSnapshots {
     private static let key = "widgetSnapshot-v2"
     private static var defaults: UserDefaults? {
-        guard let appGroup = Bundle.main.object(forInfoDictionaryKey: "BNAppGroup") as? String,
+        guard let appGroup = Bundle.main.object(forInfoDictionaryKey: "RunsnextAppGroup") as? String,
               !appGroup.isEmpty else { return nil }
         return UserDefaults(suiteName: appGroup)
     }

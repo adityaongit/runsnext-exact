@@ -9,9 +9,6 @@ import { ApiError } from './types.js';
 const appleKeys = createRemoteJWKSet(new URL('https://appleid.apple.com/auth/keys'));
 const issuer = 'runsnext';
 const audience = 'runsnext';
-// Access tokens live 15 minutes. Tokens signed before the rename still verify until they expire.
-const acceptedIssuers = [issuer, 'build-notifier'];
-const acceptedAudiences = [audience, 'build-notifier-ios'];
 const signingKey = () => {
     const key = Buffer.from(required('SESSION_SIGNING_KEY'), 'base64');
     if (key.length < 32) throw new Error('SESSION_SIGNING_KEY must contain at least 32 random bytes');
@@ -80,7 +77,7 @@ export async function authenticate(db: Database, token: string) {
     const key = signingKey();
     let payload: JWTPayload;
     try {
-        ({ payload } = await jwtVerify(token, key, { issuer: acceptedIssuers, audience: acceptedAudiences, algorithms: ['HS256'] }));
+        ({ payload } = await jwtVerify(token, key, { issuer, audience, algorithms: ['HS256'] }));
     } catch {
         throw new ApiError(401, 'session_expired', 'Please sign in again.');
     }

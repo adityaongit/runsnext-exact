@@ -18,7 +18,7 @@ final class OAuthSession: NSObject, ASWebAuthenticationPresentationContextProvid
         }
         anchor = window
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            let session = ASWebAuthenticationSession(url: url, callbackURLScheme: "buildnotifier") { callbackURL, error in
+            let session = ASWebAuthenticationSession(url: url, callbackURLScheme: "runsnext") { callbackURL, error in
                 if let error { continuation.resume(throwing: error); return }
                 guard let callbackURL, callbackURL.host == "oauth", callbackURL.path == "/complete" else {
                     continuation.resume(throwing: URLError(.badServerResponse)); return

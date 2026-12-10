@@ -133,9 +133,9 @@ final class ParityPresentationTests: XCTestCase {
             .deployEnvironment(productionBranches: []))
     }
 
-    func testSafeLinkAcceptsBothRunsnextAndLegacyBuildNotifierSchemes() {
+    func testSafeLinkAcceptsOnlyRunsnextScheme() {
         XCTAssertEqual(SafeLink.buildID(URL(string: "runsnext://build?id=abc-123")!), "abc-123")
-        XCTAssertEqual(SafeLink.buildID(URL(string: "buildnotifier://build?id=abc-123")!), "abc-123")
+        XCTAssertNil(SafeLink.buildID(URL(string: "buildnotifier://build?id=abc-123")!))
         XCTAssertEqual(SafeLink.build("abc-123").scheme, "runsnext")
     }
 }

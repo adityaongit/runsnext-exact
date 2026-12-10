@@ -8,13 +8,16 @@ public protocol SessionStorage: Sendable {
 }
 
 public struct SessionVault: SessionStorage {
+    private static let service = "com.fntune.runsnext.session"
+    private static let legacyService = "com.buildnotifier.ios.session"
+
     public init() {}
 
-    private var query: [String: Any] {
+    private func query(service: String) -> [String: Any] {
         var query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: "com.buildnotifier.ios.session",
+         kSecAttrService as String: service,
          kSecAttrAccount as String: "current"]
-        if let group = Bundle.main.object(forInfoDictionaryKey: "BNPrivateKeychainGroup") as? String, !group.isEmpty {
+        if let group = Bundle.main.object(forInfoDictionaryKey: "RunsnextPrivateKeychainGroup") as? String, !group.isEmpty {
             query[kSecAttrAccessGroup as String] = group
         }
         #if os(macOS)
@@ -24,7 +27,14 @@ public struct SessionVault: SessionStorage {
     }
 
     public func read() throws -> SessionTokens? {
-        var request = query
+        if let tokens = try read(service: Self.service) { return tokens }
+        guard let legacy = try read(service: Self.legacyService) else { return nil }
+        try? save(legacy)
+        return legacy
+    }
+
+    private func read(service: String) throws -> SessionTokens? {
+        var request = query(service: service)
         request[kSecReturnData as String] = true
         request[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: CFTypeRef?
@@ -38,16 +48,20 @@ public struct SessionVault: SessionStorage {
         let data = try JSONEncoder().encode(tokens)
         let values: [String: Any] = [kSecValueData as String: data,
                                      kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
-        var status = SecItemUpdate(query as CFDictionary, values as CFDictionary)
+        let target = query(service: Self.service)
+        var status = SecItemUpdate(target as CFDictionary, values as CFDictionary)
         if status == errSecItemNotFound {
-            status = SecItemAdd(query.merging(values) { _, new in new } as CFDictionary, nil)
+            status = SecItemAdd(target.merging(values) { _, new in new } as CFDictionary, nil)
         }
         guard status == errSecSuccess else { throw vaultError(status) }
+        SecItemDelete(query(service: Self.legacyService) as CFDictionary)
     }
 
     public func clear() throws {
-        let status = SecItemDelete(query as CFDictionary)
-        guard status == errSecSuccess || status == errSecItemNotFound else { throw vaultError(status) }
+        for service in [Self.service, Self.legacyService] {
+            let status = SecItemDelete(query(service: service) as CFDictionary)
+            guard status == errSecSuccess || status == errSecItemNotFound else { throw vaultError(status) }
+        }
     }
 
     private func vaultError(_ code: OSStatus) -> APIError {

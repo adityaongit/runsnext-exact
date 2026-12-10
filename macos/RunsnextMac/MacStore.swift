@@ -128,9 +128,9 @@ final class MacStore {
     var canRead: Bool { isSignedIn && (windowVisible || popoverVisible) }
 
     init(bundle: Bundle = .main, api: APIClient? = nil, defaults: UserDefaults = .standard) {
-        let baseURL = SafeLink.web(bundle.object(forInfoDictionaryKey: "BNAPIBaseURL") as? String)
+        let baseURL = SafeLink.web(bundle.object(forInfoDictionaryKey: "RunsnextAPIBaseURL") as? String)
         self.baseURL = baseURL
-        environment = bundle.object(forInfoDictionaryKey: "BNPushEnvironment") as? String == "production" ? "production" : "sandbox"
+        environment = bundle.object(forInfoDictionaryKey: "RunsnextPushEnvironment") as? String == "production" ? "production" : "sandbox"
         let client = api ?? APIClient(baseURL: baseURL)
         self.api = client
         updates = AppUpdates(api: client, platform: .macOS, bundle: bundle, defaults: defaults)

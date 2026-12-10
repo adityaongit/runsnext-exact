@@ -32,10 +32,10 @@ export class VercelAuthorization {
     async complete(state: string, code: string | undefined, cancelled: boolean) {
         const owner = await one<{ account_id: string }>(this.db, 'DELETE FROM oauth_states WHERE hash=$1 AND expires_at>now() RETURNING account_id', [hash(state)]);
         if (!owner) throw new ApiError(400, 'invalid_oauth_state', 'This connection link expired. Start again in the app.');
-        if (cancelled) return 'buildnotifier://oauth/complete?error=cancelled';
+        if (cancelled) return 'runsnext://oauth/complete?error=cancelled';
         const result = await this.exchange(z.string().min(1).max(4000).parse(code));
         if (!result.access_token) throw new ApiError(502, 'oauth_failed', 'Vercel did not provide an access token.');
         await this.connections.add(owner.account_id, 'vercel', result.access_token, result.team_id);
-        return 'buildnotifier://oauth/complete';
+        return 'runsnext://oauth/complete';
     }
 }

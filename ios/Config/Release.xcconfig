@@ -1,2 +1,2 @@
 #include "Base.xcconfig"
-BN_PUSH_ENVIRONMENT = production
+RUNSNEXT_PUSH_ENVIRONMENT = production

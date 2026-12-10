@@ -456,7 +456,7 @@
     },
     "/v1/connections/vercel/oauth/callback": {
       "get": {
-        "summary": "Consume OAuth state and return to buildnotifier://oauth/complete",
+        "summary": "Consume OAuth state and return to runsnext://oauth/complete",
         "responses": {
           "302": {
             "description": "Success"

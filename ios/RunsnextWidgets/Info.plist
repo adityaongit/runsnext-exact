@@ -2,10 +2,6 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>BNAppGroup</key>
-	<string>$(BN_APP_GROUP)</string>
-	<key>BNWidgetKeychainGroup</key>
-	<string>$(AppIdentifierPrefix)$(BN_BUNDLE_ID).widget-reader</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
@@ -31,5 +27,9 @@
 	</dict>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
+	<key>RunsnextAppGroup</key>
+	<string>$(RUNSNEXT_APP_GROUP)</string>
+	<key>RunsnextWidgetKeychainGroup</key>
+	<string>$(AppIdentifierPrefix)$(RUNSNEXT_BUNDLE_ID).widget-reader</string>
 </dict>
 </plist>

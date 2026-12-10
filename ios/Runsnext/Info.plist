@@ -2,20 +2,6 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>BNAPIBaseURL</key>
-	<string>$(BN_API_BASE_URL)</string>
-	<key>BNAppGroup</key>
-	<string>$(BN_APP_GROUP)</string>
-	<key>BNPrivacyURL</key>
-	<string>$(BN_PRIVACY_URL)</string>
-	<key>BNPrivateKeychainGroup</key>
-	<string>$(AppIdentifierPrefix)$(BN_BUNDLE_ID)</string>
-	<key>BNPushEnvironment</key>
-	<string>$(BN_PUSH_ENVIRONMENT)</string>
-	<key>BNSupportURL</key>
-	<string>$(BN_SUPPORT_URL)</string>
-	<key>BNWidgetKeychainGroup</key>
-	<string>$(AppIdentifierPrefix)$(BN_BUNDLE_ID).widget-reader</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
@@ -40,7 +26,6 @@
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>runsnext</string>
-				<string>buildnotifier</string>
 			</array>
 		</dict>
 	</array>
@@ -50,8 +35,22 @@
 	<false/>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
+	<key>RunsnextAPIBaseURL</key>
+	<string>$(RUNSNEXT_API_BASE_URL)</string>
+	<key>RunsnextAppGroup</key>
+	<string>$(RUNSNEXT_APP_GROUP)</string>
+	<key>RunsnextPrivacyURL</key>
+	<string>$(RUNSNEXT_PRIVACY_URL)</string>
+	<key>RunsnextPrivateKeychainGroup</key>
+	<string>$(AppIdentifierPrefix)$(RUNSNEXT_BUNDLE_ID)</string>
+	<key>RunsnextPushEnvironment</key>
+	<string>$(RUNSNEXT_PUSH_ENVIRONMENT)</string>
+	<key>RunsnextSupportURL</key>
+	<string>$(RUNSNEXT_SUPPORT_URL)</string>
+	<key>RunsnextWidgetKeychainGroup</key>
+	<string>$(AppIdentifierPrefix)$(RUNSNEXT_BUNDLE_ID).widget-reader</string>
 	<key>SentryDSN</key>
-	<string>$(BN_SENTRY_DSN)</string>
+	<string>$(RUNSNEXT_SENTRY_DSN)</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

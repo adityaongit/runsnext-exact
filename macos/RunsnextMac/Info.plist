@@ -2,14 +2,6 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>BNAPIBaseURL</key>
-	<string>$(BN_API_BASE_URL)</string>
-	<key>BNPrivacyURL</key>
-	<string>$(BN_PRIVACY_URL)</string>
-	<key>BNPrivateKeychainGroup</key>
-	<string>$(AppIdentifierPrefix)$(BN_BUNDLE_ID)</string>
-	<key>BNPushEnvironment</key>
-	<string>$(BN_PUSH_ENVIRONMENT)</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
@@ -34,7 +26,6 @@
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>runsnext</string>
-				<string>buildnotifier</string>
 			</array>
 		</dict>
 	</array>
@@ -46,7 +37,15 @@
 	<string>public.app-category.developer-tools</string>
 	<key>LSUIElement</key>
 	<true/>
+	<key>RunsnextAPIBaseURL</key>
+	<string>$(RUNSNEXT_API_BASE_URL)</string>
+	<key>RunsnextPrivacyURL</key>
+	<string>$(RUNSNEXT_PRIVACY_URL)</string>
+	<key>RunsnextPrivateKeychainGroup</key>
+	<string>$(AppIdentifierPrefix)$(RUNSNEXT_BUNDLE_ID)</string>
+	<key>RunsnextPushEnvironment</key>
+	<string>$(RUNSNEXT_PUSH_ENVIRONMENT)</string>
 	<key>SentryDSN</key>
-	<string>$(BN_SENTRY_DSN)</string>
+	<string>$(RUNSNEXT_SENTRY_DSN)</string>
 </dict>
 </plist>

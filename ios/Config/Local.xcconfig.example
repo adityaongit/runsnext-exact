@@ -1,9 +1,9 @@
-BN_DEVELOPMENT_TEAM = YOUR_TEAM_ID
-BN_BUNDLE_ID = com.yourcompany.runsnext
-BN_APP_GROUP = group.com.yourcompany.runsnext
+RUNSNEXT_DEVELOPMENT_TEAM = YOUR_TEAM_ID
+RUNSNEXT_BUNDLE_ID = com.yourcompany.runsnext
+RUNSNEXT_APP_GROUP = group.com.yourcompany.runsnext
 // xcconfig treats // as comments; the empty expansion preserves an HTTPS URL.
-BN_API_BASE_URL = https:/$()/your-backend.vercel.app
-BN_PRIVACY_URL = https:/$()/your-domain.example/privacy
-BN_SUPPORT_URL = https:/$()/your-domain.example/support
+RUNSNEXT_API_BASE_URL = https:/$()/your-backend.vercel.app
+RUNSNEXT_PRIVACY_URL = https:/$()/your-domain.example/privacy
+RUNSNEXT_SUPPORT_URL = https:/$()/your-domain.example/support
 // Optional Sentry client key for Release crash reports; leave empty to turn reporting off.
-BN_SENTRY_DSN =
+RUNSNEXT_SENTRY_DSN =

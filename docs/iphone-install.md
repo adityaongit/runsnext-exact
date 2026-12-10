@@ -22,17 +22,17 @@ cp -n ios/Config/Local.xcconfig.example ios/Config/Local.xcconfig
 Edit the ignored `ios/Config/Local.xcconfig`:
 
 ```xcconfig
-BN_DEVELOPMENT_TEAM = YOUR_TEAM_ID
-BN_BUNDLE_ID = com.yourcompany.runsnext
-BN_APP_GROUP = group.com.yourcompany.runsnext
-BN_API_BASE_URL = https:/$()/your-backend.vercel.app
-BN_PRIVACY_URL = https:/$()/your-domain.example/privacy
-BN_SUPPORT_URL = https:/$()/your-domain.example/support
+RUNSNEXT_DEVELOPMENT_TEAM = YOUR_TEAM_ID
+RUNSNEXT_BUNDLE_ID = com.yourcompany.runsnext
+RUNSNEXT_APP_GROUP = group.com.yourcompany.runsnext
+RUNSNEXT_API_BASE_URL = https:/$()/your-backend.vercel.app
+RUNSNEXT_PRIVACY_URL = https:/$()/your-domain.example/privacy
+RUNSNEXT_SUPPORT_URL = https:/$()/your-domain.example/support
 ```
 
 Use App IDs and an App Group owned by your team. The widget extension uses the app bundle ID with `.widgets` appended. The app needs Sign in with Apple, Push Notifications, App Groups, and Keychain Sharing; the extension needs the same App Group and the shared widget-reader Keychain group. Follow the full [iOS configuration guide](../ios/README.md#open-and-configure) if Xcode cannot provision these automatically.
 
-For live builds, deploy and configure the [backend](../backend/README.md) first. Its Apple audience and APNs bundle ID must match `BN_BUNDLE_ID`. The URL must be reachable from your iPhone; `localhost` on the phone does not refer to the Mac. Debug builds use APNs sandbox. Without a backend origin, the app displays setup instructions and cannot sign in or load your builds.
+For live builds, deploy and configure the [backend](../backend/README.md) first. Its Apple audience and APNs bundle ID must match `RUNSNEXT_BUNDLE_ID`. The URL must be reachable from your iPhone; `localhost` on the phone does not refer to the Mac. Debug builds use APNs sandbox. Without a backend origin, the app displays setup instructions and cannot sign in or load your builds.
 
 ## Build, install, and launch
 

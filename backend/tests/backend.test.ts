@@ -31,7 +31,7 @@ const rejectToken = async () => { throw new ProviderError(401); };
 beforeAll(async () => {
     process.env.CREDENTIAL_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString('base64');
     process.env.SESSION_SIGNING_KEY = Buffer.alloc(32, 9).toString('base64');
-    process.env.VERCEL_INTEGRATION_SLUG = 'build-notifier';
+    process.env.VERCEL_INTEGRATION_SLUG = 'runsnext';
     process.env.PUBLIC_BASE_URL = 'https://build.example.com';
     pg = new PGlite();
     for (const migration of await migrations()) await pg.exec(migration.sql);
@@ -65,17 +65,17 @@ function request(app: ReturnType<typeof createApp>, token: string, path: string,
     return app.request(path, { method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...headers }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
 }
 describe('credentials and sessions', () => {
-    it('accepts access tokens signed before the runsnext rename until they expire', async () => {
+    it('rejects access tokens with a foreign issuer or audience', async () => {
         const owner = await account();
         const session = await one<{ id: string }>(db, 'SELECT id FROM sessions WHERE account_id=$1', [owner.id]);
-        const legacy = await new SignJWT({ sid: session!.id }).setProtectedHeader({ alg: 'HS256' })
-            .setIssuer('build-notifier').setAudience('build-notifier-ios').setSubject(owner.id)
-            .setIssuedAt().setExpirationTime('15m').sign(Buffer.from(process.env.SESSION_SIGNING_KEY!, 'base64'));
-        expect(await authenticate(db, legacy)).toBe(owner.id);
-        const foreign = await new SignJWT({ sid: session!.id }).setProtectedHeader({ alg: 'HS256' })
+        const foreignIssuer = await new SignJWT({ sid: session!.id }).setProtectedHeader({ alg: 'HS256' })
             .setIssuer('someone-else').setAudience('runsnext').setSubject(owner.id)
             .setIssuedAt().setExpirationTime('15m').sign(Buffer.from(process.env.SESSION_SIGNING_KEY!, 'base64'));
-        await expect(authenticate(db, foreign)).rejects.toMatchObject({ code: 'session_expired' });
+        await expect(authenticate(db, foreignIssuer)).rejects.toMatchObject({ code: 'session_expired' });
+        const foreignAudience = await new SignJWT({ sid: session!.id }).setProtectedHeader({ alg: 'HS256' })
+            .setIssuer('runsnext').setAudience('someone-else').setSubject(owner.id)
+            .setIssuedAt().setExpirationTime('15m').sign(Buffer.from(process.env.SESSION_SIGNING_KEY!, 'base64'));
+        await expect(authenticate(db, foreignAudience)).rejects.toMatchObject({ code: 'session_expired' });
     });
     it('encrypts credentials with identity-bound authenticated encryption', () => {
         const value = encrypt('secret', 'owner-1');
@@ -299,7 +299,7 @@ describe('account isolation and connection lifecycle', () => {
         const callback = `/v1/connections/vercel/oauth/callback?state=${state}&code=code-1`;
         const first = await app.request(callback);
         expect(first.status).toBe(302);
-        expect(first.headers.get('location')).toBe('buildnotifier://oauth/complete');
+        expect(first.headers.get('location')).toBe('runsnext://oauth/complete');
         expect((await app.request(callback)).status).toBe(400);
         expect(exchange).toHaveBeenCalledTimes(1);
     });

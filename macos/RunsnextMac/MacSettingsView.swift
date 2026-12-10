@@ -78,7 +78,7 @@ struct MacSettingsView: View {
                 Button("Delete Account…", role: .destructive) { deletingAccount = true }
                     .disabled(store.isStarting || store.performingAction)
             }
-            if let privacy = SafeLink.web(Bundle.main.object(forInfoDictionaryKey: "BNPrivacyURL") as? String) {
+            if let privacy = SafeLink.web(Bundle.main.object(forInfoDictionaryKey: "RunsnextPrivacyURL") as? String) {
                 Section { Link("Privacy Policy", destination: privacy) }
             }
         }

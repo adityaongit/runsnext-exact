@@ -4,7 +4,7 @@ These answers come from the same code facts as the public [privacy policy](../ba
 
 ## App Store Connect: App Privacy
 
-**Privacy policy URL:** `PUBLIC_BASE_URL/privacy`. **Support URL:** `PUBLIC_BASE_URL/support`. Use the same values for `BN_PRIVACY_URL` and `BN_SUPPORT_URL` in the app builds.
+**Privacy policy URL:** `PUBLIC_BASE_URL/privacy`. **Support URL:** `PUBLIC_BASE_URL/support`. Use the same values for `RUNSNEXT_PRIVACY_URL` and `RUNSNEXT_SUPPORT_URL` in the app builds.
 
 **Do you or your third-party partners collect data from this app?** Yes.
 

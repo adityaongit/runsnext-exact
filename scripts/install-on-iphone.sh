@@ -8,7 +8,7 @@ Build, install, and launch runsnext on one physical iPhone.
 Usage: ./scripts/install-on-iphone.sh --device IPHONE_UDID [--team TEAM_ID] [--demo]
 
   --device  The iPhone's hardware UDID (`identifier` in `xcrun xcdevice list`).
-  --team    Apple Developer team ID; otherwise use BN_DEVELOPMENT_TEAM in
+  --team    Apple Developer team ID; otherwise use RUNSNEXT_DEVELOPMENT_TEAM in
             ios/Config/Local.xcconfig.
   --demo    Launch this Debug build with illustrative data for this launch only.
   --help    Show this help.
@@ -122,7 +122,7 @@ if not settings:
     sys.exit("Error: Xcode did not resolve the Runsnext app target.")
 team = settings.get("DEVELOPMENT_TEAM", "")
 if not re.fullmatch(r"[A-Z0-9]{10}", team):
-    sys.exit("Error: Set BN_DEVELOPMENT_TEAM in ios/Config/Local.xcconfig, "
+    sys.exit("Error: Set RUNSNEXT_DEVELOPMENT_TEAM in ios/Config/Local.xcconfig, "
              "or pass --team TEAM_ID. Add that Apple Developer Program account in Xcode first.")
 output = pathlib.Path(sys.argv[2])
 app = pathlib.Path(settings["TARGET_BUILD_DIR"]) / settings["FULL_PRODUCT_NAME"]

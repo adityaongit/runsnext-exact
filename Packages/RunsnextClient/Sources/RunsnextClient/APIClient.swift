@@ -89,7 +89,7 @@ public actor APIClient {
                          ifNoneMatch: String? = nil) async throws -> (Data, HTTPURLResponse) {
         try Task.checkCancellation()
         guard let baseURL, var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else {
-            throw APIError(code: "configuration", message: "Set BN_API_BASE_URL in the build configuration to connect runsnext to your server.", status: 0)
+            throw APIError(code: "configuration", message: "Set RUNSNEXT_API_BASE_URL in the build configuration to connect runsnext to your server.", status: 0)
         }
         guard let pathComponents = URLComponents(string: path) else { throw URLError(.badURL) }
         components.percentEncodedPath = baseURL.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")).isEmpty ? pathComponents.percentEncodedPath : baseURL.path + pathComponents.percentEncodedPath

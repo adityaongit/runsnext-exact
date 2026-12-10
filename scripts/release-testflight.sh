@@ -156,8 +156,8 @@ require(info.get("CFBundleVersion") == build_number,
         f"The app build number does not match --build-number {build_number}.")
 if platform == "ios":
     require(info.get("UIDeviceFamily") == [1], "The app must target iPhone only.")
-require(info.get("BNPushEnvironment") == "production", "The app must use production push registration.")
-api_url = info.get("BNAPIBaseURL", "")
+require(info.get("RunsnextPushEnvironment") == "production", "The app must use production push registration.")
+api_url = info.get("RunsnextAPIBaseURL", "")
 require(isinstance(api_url, str), "The backend URL is missing.")
 try:
     parsed = urlsplit(api_url)
