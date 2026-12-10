@@ -1,8 +1,12 @@
-# Android app on Exact
+# runsnext on Exact
 
-Goal: an Android version of runsnext built with [Exact](https://github.com/expo/exact), Expo's Rust-based, agent-native app framework. Android signs in with **Google only**. iOS and Mac keep Sign in with Apple and stay unchanged.
+Goal: one runsnext app, written once with [Exact](https://github.com/expo/exact), Expo's Rust-based, agent-native app framework, that runs on Android and iOS first, then macOS and the web.
 
-This is also an experiment: we want to know how fast an Exact app feels on Android compared with a native one, so the plan ends with measurements, not opinions.
+- Android signs in with **Google only**.
+- iOS signs in with **Apple only**. Exact has no Google sign-in on Apple platforms.
+- The existing SwiftUI iOS and Mac apps stay in the repo, unchanged, until the Exact app matches them. Then they are removed.
+
+This is also an experiment: we want to know how fast an Exact app feels compared with a native one, so the plan ends with measurements, not opinions.
 
 ## Architecture
 
@@ -10,89 +14,98 @@ This is also an experiment: we want to know how fast an Exact app feels on Andro
 flowchart LR
     C["CircleCI"] -->|signed events| S["runsnext backend<br/>Hono · Neon · Vercel Queues"]
     V["Vercel"] -->|signed events| S
-    S -->|APNs| I["iPhone / Mac<br/>SwiftUI (unchanged)"]
     S -->|FCM| A["Android<br/>Exact app"]
+    S -->|APNs| I["iOS<br/>Exact app"]
+    S -.->|APNs, until removed| L["SwiftUI iPhone and Mac<br/>legacy"]
     A -->|"/v1 API<br/>Google ID token"| S
     I -->|"/v1 API<br/>Apple ID token"| S
-    A --> W["Android home-screen widget<br/>last saved snapshot"]
 ```
 
 ```mermaid
 flowchart TB
-    subgraph android["android/ (Exact app)"]
+    subgraph app["app/ (one Exact app)"]
         UI["app.contract<br/>screens in Contract"] --> DATA["app.ts<br/>data seam, TypeScript on Hermes"]
         DATA --> DOMAIN["domain/<br/>ported Swift policies"]
-        DATA --> PKG["@exact/sign-in · @exact/push<br/>encrypted secrets · SQLite cache"]
+        DATA --> PKG["@exact/sign-in · @exact/push · @exact/widgets<br/>encrypted secrets · SQLite cache"]
     end
     DOMAIN -. tested against .-> FIX["contracts/examples/*.json"]
     DATA -->|fetch| API["backend /v1"]
+    app --> AND["Android build<br/>Material 3, painted"]
+    app --> IOS["iOS build<br/>UIKit"]
 ```
 
 ## Decisions
 
 | Decision | Choice | Why |
 | --- | --- | --- |
-| UI framework | Exact (pre-1.0, built from a checkout) | The experiment. It ships Google sign-in, FCM push, encrypted secrets, SQLite and widgets for Android, so little custom Kotlin is needed. |
-| Android sign-in | Google only, through `@exact/sign-in` (Credential Manager) | Apple sign-in is not available on Android in Exact, and we do not want it there. |
+| Framework | Exact (pre-1.0, built from a checkout) | The experiment. One source for Android and iOS, with Google and Apple sign-in, FCM and APNs push, encrypted secrets, SQLite and widgets built in. |
+| Platforms | Android and iOS first; macOS and web later | Android is the reason for the fork; iOS comes from the same source. |
+| Sign-in | Google on Android, Apple on iOS, chosen by platform | Exact offers only Google on Android and only Apple on iOS. |
 | Account linking | None for now: a Google account and an Apple account are separate runsnext accounts | Apple often hides the real email, so matching by email is unreliable. Revisit if needed. |
-| Push | FCM, added next to APNs on the backend | The outbox and retry logic stays; only the sender differs. |
-| Shared logic | Port the Swift policies to plain TypeScript in `android/domain/` | Swift packages cannot run in Exact. The JSON fixtures in `contracts/examples/` prove the port matches. |
-| Exact checkout | `~/personal/exact`, pinned to one commit in `android/EXACT_COMMIT` | Exact changes daily; a pin keeps builds reproducible. |
+| Push | FCM on Android, APNs on iOS; the backend routes by registration | Done in phase 1. |
+| Shared logic | Plain TypeScript in `app/domain/`, ported from the Swift packages | Done in phase 3. The JSON fixtures in `contracts/examples/` prove the port matches. |
+| Legacy apps | Keep `ios/`, `macos/`, `Packages/` until the Exact app matches them | Current iPhone users keep working. |
+| Exact checkout | `~/personal/exact`, pinned to one commit in `app/EXACT_COMMIT` | Exact changes daily; a pin keeps builds reproducible. |
 
 ## Phases
 
-### 1. Backend: Google sign-in and FCM (`backend/`)
+### 1. Backend: Google sign-in and FCM — done
 
-- Migration `010_google_fcm.sql`:
-  - `accounts.apple_subject` becomes nullable; add `google_subject text UNIQUE`; check that exactly one subject is set.
-  - Allow `environment = 'fcm'` on `devices` (and keep `live_activities` Apple-only).
-  - A table for consumed Google tokens, like `consumed_apple_tokens`, to stop replays.
-- `src/auth.ts`: `verifyGoogle(idToken, nonce)` against Google's JWKS (`https://www.googleapis.com/oauth2/v3/certs`), issuer `https://accounts.google.com`, audience `GOOGLE_WEB_CLIENT_ID`, nonce check. `login` takes the provider; Google accounts need no refresh token, and account deletion skips Apple revocation for them.
-- `src/app.ts`: `POST /v1/auth/google`. The registration schema accepts `environment: 'fcm'` with an FCM token shape (FCM tokens are not hex).
-- `src/fcm.ts`: send through the FCM HTTP v1 API with a service-account JWT. `api/queues/push.ts` picks APNs or FCM by `environment`.
-- Update `openapi.yaml`, `contracts/examples/`, and tests together.
+`POST /v1/auth/google`, migration `010_google_fcm.sql`, `src/fcm.ts`, push routed by registration. Apple sign-in and APNs unchanged.
 
-### 2. Exact toolchain and app skeleton (`android/`)
+### 2. Exact toolchain and app skeleton
 
-- Install Rust (rustup) and Bun 1.4.2 side by side, clone Exact, run `bun scripts/exact.mjs setup`.
-- `exact new android`; build and run on the Android emulator with `bun exact.mjs android --run`.
-- Skeleton screens: Sign in → Projects → Project detail → Build detail, Activity, Settings, with the demo fixtures from `contracts/examples/`.
+- Rust, Bun 1.4.2, Exact checkout, `bun scripts/exact.mjs setup`.
+- `exact new`, run on the Android emulator, skeleton screens with demo data.
+- Then rename `android/` to `app/` and `docs/android/` to `docs/exact/`.
 
-### 3. Domain port (`android/domain/`)
+### 3. Domain port — done
 
-Port from `Packages/RunsnextCore` and `Packages/RunsnextClient`, pure TypeScript, no Exact imports:
-
-- wire types from `backend/openapi.yaml`;
-- `BuildStatus`, `DeployEnvironment`, `ProductionBranchMatcher`, `RepositoryGrouper`, `RepoCard` merge (CircleCI + Vercel), deploy holds, `WatchlistPolicy`, `RunSpan`, `BuildDuration`, `ActivityDays`;
-- `bun test` against `contracts/examples/*.json`.
+`app/domain/`: wire types, decoding, grouping, merged cards, deploy holds and presentation policies, 89 tests.
 
 ### 4. Screens and data (Contract + `app.ts`)
 
 - API client with session refresh; session tokens in Exact's encrypted secrets.
-- Offline cache in SQLite with a "last updated" time, matching iOS.
-- Actions: approve, reject, retry, cancel, deploy (with optional `env`), using idempotency keys like iOS.
+- Sign-in screen that shows Google on Android and Apple on iOS.
+- Offline cache in SQLite with a "last updated" time.
+- Actions: approve, reject, retry, cancel, deploy (with optional `env`), using idempotency keys.
 - Per-project follow mode and notification preferences.
+- Notification wording that does not say "iPhone" on Android.
 
-### 5. Android extras
+### 5. iOS build
 
-- FCM registration and notification taps that open the matching run.
-- Home-screen widget from the last saved snapshot.
-- Instead of a Live Activity: an ongoing progress notification for a running build (later).
+- Build and run the same app on the iOS Simulator, then a device.
+- Apple sign-in through `@exact/sign-in`, APNs through `@exact/push`.
+- Needs Swift 6.4+ and the iOS 27.1 SDK.
 
-### 6. Measure
+### 6. Platform extras
 
-- Cold start (`adb shell am start -W`, Perfetto), scroll jank on a 500-run list (`dumpsys gfxinfo`), and time from action tap to updated status.
-- Write the results in `docs/android/MEASUREMENTS.md`.
+- Push registration and taps that open the matching run, on both platforms.
+- Home-screen widget from the last saved snapshot, on both platforms.
+- Running build: an ongoing progress notification on Android. Live Activities on iOS have no Exact package yet; check later.
+
+### 7. Measure
+
+- Cold start, scroll smoothness on a 500-run list, and time from action tap to updated status, on both platforms, against the SwiftUI app on iOS.
+- Write the results in `docs/exact/MEASUREMENTS.md`.
+
+### 8. Docs and screenshots
+
+- Rewrite the README for the Exact app, replace the screenshots in `docs/images/`, and update the other docs.
+
+### Later
+
+- macOS (Exact uses AppKit) to replace the SwiftUI Mac app, including the menu bar.
+- Web build.
 
 ## Risks
 
 - Exact is pre-1.0 and changes daily; a pinned commit may still need upgrades by hand.
 - Exact's Android look is drawn on a canvas with Material 3 styling; parity and TalkBack checks are still in progress upstream.
 - A first native build takes 10 to 15 minutes.
-- The fork on GitHub (`adityaongit/runsnext`) still needs creating; the GitHub fork API returned HTTP 500 on 2026-12-10.
+- iOS loses Live Activities until Exact supports them.
 
 ## Out of scope for now
 
-- Apple sign-in on Android.
+- Apple sign-in on Android, Google sign-in on iOS.
 - Linking Apple and Google accounts.
-- Replacing the iOS or Mac apps with Exact.
