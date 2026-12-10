@@ -133,6 +133,39 @@
         "security": []
       }
     },
+    "/v1/auth/google": {
+      "post": {
+        "summary": "Verify a Google ID token (Android) and start a session",
+        "description": "Creates a separate account keyed by the Google subject; Google and Apple accounts are not linked. ID tokens are consumed once.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Session" } } }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": {
+            "description": "Error",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "identityToken": { "type": "string", "description": "Google ID token whose audience is the server's web client ID." },
+                  "nonce": { "type": "string", "minLength": 16, "maxLength": 256, "description": "Raw nonce passed unchanged to Credential Manager; the token's nonce claim must equal it." }
+                },
+                "required": ["identityToken", "nonce"]
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
     "/v1/auth/refresh": {
       "post": {
         "summary": "Rotate session; serialize requests per device",
@@ -1240,7 +1273,7 @@
     },
     "/v1/devices": {
       "put": {
-        "summary": "Register or rotate APNs token for this device",
+        "summary": "Register or rotate the APNs or FCM token for this device",
         "responses": {
           "204": {
             "description": "Success"
@@ -1264,7 +1297,10 @@
               "schema": {
                 "allOf": [
                   {
-                    "$ref": "#/components/schemas/PushRegistration"
+                    "oneOf": [
+                      { "$ref": "#/components/schemas/PushRegistration" },
+                      { "$ref": "#/components/schemas/FcmRegistration" }
+                    ]
                   },
                   {
                     "type": "object",
@@ -1891,6 +1927,26 @@
             "enum": [
               "sandbox",
               "production"
+            ]
+          }
+        },
+        "required": [
+          "token",
+          "environment"
+        ]
+      },
+      "FcmRegistration": {
+        "type": "object",
+        "description": "Android device registration. Live Activities accept only PushRegistration.",
+        "properties": {
+          "token": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_:-]{20,4096}$"
+          },
+          "environment": {
+            "type": "string",
+            "enum": [
+              "fcm"
             ]
           }
         },

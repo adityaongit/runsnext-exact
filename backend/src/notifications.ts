@@ -75,7 +75,10 @@ export async function deliverPush(db: Database, id: string, send: PushSender): P
     }
     try {
         const result = await send(push);
-        const invalid = result.status === 410 || ['BadDeviceToken', 'Unregistered', 'DeviceTokenNotForTopic'].includes(result.reason ?? '');
+        // APNs reasons, then FCM error codes. FCM's INVALID_ARGUMENT is left out on purpose: it also covers a malformed
+        // message, and treating that as a bad token would delete every Android registration.
+        const invalid = result.status === 410 || ['BadDeviceToken', 'Unregistered', 'DeviceTokenNotForTopic',
+            'UNREGISTERED', 'SENDER_ID_MISMATCH'].includes(result.reason ?? '');
         if (result.status === 200 || invalid) {
             await db.transaction(async tx => {
                 await tx.query('UPDATE outbox SET delivered_at=now(),lease_until=NULL,last_error=$2 WHERE id=$1', [id, result.reason ?? null]);

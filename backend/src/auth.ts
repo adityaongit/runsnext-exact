@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { createRemoteJWKSet, importPKCS8, jwtVerify, SignJWT, type JWTPayload } from 'jose';
+import { createRemoteJWKSet, importPKCS8, jwtVerify, SignJWT, type JWTPayload, type JWTVerifyGetKey } from 'jose';
 import type { Database, Query } from './storage.js';
 import { one } from './storage.js';
 import { decrypt, encrypt, hash, opaqueToken } from './crypto.js';
@@ -7,6 +7,7 @@ import { required } from './environment.js';
 import { ApiError } from './types.js';
 
 const appleKeys = createRemoteJWKSet(new URL('https://appleid.apple.com/auth/keys'));
+const googleKeys = createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'));
 const issuer = 'runsnext';
 const audience = 'runsnext';
 const signingKey = () => {
@@ -19,6 +20,15 @@ export async function verifyApple(identityToken: string, nonce: string) {
         issuer: 'https://appleid.apple.com', audience: required('APPLE_CLIENT_ID'), algorithms: ['RS256'], maxTokenAge: '10m',
     });
     if (!payload.sub || payload.nonce !== hash(nonce)) throw new ApiError(401, 'invalid_identity', 'Apple identity could not be verified.');
+    return { subject: payload.sub, expiresAt: new Date((payload.exp ?? 0) * 1000) };
+}
+// Credential Manager puts the nonce the client passed into the token verbatim, so Google's nonce is compared raw.
+// Apple's flow differs: the client passes Apple the SHA-256 digest and sends the server the raw value.
+export async function verifyGoogle(identityToken: string, nonce: string, keys: JWTVerifyGetKey = googleKeys) {
+    const { payload } = await jwtVerify(identityToken, keys, {
+        issuer: ['https://accounts.google.com', 'accounts.google.com'], audience: required('GOOGLE_WEB_CLIENT_ID'), algorithms: ['RS256'], maxTokenAge: '10m',
+    });
+    if (!payload.sub || payload.nonce !== nonce) throw new ApiError(401, 'invalid_identity', 'Google identity could not be verified.');
     return { subject: payload.sub, expiresAt: new Date((payload.exp ?? 0) * 1000) };
 }
 async function appleClientSecret() {
@@ -52,16 +62,18 @@ async function issue(db: Query, accountId: string, sessionId = randomUUID()) {
         .setIssuer(issuer).setAudience(audience).setSubject(accountId).setIssuedAt().setExpirationTime('15m').sign(signingKey());
     return { accessToken, refreshToken };
 }
-export async function login(db: Database, identityToken: string, identity: { subject: string; expiresAt: Date }, appleRefresh?: string) {
+export type IdentityProvider = 'apple' | 'google';
+// Apple accounts keep an Apple refresh token so deletion can revoke it; Google accounts have nothing to revoke.
+export async function login(db: Database, identityToken: string, identity: { subject: string; expiresAt: Date }, appleRefresh?: string, provider: IdentityProvider = 'apple') {
     return db.transaction(async tx => {
-        const consumed = await tx.query('INSERT INTO consumed_apple_tokens(hash,expires_at) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING hash', [hash(identityToken), identity.expiresAt]);
-        if (!consumed.rows.length) throw new ApiError(401, 'replayed_identity', 'Please sign in with Apple again.');
-        const accountId = randomUUID();
+        const consumed = await tx.query(`INSERT INTO consumed_${provider}_tokens(hash,expires_at) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING hash`, [hash(identityToken), identity.expiresAt]);
+        if (!consumed.rows.length) throw new ApiError(401, 'replayed_identity', `Please sign in with ${provider === 'apple' ? 'Apple' : 'Google'} again.`);
+        const accountId = randomUUID(), subject = `${provider}_subject`;
         const account = await one<{ id: string; apple_refresh_token: string | null }>(tx,
-            'INSERT INTO accounts(id,apple_subject) VALUES($1,$2) ON CONFLICT(apple_subject) DO UPDATE SET apple_subject=EXCLUDED.apple_subject RETURNING id,apple_refresh_token', [accountId, identity.subject]);
+            `INSERT INTO accounts(id,${subject}) VALUES($1,$2) ON CONFLICT(${subject}) DO UPDATE SET ${subject}=EXCLUDED.${subject} RETURNING id,apple_refresh_token`, [accountId, identity.subject]);
         if (!account) throw new Error('Unable to create account');
         if (appleRefresh) await tx.query('UPDATE accounts SET apple_refresh_token=$1 WHERE id=$2', [encrypt(appleRefresh, `apple:${account.id}`), account.id]);
-        else if (!account.apple_refresh_token) throw new ApiError(422, 'authorization_code_required', 'Sign in again to authorize your account.');
+        else if (provider === 'apple' && !account.apple_refresh_token) throw new ApiError(422, 'authorization_code_required', 'Sign in again to authorize your account.');
         return issue(tx, account.id);
     });
 }

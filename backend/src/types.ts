@@ -29,7 +29,7 @@ export interface Project {
 }
 export interface StoredBuild { id: string; project_id: string; remote_id: string; status: Status; data: Build; observed_at: Date }
 export interface Preferences { success: boolean; failure: boolean; approval: boolean; started: boolean }
-export type PushEnvironment = 'sandbox' | 'production';
+export type PushEnvironment = 'sandbox' | 'production' | 'fcm';
 export interface PushPayload {
     aps?: { event?: string; [key: string]: unknown };
     [key: string]: unknown;

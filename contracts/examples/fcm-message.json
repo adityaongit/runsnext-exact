@@ -1,0 +1,17 @@
+{
+  "message": {
+    "token": "fcm-registration-token:APA91bExample_token-value",
+    "notification": {
+      "title": "demo: failed",
+      "body": "main"
+    },
+    "data": {
+      "buildId": "6f1c2b9e-8a4d-4c3b-9f1e-2d7a5b8c0e41",
+      "url": "runsnext://build?id=6f1c2b9e-8a4d-4c3b-9f1e-2d7a5b8c0e41"
+    },
+    "android": {
+      "priority": "HIGH",
+      "ttl": "3600s"
+    }
+  }
+}

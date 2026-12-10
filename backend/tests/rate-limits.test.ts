@@ -106,7 +106,7 @@ describe('rate limits', () => {
     it('applies the write limit to every mutation route before it does any work', async () => {
         vi.stubEnv('RATE_LIMIT_WRITE_MAX', '1');
         const api = app(), owner = await account();
-        const exempt = ['POST /v1/auth/apple', 'POST /v1/auth/refresh', 'POST /v1/auth/logout', 'POST /v1/webhooks/:id', 'DELETE /v1/account'];
+        const exempt = ['POST /v1/auth/apple', 'POST /v1/auth/google', 'POST /v1/auth/refresh', 'POST /v1/auth/logout', 'POST /v1/webhooks/:id', 'DELETE /v1/account'];
         const mutations = [...new Set(api.routes.filter(route => ['POST', 'PUT', 'PATCH', 'DELETE'].includes(route.method))
             .map(route => `${route.method} ${route.path}`))].filter(route => !exempt.includes(route));
         expect(mutations).toContain('POST /v1/builds/:id/actions');

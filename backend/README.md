@@ -1,6 +1,6 @@
 # runsnext backend
 
-TypeScript/Hono API for the Mac and iPhone apps, with Neon PostgreSQL, signed provider webhooks, Vercel Queues, Apple authentication, and APNs delivery. The fntune deployment uses Vercel and a dedicated Neon database. Keep Apple keys and local environment files outside Git.
+TypeScript/Hono API for the Mac, iPhone, and Android apps, with Neon PostgreSQL, signed provider webhooks, Vercel Queues, Apple and Google authentication, and APNs and FCM delivery. The fntune deployment uses Vercel and a dedicated Neon database. Keep Apple keys and local environment files outside Git.
 
 ## Local development
 
@@ -16,7 +16,7 @@ npm run dev
 
 `npm run check` type-checks every API, worker and test. `npm test` runs integration tests against embedded PostgreSQL (PGlite); no external account or database is required. Tests exercise the real SQL schema and transactions with provider/Apple/APNs network boundaries stubbed. They do not establish that live signing, provider permissions, queues, or push delivery work.
 
-`openapi.yaml` is the API contract (JSON syntax, valid YAML 1.2). IDs are opaque, dates are ISO 8601, and error bodies are `{error:{code,message}}`. All normal API routes require an account bearer token. Apple login, refresh/logout, and the OAuth callback have their own credential checks. Native clients use HTTPS and do not require CORS.
+`openapi.yaml` is the API contract (JSON syntax, valid YAML 1.2). IDs are opaque, dates are ISO 8601, and error bodies are `{error:{code,message}}`. All normal API routes require an account bearer token. Apple and Google login, refresh/logout, and the OAuth callback have their own credential checks. Native clients use HTTPS and do not require CORS.
 
 ## Code map
 
@@ -28,7 +28,7 @@ npm run dev
 | Idempotent commands and outcome reconciliation | `src/actions.ts` |
 | Account-scoped dashboard and activity reads | `src/repositories.ts`, `src/activity.ts` |
 | Poll leases, observations, and baseline rules | `src/monitor.ts` |
-| Notification payloads, outbox delivery, registrations | `src/notifications.ts`, `src/registrations.ts`; APNs transport in `src/apns.ts` |
+| Notification payloads, outbox delivery, registrations | `src/notifications.ts`, `src/registrations.ts`; APNs transport in `src/apns.ts`, FCM transport and the per-registration sender in `src/fcm.ts` |
 | Scheduled jobs and queue wire protocol | `src/jobs.ts`, `src/queue.ts`; platform entry points in `api/` |
 
 `src/migrations.ts` discovers the same ordered migrations for production and embedded test databases. `/v1/projects` reports `watchLimit` from the policy enforced by watch mutations. A provider authentication failure marks only the credential version used by that request, so a late failure cannot revoke a newer replacement. A denied CircleCI project, run, or action leaves monitoring active when the token still works. A CircleCI `401` pauses the connection only if the identity endpoint also returns `401`. Opening a run on a paused CircleCI connection checks the saved token with the identity endpoint and resumes monitoring when the check succeeds.
@@ -37,11 +37,15 @@ npm run dev
 
 The iOS client generates a cryptographically random raw nonce, gives its SHA-256 hex digest to Sign in with Apple, and sends the raw nonce, identity token, and authorization code to `/v1/auth/apple`. The server checks Apple's JWKS, issuer, client ID, nonce, expiry, and token age. It also verifies the exchanged authorization-code identity belongs to the same Apple subject and nonce. Identity tokens are consumed once in the database, so a lost login response requires a new Apple authorization.
 
+Android signs in with Google only. The client generates a random raw nonce, passes it unchanged to Credential Manager (`@exact/sign-in`), and sends the raw nonce and the Google ID token to `/v1/auth/google`. Google copies the nonce into the token verbatim, so the server compares it raw, unlike Apple's SHA-256 digest. The server checks Google's JWKS, issuer (`https://accounts.google.com` or `accounts.google.com`), audience `GOOGLE_WEB_CLIENT_ID` (the web OAuth client ID the app passes as its server client ID), RS256, expiry, and a ten-minute token age, then consumes the token once in `consumed_google_tokens`. Each account has exactly one subject, Apple or Google; the two are separate accounts and are not linked. Google accounts store no provider token, so deletion has nothing to revoke with Google.
+
 Access sessions expire after 15 minutes. Refresh tokens rotate atomically, expire after 30 days, and are stored as SHA-256 digests. Clients must serialize refresh attempts. A refresh revokes the preceding access session immediately. Account deletion first revokes the encrypted Apple refresh token, then cascades account data, provider credentials, sessions, events, device registrations, widget credentials, and activities. Failed Apple revocation preserves the account so deletion can be retried.
 
 Provider tokens and Apple refresh tokens use AES-256-GCM with account/connection-bound authenticated data. Keep `CREDENTIAL_ENCRYPTION_KEY` outside the database in the deployment's secret configuration, independently generated from `SESSION_SIGNING_KEY`. Back up the encryption key securely; replacing it without re-encrypting existing rows invalidates stored credentials. Provider payloads and secrets are never logged or returned to clients.
 
 APNs uses `APNS_KEY_ID` and `APNS_PRIVATE_KEY` by default. If this key is Sandbox-only, configure `APNS_PRODUCTION_KEY_ID` and `APNS_PRODUCTION_PRIVATE_KEY` together for TestFlight and App Store notifications. Production registrations use that override; Sandbox registrations continue using the default pair. Leave both override variables unset when the default key supports both environments. An incomplete override fails rather than silently using the wrong credential. Signing tokens are cached separately by environment and credential. These APNs settings do not replace `APPLE_KEY_ID` or `APPLE_PRIVATE_KEY`, which authenticate Sign in with Apple.
+
+Android devices register `environment: "fcm"` with their FCM registration token; Live Activities accept only APNs registrations. FCM uses the HTTP v1 API with the Firebase service-account key in `FCM_SERVICE_ACCOUNT_JSON` (the downloaded JSON, unchanged, on one line); the project ID comes from that file. The server signs a JWT with the key, exchanges it at Google's token endpoint for a `firebase.messaging` access token, and caches it until five minutes before expiry. A message carries the alert title and body as `notification` and the deep link as `data` (`buildId`, `url`), as in `contracts/examples/fcm-message.json`. `UNREGISTERED` and `SENDER_ID_MISMATCH` delete the registration like an APNs `410`. `INVALID_ARGUMENT` does not, because FCM also returns it for a malformed message; other failures retry with the same backoff.
 
 Vercel supports manual API tokens and integration installation OAuth. Register the exact callback `PUBLIC_BASE_URL/v1/connections/vercel/oauth/callback`; enable read access for projects, deployments, teams and user identity as needed by the token's scope. The app starts the external installation flow, and a single-use, ten-minute state binds the callback to its initiating account. Saved tokens never appear in callback URLs. Manual tokens enumerate the personal account and available teams; OAuth team installations use the returned team scope.
 
@@ -89,7 +93,7 @@ The API counts requests in fixed windows stored in the `rate_limits` table, beca
 
 | Policy | Key | Default | Variables |
 | --- | --- | --- | --- |
-| Sign-in (`POST /v1/auth/apple`) | Client address | 20 per 10 minutes | `RATE_LIMIT_SIGN_IN_MAX`, `RATE_LIMIT_SIGN_IN_WINDOW_SECONDS` |
+| Sign-in (`POST /v1/auth/apple`, `POST /v1/auth/google`) | Client address | 20 per 10 minutes | `RATE_LIMIT_SIGN_IN_MAX`, `RATE_LIMIT_SIGN_IN_WINDOW_SECONDS` |
 | Session (refresh, logout, OAuth callback) | Client address | 120 per 10 minutes | `RATE_LIMIT_SESSION_MAX`, `RATE_LIMIT_SESSION_WINDOW_SECONDS` |
 | Writes (actions, deploys, auto-approve, connections, monitoring, watchlist, refreshes, registrations, preferences, widget tokens) | Account | 120 per minute | `RATE_LIMIT_WRITE_MAX`, `RATE_LIMIT_WRITE_WINDOW_SECONDS` |
 | Account deletion | Account | 5 per hour | `RATE_LIMIT_ACCOUNT_DELETION_MAX`, `RATE_LIMIT_ACCOUNT_DELETION_WINDOW_SECONDS` |

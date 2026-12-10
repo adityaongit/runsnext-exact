@@ -37,6 +37,8 @@ describe('public pages', () => {
             'api.vercel.com': 'Vercel', 'vercel.com': 'Vercel', '@vercel/queue': 'Vercel',
             'circleci.com': 'CircleCI', 'app.circleci.com': 'CircleCI',
             'appleid.apple.com': 'Apple', 'api.push.apple.com': 'Apple Push Notification service', 'api.sandbox.push.apple.com': 'Apple Push Notification service',
+            'accounts.google.com': 'Google', 'www.googleapis.com': 'Google',
+            'oauth2.googleapis.com': 'Firebase Cloud Messaging', 'fcm.googleapis.com': 'Firebase Cloud Messaging',
             '@neondatabase/serverless': 'Neon',
         };
         const directory = new URL('src/', backend);

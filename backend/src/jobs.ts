@@ -76,6 +76,7 @@ export async function retainRecentHistory(db: Database) {
         ['live_activities', 'expires_at', 'expires_at<now()'],
         ['oauth_states', 'expires_at', 'expires_at<now()'],
         ['consumed_apple_tokens', 'expires_at', 'expires_at<now()'],
+        ['consumed_google_tokens', 'expires_at', 'expires_at<now()'],
         ['sessions', 'expires_at', 'expires_at<now()'],
         ['widget_tokens', 'expires_at', 'expires_at<now()'],
     ];

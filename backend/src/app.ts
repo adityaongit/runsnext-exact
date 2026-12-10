@@ -3,7 +3,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
 import type { Database } from './storage.js';
 import { one } from './storage.js';
-import { authenticate, deleteAccount, exchangeAppleCode, login, refresh, verifyApple } from './auth.js';
+import { authenticate, deleteAccount, exchangeAppleCode, login, refresh, verifyApple, verifyGoogle } from './auth.js';
 import { hash } from './crypto.js';
 import { HTTPProviders } from './providers.js';
 import type { ProviderClient } from './providers/contracts.js';
@@ -38,6 +38,8 @@ const preferencesSchema = z.object({
 // The stored alert switches with the production branch patterns, as GET and PUT return them.
 const preferencesView = `preferences || jsonb_build_object('productionBranches',to_jsonb(production_branches))`;
 const registrationSchema = z.object({ token: z.string().regex(/^[0-9a-f]{32,512}$/i), environment: z.enum(['sandbox', 'production']) });
+// Android devices register an FCM token, which is not hex. Live Activities accept only APNs registrations.
+const fcmRegistrationSchema = z.object({ token: z.string().regex(/^[A-Za-z0-9_:-]{20,4096}$/), environment: z.literal('fcm') });
 async function json<T>(c: Context, schema: z.ZodType<T>): Promise<T> {
     try { return schema.parse(await c.req.json()); }
     catch { throw new ApiError(400, 'invalid_request', 'The request is incomplete or invalid.'); }
@@ -45,7 +47,7 @@ async function json<T>(c: Context, schema: z.ZodType<T>): Promise<T> {
 export interface AppDependencies {
     db: Database; providers?: ProviderClient;
     enqueue?: Enqueue;
-    verifyIdentity?: typeof verifyApple; exchangeCode?: typeof exchangeAppleCode;
+    verifyIdentity?: typeof verifyApple; exchangeCode?: typeof exchangeAppleCode; verifyGoogle?: typeof verifyGoogle;
     revokeApple?: (token: string) => Promise<void>;
     oauthExchange?: (code: string) => Promise<{ access_token: string; team_id?: string }>;
     now?: () => number;
@@ -111,6 +113,13 @@ export function createApp(deps: AppDependencies) {
         catch { throw new ApiError(401, 'invalid_identity', 'Please sign in with Apple again.'); }
         const appleRefresh = input.authorizationCode ? await (deps.exchangeCode ?? exchangeAppleCode)(input.authorizationCode, identity.subject, input.nonce) : undefined;
         return c.json(await login(db, input.identityToken, identity, appleRefresh));
+    });
+    app.post('/v1/auth/google', signInLimit, async c => {
+        const input = await json(c, z.object({ identityToken: z.string().min(1).max(16000), nonce: z.string().min(16).max(256) }));
+        let identity: Awaited<ReturnType<typeof verifyGoogle>>;
+        try { identity = await (deps.verifyGoogle ?? verifyGoogle)(input.identityToken, input.nonce); }
+        catch { throw new ApiError(401, 'invalid_identity', 'Please sign in with Google again.'); }
+        return c.json(await login(db, input.identityToken, identity, undefined, 'google'));
     });
     app.post('/v1/auth/refresh', sessionLimit, async c => {
         const input = await json(c, z.object({ refreshToken: z.string().min(32).max(256) }));
@@ -244,7 +253,8 @@ export function createApp(deps: AppDependencies) {
         return c.json(saved!.preferences);
     });
     app.put('/v1/devices', requireSession, writeLimit, async c => {
-        const input = await json(c, registrationSchema.extend({ deviceId: z.string().min(1).max(128) }));
+        const deviceId = { deviceId: z.string().min(1).max(128) };
+        const input = await json(c, z.union([registrationSchema.extend(deviceId), fcmRegistrationSchema.extend(deviceId)]));
         await registrations.device(c.get('accountId'), input.deviceId, input);
         return c.body(null, 204);
     });

@@ -27,7 +27,7 @@ The AppKit status item and native workspace window report visibility to the Mac 
 | Concern | Owner |
 | --- | --- |
 | HTTP composition, validation, explicit credential scopes | `src/app.ts` |
-| Apple and session authentication | `src/auth.ts` |
+| Apple, Google (Android) and session authentication | `src/auth.ts` |
 | Connection ownership, provider credentials, watch selection/discovery | `src/connections.ts` |
 | Provider HTTP formats and typed operations | `src/providers.ts`, `src/providers/contracts.ts` |
 | Action idempotency, outcome classification, reconciliation | `src/actions.ts` |
@@ -36,6 +36,7 @@ The AppKit status item and native workspace window report visibility to the Mac 
 | Observation acceptance, baseline, and terminal-state rules | `src/observations.ts`, `src/monitor.ts` |
 | Notification payloads, transactional outbox, delivery state | `src/notifications.ts` |
 | APNs HTTP/2 and signing | `src/apns.ts` |
+| FCM HTTP v1 for Android, and APNs/FCM routing by registration | `src/fcm.ts` |
 | Dispatch, post-commit publication, recovery and retention | `src/jobs.ts` |
 | Vercel queue topics, payloads, retry adapter | `src/queue.ts` |
 | Device/widget/Live Activity registration | `src/registrations.ts` |
