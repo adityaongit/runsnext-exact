@@ -172,13 +172,18 @@ export async function fetchFromAppStoreConnect(
         if (preRelease.platform === 'MAC_OS') betaByPlatform.macos.push(preRelease.version);
     }
 
+    const iosStore = highestVersion(storeByPlatform.ios) ?? fallback.ios;
+    const macStore = highestVersion(storeByPlatform.macos) ?? fallback.macos;
+    const iosBeta = highestVersion(betaByPlatform.ios);
+    const macBeta = highestVersion(betaByPlatform.macos);
+
     return {
         appStoreID,
-        ios: highestVersion(storeByPlatform.ios) ?? fallback.ios,
-        macos: highestVersion(storeByPlatform.macos) ?? fallback.macos,
+        ios: iosStore,
+        macos: macStore,
         testFlight: {
-            ios: highestVersion(betaByPlatform.ios),
-            macos: highestVersion(betaByPlatform.macos),
+            ios: iosBeta && compareVersions(iosBeta, iosStore) > 0 ? iosBeta : null,
+            macos: macBeta && compareVersions(macBeta, macStore) > 0 ? macBeta : null,
         },
     };
 }

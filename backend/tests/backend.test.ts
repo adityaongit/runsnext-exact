@@ -986,24 +986,24 @@ describe('app versions', () => {
                 data: [
                     { relationships: { preReleaseVersion: { data: { id: 'pr-ios-ext' } }, buildBetaDetail: { data: { id: 'bd-ios-ext' } } } },
                     { relationships: { preReleaseVersion: { data: { id: 'pr-ios-int' } }, buildBetaDetail: { data: { id: 'bd-ios-int' } } } },
-                    { relationships: { preReleaseVersion: { data: { id: 'pr-mac-ext' } }, buildBetaDetail: { data: { id: 'bd-mac-ext' } } } },
+                    { relationships: { preReleaseVersion: { data: { id: 'pr-mac-old' } }, buildBetaDetail: { data: { id: 'bd-mac-old' } } } },
                 ],
                 included: [
                     { type: 'preReleaseVersions', id: 'pr-ios-ext', attributes: { platform: 'IOS', version: '1.0.3' } },
                     { type: 'preReleaseVersions', id: 'pr-ios-int', attributes: { platform: 'IOS', version: '1.0.4' } },
-                    { type: 'preReleaseVersions', id: 'pr-mac-ext', attributes: { platform: 'MAC_OS', version: '1.0.3' } },
+                    { type: 'preReleaseVersions', id: 'pr-mac-old', attributes: { platform: 'MAC_OS', version: '0.9.0' } },
                     { type: 'buildBetaDetails', id: 'bd-ios-ext', attributes: { externalBuildState: 'IN_BETA_TESTING', internalBuildState: 'IN_BETA_TESTING' } },
                     { type: 'buildBetaDetails', id: 'bd-ios-int', attributes: { externalBuildState: 'WAITING_FOR_BETA_REVIEW', internalBuildState: 'IN_BETA_TESTING' } },
-                    { type: 'buildBetaDetails', id: 'bd-mac-ext', attributes: { externalBuildState: 'IN_BETA_TESTING', internalBuildState: 'IN_BETA_TESTING' } },
+                    { type: 'buildBetaDetails', id: 'bd-mac-old', attributes: { externalBuildState: 'IN_BETA_TESTING', internalBuildState: 'IN_BETA_TESTING' } },
                 ],
             }), { status: 200 });
         }));
         try {
             const external = await fetchFromAppStoreConnect('6840628596', { issuerId: 'iss', keyId: 'KID1', privateKey: pem, channel: 'external' });
-            expect(external).toEqual({ appStoreID: '6840628596', ios: '1.0.2', macos: '1.0.1', testFlight: { ios: '1.0.3', macos: '1.0.3' } });
+            expect(external).toEqual({ appStoreID: '6840628596', ios: '1.0.2', macos: '1.0.1', testFlight: { ios: '1.0.3', macos: null } });
 
             const internal = await fetchFromAppStoreConnect('6840628596', { issuerId: 'iss', keyId: 'KID1', privateKey: pem, channel: 'internal' });
-            expect(internal).toEqual({ appStoreID: '6840628596', ios: '1.0.2', macos: '1.0.1', testFlight: { ios: '1.0.4', macos: '1.0.3' } });
+            expect(internal).toEqual({ appStoreID: '6840628596', ios: '1.0.2', macos: '1.0.1', testFlight: { ios: '1.0.4', macos: null } });
         } finally {
             vi.stubGlobal('fetch', originalFetch);
         }
