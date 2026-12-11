@@ -317,27 +317,6 @@ component App
   view
     main navigationKey=`${top(nav).id}` navigationBack="back" navigate=follow testId="app" width="100%" height="100%"
       display="flex" flex-direction="column" position="relative"
-      // Sign-in gates the whole app; it is not a screen the person navigates to and back from.
-      if not signedIn
-        if material
-          column testId="sign-in" flex=1 align-items="center" justify-content="center" gap=40 padding=32
-            column align-items="center" gap=20
-              column width="6rem" height="6rem" border-radius="2rem" background-color="ButtonFace" align-items="center" justify-content="center"
-                image "symbol:icon.deploy" width="3rem" height="3rem" color="AccentColor" aria-hidden=true
-              column align-items="center" gap=8
-                text "runsnext" class=DisplaySmall role="heading" aria-level=1
-                text "Less checking. More context." class=BodyLarge color="-exact-secondary-label" text-align="center"
-            column align-items="center" gap=16
-              button press=signIn buttonStyle="filled" testId="google-sign-in"
-                text "Continue with Google"
-              text "Demo workspace. Actions here send nothing." class=BodyMedium color="-exact-secondary-label"
-        else
-          column testId="sign-in" flex=1 align-items="center" justify-content="center" gap=16 padding=24
-            text "runsnext" role="heading" aria-level=1 font="-exact-large-title"
-            text "Less checking. More context." color="-exact-secondary-label" text-align="center"
-            // ponytail: plain button until @exact/sign-in is wired (phase 4); then `exact-sign-in-button`.
-            button press=signIn buttonStyle="filled" testId="google-sign-in"
-              text "Continue with Apple"
       // The tab bar stays in the tree while signed out (hidden), so every host finds the panels' routes.
       column flex=1 min-height=0 position="relative" display=(signedIn ? "flex" : "none")
         for t in nav.tabs key=t.name
@@ -1006,3 +985,25 @@ component App
               testId=`tab-${name}` flex=1
               image appleIcon(name)
               text routeTitle(name)
+      // Sign-in gates the whole app; it is not a screen the person navigates to and back from. It lies over
+      // the tabs as the last child: iOS hosts the tabs in a native tab bar controller that covers what comes before it.
+      if not signedIn
+        if material
+          column testId="sign-in" position="absolute" inset=0 background-color="-exact-background" align-items="center" justify-content="center" gap=40 padding=32
+            column align-items="center" gap=20
+              column width="6rem" height="6rem" border-radius="2rem" background-color="ButtonFace" align-items="center" justify-content="center"
+                image "symbol:icon.deploy" width="3rem" height="3rem" color="AccentColor" aria-hidden=true
+              column align-items="center" gap=8
+                text "runsnext" class=DisplaySmall role="heading" aria-level=1
+                text "Less checking. More context." class=BodyLarge color="-exact-secondary-label" text-align="center"
+            column align-items="center" gap=16
+              button press=signIn buttonStyle="filled" testId="google-sign-in"
+                text "Continue with Google"
+              text "Demo workspace. Actions here send nothing." class=BodyMedium color="-exact-secondary-label"
+        else
+          column testId="sign-in" position="absolute" inset=0 background-color="-exact-background" align-items="center" justify-content="center" gap=16 padding=24
+            text "runsnext" role="heading" aria-level=1 font="-exact-large-title"
+            text "Less checking. More context." color="-exact-secondary-label" text-align="center"
+            // ponytail: plain button until @exact/sign-in is wired (phase 4); then `exact-sign-in-button`.
+            button press=signIn buttonStyle="filled" testId="google-sign-in"
+              text "Continue with Apple"

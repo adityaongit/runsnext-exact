@@ -2,6 +2,7 @@ test "Continue with Google opens Projects"
   expect tree has "google-sign-in"
   tap "google-sign-in"
   clock data
+  clock settle
   expect tree has "projects-list"
   expect state nav.tab == "projects"
   expect text "updated" == "Updated 9:41 AM"
@@ -9,6 +10,7 @@ test "Continue with Google opens Projects"
 test "the tabs switch between Projects, Activity and Settings"
   tap "google-sign-in"
   clock data
+  clock settle
   tap "tab-activity"
   expect state nav.tab == "activity"
   expect tree has "activity-list"
@@ -22,6 +24,7 @@ test "the tabs switch between Projects, Activity and Settings"
 test "Needs you lists deploy holds, approvals and failures"
   tap "google-sign-in"
   clock data
+  clock settle
   expect tree has "attention"
   expect text "attention-count" == "4"
   expect tree has "deploy-team:release-hold"
@@ -36,6 +39,7 @@ test "Needs you lists deploy holds, approvals and failures"
 test "Deploy names the deploy in its snackbar, and its close button dismisses it"
   tap "google-sign-in"
   clock data
+  clock settle
   tap "deploy-team:release-hold"
   clock settle
   expect text "notice" == ""
@@ -52,6 +56,7 @@ test "Deploy names the deploy in its snackbar, and its close button dismisses it
 test "Reject asks first, and Cancel leaves the run in Needs you"
   tap "google-sign-in"
   clock data
+  clock settle
   tap "reject-team:release-hold"
   clock settle
   expect state asking == "reject"
@@ -70,6 +75,7 @@ test "Reject asks first, and Cancel leaves the run in Needs you"
 test "the filters narrow the repositories"
   tap "google-sign-in"
   clock data
+  clock settle
   tap "filter-attention"
   expect tree has "row-team:webhooks"
   expect tree missing "row-team:main"
@@ -83,6 +89,7 @@ test "the filters narrow the repositories"
 test "search finds a branch and Show all clears it"
   tap "google-sign-in"
   clock data
+  clock settle
   type "search" "webhook"
   expect tree has "row-team:webhooks"
   expect tree missing "row-team:main"
@@ -94,6 +101,7 @@ test "search finds a branch and Show all clears it"
 test "a branch row opens its run, with jobs and actions"
   tap "google-sign-in"
   clock data
+  clock settle
   tap "row-team:release-hold"
   clock settle
   expect text "run-status" == "Needs approval"
@@ -112,6 +120,7 @@ test "a branch row opens its run, with jobs and actions"
 test "a failed run offers Retry"
   tap "google-sign-in"
   clock data
+  clock settle
   tap "row-team:webhooks"
   clock settle
   expect text "run-status" == "Failed"
@@ -123,6 +132,7 @@ test "a failed run offers Retry"
 test "a project opens, and Run pipeline asks for a branch"
   tap "google-sign-in"
   clock data
+  clock settle
   tap "project-github-com-example-payments-api"
   clock settle
   expect tree has "project-detail"
@@ -144,6 +154,7 @@ test "a project opens, and Run pipeline asks for a branch"
 test "Activity opens a run and goes back"
   tap "google-sign-in"
   clock data
+  clock settle
   tap "tab-activity"
   tap "activity-team:web-release"
   clock settle
@@ -161,6 +172,7 @@ test "Activity opens a run and goes back"
 test "Settings shows connections, switches and appearance"
   tap "google-sign-in"
   clock data
+  clock settle
   tap "tab-settings"
   expect text "account" == "priya-raman"
   expect tree has "reconnect-demo-vercel"
@@ -179,6 +191,7 @@ test "Settings shows connections, switches and appearance"
 test "sign out returns to sign in"
   tap "google-sign-in"
   clock data
+  clock settle
   tap "tab-settings"
   tap "sign-out"
   expect tree has "google-sign-in"
@@ -188,6 +201,7 @@ test "sign out returns to sign in"
 test "a repository shows five branches, and Show all opens the rest"
   tap "google-sign-in"
   clock data
+  clock settle
   expect tree has "row-team:release-hold"
   tap "all-github-com-example-payments-api"
   clock settle
