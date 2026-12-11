@@ -239,6 +239,7 @@ component App
   resource home = loadHome() as shape Home
   resource settings = loadSettings() as shape Settings
   derive material = page.platform == "android"
+  derive showSnack = material and notice != ""
   derive q = query.trim().toLowerCase()
   derive open = home.attention.filter(a => not handled.includes(a.runId))
   derive attention = open.filter(a => findRun(home.runs, a.runId).filter(r => runKeeps(r, filter, q)).length > 0)
@@ -954,16 +955,17 @@ component App
             text prompt.confirm
           button commandfor="confirm" command="close" testId="confirm-cancel"
             text "Cancel"
-        // Material's snackbar: inverse surface, 4 dp corners, one line at 48 dp and a close icon. Mounted before it has words so screen readers hear each message (vocab toast); it takes
-        // taps only while it shows.
+        // Android: Material's snackbar (inverse surface, 4 dp corners, one line at 48 dp, a close icon).
+        // iOS has no snackbar: the row changes in place, as in the SwiftUI app, and the words are only
+        // spoken to VoiceOver. Mounted before it has words so screen readers hear each message (vocab toast).
         row position="absolute" left=16 right=16 bottom=12 gap=4
-          background-color="-exact-label" border-radius=4 pointer-events=(notice == "" ? "none" : "auto")
-          min-height=(notice == "" ? 0 : 48) align-items="center"
-          padding=(notice == "" ? 0 : "0 4px 0 16px") opacity=(notice == "" ? 0 : 1)
-          translate=(notice == "" ? "0 16px" : "0 0") transition="opacity 150ms ease-out, translate 250ms cubic-bezier(0.2, 0, 0, 1)"
-          box-shadow="0 3px 6px rgba(0, 0, 0, 0.2)"
-          text notice class=BodyMedium color="-exact-background" flex=1 padding="14px 0" aria-live="polite" testId="notice"
-          if notice != ""
+          background-color=(material ? "-exact-label" : "transparent") border-radius=4 pointer-events=(showSnack ? "auto" : "none")
+          min-height=(showSnack ? 48 : 0) align-items="center"
+          padding=(showSnack ? "0 4px 0 16px" : 0) opacity=(showSnack ? 1 : 0)
+          translate=(showSnack ? "0 0" : "0 16px") transition="opacity 150ms ease-out, translate 250ms cubic-bezier(0.2, 0, 0, 1)"
+          box-shadow=(material ? "0 3px 6px rgba(0, 0, 0, 0.2)" : "none")
+          text notice class=BodyMedium color="-exact-background" flex=1 padding=(showSnack ? "14px 0" : 0) aria-live="polite" testId="notice"
+          if showSnack
             button press=hide appearance="none" display="flex" aria-label="Dismiss" min-width=48 min-height=48 align-items="center" justify-content="center" testId="notice-close"
               image "symbol:icon.close" width="1.5rem" height="1.5rem" color="-exact-background" aria-hidden=true
       row role="tablist" testId="tabs" display=(signedIn ? "flex" : "none") appearance=(material ? "none" : "auto")

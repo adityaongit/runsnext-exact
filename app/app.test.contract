@@ -36,7 +36,7 @@ test "Needs you lists deploy holds, approvals and failures"
   expect tree has "retry-team:webhooks"
   expect text "attention-more" == "Show less"
 
-test "Deploy names the deploy in its snackbar, and its close button dismisses it"
+test "Deploy names the deploy in its message, and the message goes after a moment"
   tap "google-sign-in"
   clock data
   clock settle
@@ -50,7 +50,7 @@ test "Deploy names the deploy in its snackbar, and its close button dismisses it
   expect text "notice" == "Deployed release/2.15 to sigma (demo)"
   expect tree missing "deploy-team:release-hold"
   expect text "attention-count" == "3"
-  tap "notice-close"
+  clock +4500
   expect text "notice" == ""
 
 test "Reject asks first, and Cancel leaves the run in Needs you"
