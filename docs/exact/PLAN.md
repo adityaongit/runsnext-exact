@@ -75,7 +75,10 @@ Screens are done on Android with the demo workspace (see [ANDROID-DESIGN.md](AND
 - Per-project follow mode and notification preferences.
 - Notification wording that does not say "iPhone" on Android.
 
-### 5. iOS build
+### 5. iOS build — started
+
+The app builds with Xcode 27.3 and runs on the iOS 27.3 simulator with demo data; the 14 UI tests pass there. Still to do:
+
 
 - Build and run the same app on the iOS Simulator, then a device.
 - Apple sign-in through `@exact/sign-in`, APNs through `@exact/push`.

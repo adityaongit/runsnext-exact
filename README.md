@@ -24,7 +24,7 @@
 
 This is a fork of [sour4bh/runsnext](https://github.com/sour4bh/runsnext) that rewrites the app with [Exact](https://github.com/expo/exact), Expo's Rust-based app framework. One source (`app/`) builds a native Android app and a native iOS app. Each platform keeps its own look: Material 3 on Android, the original runsnext SwiftUI design on iOS.
 
-> **Status.** Android runs on the emulator with demo data. Live data, Google sign-in and FCM push are wired in the backend but not yet in the app. The iOS build needs Xcode 27 (Swift 6.4, iOS 27.1 SDK). See the [plan](docs/exact/PLAN.md) for phases.
+> **Status.** Android runs on the emulator with demo data. Live data, Google sign-in and FCM push are wired in the backend but not yet in the app. iOS builds with Xcode 27 (Swift 6.4, iOS 27.1+ SDK) and runs on the simulator with demo data. See the [plan](docs/exact/PLAN.md) for phases.
 
 ## Android
 
