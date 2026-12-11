@@ -108,7 +108,7 @@ Times and durations use tabular figures. The commit hash is the only data shown 
 | Extended FAB | Project: Run pipeline | authored 56 dp, 16 dp corners, `secondaryContainer`, level-3 shadow, springy press |
 | Modal bottom sheet | Run pipeline | `navigationPresentation="modal" navigationDetent="fit-content"`: Exact paints `ModalBottomSheet` |
 | Text fields | Run pipeline | native `input`: Exact paints filled text fields |
-| Snackbar | every action | authored: inverse surface, 4 dp corners, 48 dp, body medium, slides up 16 dp and fades, gone after 4 s |
+| Snackbar | every action | authored (Exact has no snackbar): inverse surface, 4 dp corners, one line at 48 dp, body medium, a close icon, slides up 16 dp and fades, gone after 4 s. No Undo: Deploy, Approve and Reject already ask first and go to the server on confirm; an Undo would have to hold the request back, and a closed app would drop it. |
 | Flexible navigation bar | root | authored `tablist appearance="none"`: 64 dp, 56 by 32 dp pill in `secondaryContainer`, filled symbol when selected and outlined when not, label bold when selected |
 | Predictive Back, shared axis, fade through | navigation | Exact's own |
 
