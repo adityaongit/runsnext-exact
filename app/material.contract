@@ -124,6 +124,8 @@ fn providerIcon(p: string): string = p == "vercel" ? "symbol:icon.vercel" : "sym
 // Expressive segmented lists: each item its own tile, 2 dp apart, large outer corners, small inner ones.
 fn segTop(i: number, n: number): number = i == 0 ? 20 : 4
 fn segBottom(i: number, n: number): number = i == n - 1 ? 20 : 4
+// Tiles in a repository group: its header, at most five branches, and "Show all" past five.
+fn segCount(branches: number): number = branches > 5 ? 7 : branches + 1
 
 // The top app bar, drawn here because Exact projects only the small bar: a 64 dp row whose title
 // appears as the page's headline scrolls under it. The page's scroller names the `--bar` timeline.

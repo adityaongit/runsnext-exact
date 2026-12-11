@@ -183,3 +183,12 @@ test "sign out returns to sign in"
   tap "sign-out"
   expect tree has "google-sign-in"
   expect state signedIn == false
+
+// The fold chevron is Android's (as the Mac popover's); tools/screens.sh shows it folded.
+test "a repository shows five branches, and Show all opens the rest"
+  tap "google-sign-in"
+  clock data
+  expect tree has "row-team:release-hold"
+  tap "all-github-com-example-payments-api"
+  clock settle
+  expect tree has "project-detail"

@@ -45,6 +45,7 @@ icons
   icon.follow = icon(sf "eye", svg "icons/follow.svg")
   icon.back = icon(sf "chevron.backward", svg "icons/back.svg")
   icon.close = icon(sf "xmark", svg "icons/close.svg")
+  icon.expand = icon(sf "chevron.down", svg "icons/expand.svg")
   icon.projects = icon(sf "square.grid.2x2.fill", svg "icons/projects.svg")
   icon.projects-off = icon(sf "square.grid.2x2", svg "icons/projects-off.svg")
   icon.activity = icon(sf "clock.arrow.circlepath", svg "icons/activity.svg")

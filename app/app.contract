@@ -1,7 +1,7 @@
 // runsnext: CircleCI and Vercel runs, approvals and deploys, over demo data (app.ts).
 // Android draws Material 3 (material.contract, docs/exact/ANDROID-DESIGN.md); iOS and the web keep the
 // native grouped lists of the SwiftUI app (docs/images/). Both branches share routes, state and testIds.
-use DisplaySmall, DisplayEmphasized, HeadlineEmphasized, HeadlineMedium, TitleLarge, TitleLargeEmphasized, TitleMedium, TitleSmall, BodyLarge, BodyMedium, LabelLarge, LabelMedium, Springy, toneFill, toneInk, toneAccent, toneIcon, providerIcon, segTop, segBottom, TopBar, Headline, StatusDisc, StatusBadge, Meta, EnvChip, FilterChip, SectionTitle, InfoTile from "./material.contract"
+use DisplaySmall, DisplayEmphasized, HeadlineEmphasized, HeadlineMedium, TitleLarge, TitleLargeEmphasized, TitleMedium, TitleSmall, BodyLarge, BodyMedium, LabelLarge, LabelMedium, Springy, toneFill, toneInk, toneAccent, toneIcon, providerIcon, segTop, segBottom, TopBar, Headline, StatusDisc, StatusBadge, Meta, EnvChip, FilterChip, SectionTitle, InfoTile, segCount from "./material.contract"
 
 routes nav
   tab projects "/"
@@ -224,6 +224,8 @@ component App
   state asking = ""
   state askingId = ""
   state moreNeeds = false
+  // Repositories the person folded on Projects, as the Mac popover folds them.
+  state folded = [] persist
   state filter = "all"
   state query = ""
   state pipelineBranch = "main"
@@ -279,6 +281,8 @@ component App
     asking = verb
     askingId = id
     showModal("confirm")
+  action fold(id: string)
+    folded = folded.includes(id) ? folded.filter(x => x != id) : folded.concat([id])
   action toggleNeeds
     moreNeeds = not moreNeeds
   action hide
@@ -439,23 +443,31 @@ component App
                             row flex-wrap="wrap" gap=16 padding="8px 16px 0" align-items="flex-start"
                               for c in cards key=c.id
                                 column flex="1 1 340px" min-width=0 gap=2 padding-top=12 testId=`card-${c.id}`
-                                  link href=path("project", c.id) testId=`project-${c.id}` display="flex" align-items="center" gap=16 flex-wrap="wrap"
-                                    padding="12px 16px" min-height=72 box-sizing="border-box" background-color="-exact-secondary-grouped-background"
-                                    border-top-left-radius=segTop(0, c.branches.length + 1) border-top-right-radius=segTop(0, c.branches.length + 1) border-bottom-left-radius=segBottom(0, c.branches.length + 1) border-bottom-right-radius=segBottom(0, c.branches.length + 1)
-                                    column width="2.5rem" height="2.5rem" min-width="2.5rem" border-radius="0.75rem" background-color="-exact-tertiary-grouped-background"
-                                      align-items="center" justify-content="center"
-                                      for pv in c.providers.slice(0, 1) key=pv
-                                        image providerIcon(pv) width="1.25rem" height="1.25rem" color="-exact-label" aria-hidden=true
-                                    column flex="1 1 8rem" min-width=0 gap=0
-                                      text c.title class=TitleLargeEmphasized white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
-                                      text c.providersLabel class=BodyMedium color="-exact-secondary-label"
-                                    row gap=4 align-items="center" height=28 padding="0 10px 0 6px" border-radius=14 background-color=toneFill(c.tone)
-                                      image toneIcon(c.tone) width="1.125rem" height="1.125rem" color=toneAccent(c.tone) aria-hidden=true
-                                      text c.statusTitle class=LabelMedium color=toneInk(c.tone) white-space="nowrap"
-                                  for b, i in c.branches key=b.branch
+                                  // The repository tile opens the project; its chevron folds the branches away. At most five
+                                  // branches show, as on iOS; "Show all" opens the project for the rest.
+                                  row align-items="center" padding-right=4 min-height=72 box-sizing="border-box" background-color="-exact-secondary-grouped-background"
+                                    border-top-left-radius=20 border-top-right-radius=20 border-bottom-left-radius=(folded.includes(c.id) ? 20 : 4) border-bottom-right-radius=(folded.includes(c.id) ? 20 : 4)
+                                    link href=path("project", c.id) testId=`project-${c.id}` flex=1 min-width=0 display="flex" align-items="center" gap=16 flex-wrap="wrap"
+                                      padding="12px 4px 12px 16px" box-sizing="border-box"
+                                      column width="2.5rem" height="2.5rem" min-width="2.5rem" border-radius="0.75rem" background-color="-exact-tertiary-grouped-background"
+                                        align-items="center" justify-content="center"
+                                        for pv in c.providers.slice(0, 1) key=pv
+                                          image providerIcon(pv) width="1.25rem" height="1.25rem" color="-exact-label" aria-hidden=true
+                                      column flex="1 1 8rem" min-width=0 gap=0
+                                        text c.title class=TitleLargeEmphasized white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+                                        text (folded.includes(c.id) ? `${c.providersLabel}, ${c.branches.length} ${c.branches.length == 1 ? "branch" : "branches"}` : c.providersLabel) class=BodyMedium color="-exact-secondary-label"
+                                      row gap=4 align-items="center" height=28 padding="0 10px 0 6px" border-radius=14 background-color=toneFill(c.tone)
+                                        image toneIcon(c.tone) width="1.125rem" height="1.125rem" color=toneAccent(c.tone) aria-hidden=true
+                                        text c.statusTitle class=LabelMedium color=toneInk(c.tone) white-space="nowrap"
+                                    button press=fold(c.id) appearance="none" display="flex" aria-expanded=(not folded.includes(c.id))
+                                      aria-label=(folded.includes(c.id) ? `Show ${c.title} branches` : `Hide ${c.title} branches`)
+                                      min-width=48 min-height=48 border-radius=24 align-items="center" justify-content="center" testId=`fold-${c.id}`
+                                      image "symbol:icon.expand" width="1.5rem" height="1.5rem" color="-exact-secondary-label" aria-hidden=true
+                                        rotate=(folded.includes(c.id) ? "0deg" : "180deg") transition="rotate 250ms cubic-bezier(0.2, 0, 0, 1)"
+                                  for b, i in (folded.includes(c.id) ? [] : c.branches.slice(0, 5)) key=b.branch
                                     link href=path("run", b.runId) testId=`row-${b.runId}` display="flex" gap=16 align-items="flex-start"
                                       padding="12px 16px" min-height=72 box-sizing="border-box" background-color="-exact-secondary-grouped-background"
-                                      border-top-left-radius=segTop(i + 1, c.branches.length + 1) border-top-right-radius=segTop(i + 1, c.branches.length + 1) border-bottom-left-radius=segBottom(i + 1, c.branches.length + 1) border-bottom-right-radius=segBottom(i + 1, c.branches.length + 1)
+                                      border-top-left-radius=4 border-top-right-radius=4 border-bottom-left-radius=segBottom(i + 1, segCount(c.branches.length)) border-bottom-right-radius=segBottom(i + 1, segCount(c.branches.length))
                                       StatusDisc(tone=b.tone, size=40, label=b.statusTitle)
                                       column flex=1 min-width=0 gap=0
                                         row gap=8 align-items="baseline"
@@ -474,6 +486,11 @@ component App
                                               Meta(icon="symbol:icon.preview", label="Preview", ink="-exact-secondary-label")
                                             if b.armed
                                               Meta(icon="symbol:icon.bolt", label="Auto-approve", ink="AccentColor")
+                                  if not folded.includes(c.id) and c.branches.length > 5
+                                    link href=path("project", c.id) testId=`all-${c.id}` display="flex" align-items="center" min-height=56
+                                      padding="0 16px" box-sizing="border-box" background-color="-exact-secondary-grouped-background"
+                                      border-radius="4px 4px 20px 20px"
+                                      text `Show all ${c.branches.length} ${c.branches.length == 1 ? "branch" : "branches"}` class=LabelLarge color="AccentColor"
                             row gap=8 align-items="center" justify-content="center" padding="24px 0 32px"
                               image "symbol:icon.queued" width="1rem" height="1rem" color="-exact-secondary-label" aria-hidden=true
                               text home.updated class=BodyMedium color="-exact-secondary-label" testId="updated"
@@ -529,7 +546,7 @@ component App
                                 link href=path("project", c.id) testId=`project-${c.id}` min-height=48 display="flex" align-items="center" gap=8
                                   text c.title font-weight=600
                                   text c.providersLabel color="-exact-secondary-label"
-                              for b in c.branches key=b.branch
+                              for b in c.branches.slice(0, 5) key=b.branch
                                 link href=path("run", b.runId) testId=`row-${b.runId}`
                                   row gap=12 align-items="center"
                                     image toneIcon(b.tone) aria-label=b.statusTitle
@@ -540,6 +557,9 @@ component App
                                         text b.span color="-exact-secondary-label"
                                       text (b.author == "" ? b.subject : `${b.author}: ${b.subject}`) color="-exact-secondary-label"
                                   image "symbol:forward-chevron"
+                              if c.branches.length > 5
+                                link href=path("project", c.id) testId=`all-${c.id}`
+                                  text `Show all ${c.branches.length} ${c.branches.length == 1 ? "branch" : "branches"}` color="AccentColor"
                           section
                             footer
                               text home.updated testId="updated"
@@ -965,7 +985,7 @@ component App
           box-shadow="0 3px 6px rgba(0, 0, 0, 0.2)"
           text notice class=BodyMedium color="-exact-background" flex=1 padding="14px 0" aria-live="polite" testId="notice"
           if notice != ""
-            button press=hide appearance="none" aria-label="Dismiss" min-width=48 min-height=48 align-items="center" justify-content="center" testId="notice-close"
+            button press=hide appearance="none" display="flex" aria-label="Dismiss" min-width=48 min-height=48 align-items="center" justify-content="center" testId="notice-close"
               image "symbol:icon.close" width="1.5rem" height="1.5rem" color="-exact-background" aria-hidden=true
       row role="tablist" testId="tabs" display=(signedIn ? "flex" : "none") appearance=(material ? "none" : "auto")
         min-height=(material ? 64 : 0)
